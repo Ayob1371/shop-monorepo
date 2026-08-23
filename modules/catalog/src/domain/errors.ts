@@ -1,0 +1,21 @@
+export class CatalogDomainError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CatalogDomainError';
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+export class ProductNotFoundError extends CatalogDomainError {
+  constructor(productId: string) {
+    super(`Product with ID '${productId}' was not found.`);
+    this.name = 'ProductNotFoundError';
+  }
+}
+
+export class PluginError extends CatalogDomainError {
+  constructor(pluginName: string, message: string) {
+    super(`Plugin '${pluginName}' encountered an error: ${message}`);
+    this.name = 'PluginError';
+  }
+}

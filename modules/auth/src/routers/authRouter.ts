@@ -1,0 +1,95 @@
+// ==========================================================
+// ROUTER: Authentication & RBAC Endpoints
+// ==========================================================
+import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
+import { publicProcedure, protectedProcedure, authedProcedure } from './trpc';
+import { AuthService } from '../services/AuthService';
+import { signToken } from '../infrastructure/token';
+import { Permission } from '../domain/permissions';
+import { mapAuthErrorToTRPC } from '../domain/errors';
+import { RBACService } from '../services/RBACService';
+import { SESSION_EXPIRY_MS, IMPERSONATION_EXPIRY_MS } from '../domain/constants';
+import { randomUUID } from 'node:crypto';
+import { prisma } from '@shop/database';
+
+export const authRouter = {
+  login: publicProcedure                                  
+    .input(z.object({ email: z.string().email(), password: z.string().min(8) }))
+    .mutation(async ({ input }) => {
+      try {
+        const user = await AuthService.validateUser(input.email, input.password);
+        const expiresAt = new Date(Date.now() + SESSION_EXPIRY_MS);
+        const session = await prisma.session.create({ data: { userId: user.id, token: randomUUID(), expiresAt } });
+        const jwt = await signToken({
+          userId: user.id,
+          sessionId: session.id,
+          role: user.role,
+          warehouseIds: JSON.parse(user.warehouseIds || "[]"),
+          tokenVersion: user.tokenVersion
+        }, expiresAt);
+        return { token: jwt, user: { id: user.id, email: user.email, role: user.role, warehouseIds: user.warehouseIds } };
+      } catch (e) { throw mapAuthErrorToTRPC(e); }
+    }),
+
+  // Fix: از authedProcedure (فقط نیاز به لاگین) استفاده می‌کند، نه
+  // protectedProcedure(Permission.USERS_READ) — چون خروج از حساب باید برای
+  // همه‌ی نقش‌های لاگین‌شده کار کند، نه فقط نقش‌هایی که USERS_READ دارند.
+  logout: authedProcedure
+    .mutation(async ({ ctx }) => {
+      await prisma.session.update({ where: { id: ctx.session!.sessionId }, data: { revokedAt: new Date() } });
+      return { success: true };
+    }),
+
+  // Fix: همان استدلال logout.
+  me: authedProcedure
+    .query(({ ctx }) => {
+      return { id: ctx.user.id, email: ctx.user.email, role: ctx.user.role, warehouseIds: ctx.user.warehouseIds, name: ctx.user.name };
+    }),
+
+  impersonate: protectedProcedure(Permission.ROLES_ASSIGN)
+    // Fix: schema واقعی از cuid() استفاده می‌کند، نه uuid()
+    .input(z.object({ targetUserId: z.string().cuid() }))
+    .mutation(async ({ input, ctx }) => {
+      try {
+        const targetUser = await prisma.user.findUnique({ where: { id: input.targetUserId } });
+        if (!targetUser) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر هدف یافت نشد' });
+
+        RBACService.enforceImpersonationHierarchy(ctx.user!.role, targetUser.role);
+
+        const expiresAt = new Date(Date.now() + IMPERSONATION_EXPIRY_MS);
+        
+        // Fix: رفع خطای تکرار userId. فیلد دوم actorId است.
+        const session = await prisma.session.create({
+          data: { 
+            userId: targetUser.id, 
+            token: randomUUID(), 
+            expiresAt, 
+            actorId: ctx.user!.id 
+          }
+        });
+
+        // Fix: ثبت Audit Log مطابق با اسکیمای دیتابیس (حذف action و اضافه کردن reason)
+        prisma.auditLog.create({
+          data: {
+            userId: ctx.user!.id,
+            entityType: 'USER',
+            entityId: targetUser.id,
+            reason: 'IMPERSONATE_START',
+            severity: 'INFO',
+          }
+        }).catch((err) => console.error('[AuditLog] Failed to record impersonation:', err));
+
+        // Fix: رفع خطای تکرار userId در پیلود توکن
+        return await signToken({
+          userId: targetUser.id,
+          sessionId: session.id,
+          role: targetUser.role,
+          warehouseIds: JSON.parse(targetUser.warehouseIds || "[]"),
+          tokenVersion: targetUser.tokenVersion,
+          actorId: ctx.user!.id
+        }, expiresAt);
+      } catch (e) { throw mapAuthErrorToTRPC(e); }
+    }),
+
+};

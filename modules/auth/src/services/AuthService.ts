@@ -1,0 +1,24 @@
+import { prisma } from '@shop/database';
+import { UnauthorizedError } from '../domain/errors';
+import { hash, verify } from '@node-rs/argon2';
+import { ARGON2_CONFIG } from '../domain/constants';
+
+export class AuthService {
+  static async hashPassword(password: string): Promise<string> {
+    return hash(password, ARGON2_CONFIG);
+  }
+
+  static async verifyPassword(hashedPassword: string, password: string): Promise<boolean> {
+    return verify(hashedPassword, password, ARGON2_CONFIG);
+  }
+
+  static async validateUser(email: string, password: string) {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) throw new UnauthorizedError('Invalid credentials');
+
+    const valid = await this.verifyPassword(user.passwordHash, password);
+    if (!valid) throw new UnauthorizedError('Invalid credentials');
+
+    return user;
+  }
+}

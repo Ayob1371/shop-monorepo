@@ -1,0 +1,72 @@
+import { z } from 'zod';
+import { router, publicProcedure, authedProcedure } from './trpc';
+import { orderService } from '../services/OrderService';
+import { reservationService } from '../services/ReservationService';
+import { shiftService } from '../services/ShiftService';
+
+export const ordersRouter = router({
+  createOrder: publicProcedure
+    .input(z.object({
+      shiftId: z.string(),
+      tableId: z.string().optional(),
+      items: z.array(z.object({
+        productId: z.string(),
+        quantity: z.number().min(1).positive(),
+        unitPrice: z.number().min(0),
+        discount: z.number().min(0).default(0),
+        notes: z.string().optional(),
+      })).refine(items => items.every(i => i.discount <= i.quantity * i.unitPrice), {
+        message: "Discount cannot exceed total item price"
+      }),
+    }))
+    .mutation(async ({ input }) => {
+      const totals = orderService.calculateCartTotals(input.items);
+      return { success: true, totals };
+    }),
+
+  finalizeOrder: authedProcedure
+    .input(z.object({ orderId: z.string() }))
+    .mutation(async ({ input, ctx }) => {
+      // پاس دادن ctx.userId برای بررسی IDOR
+      return orderService.finalizeOrder(input.orderId, ctx.userId);
+    }),
+
+  createReservation: authedProcedure
+    .input(z.object({
+      tableId: z.string(),
+      customerId: z.string(),
+      startTime: z.date(),
+      durationHours: z.number().min(1).max(8).positive(),
+    }))
+    .mutation(async ({ input }) => {
+      return reservationService.createReservation(input);
+    }),
+
+  openShift: authedProcedure
+    .input(z.object({
+      openingFloat: z.number().min(0),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      return shiftService.openShift(ctx.userId, input.openingFloat);
+    }),
+
+  closeShift: authedProcedure
+    .input(z.object({
+      shiftId: z.string(),
+      closingFloat: z.number().min(0),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      return shiftService.closeShift(input.shiftId, ctx.userId, input.closingFloat);
+    }),
+
+  applyManualDiscount: authedProcedure
+    .input(z.object({
+      orderId: z.string(),
+      amount: z.number().positive(),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      // متد applyDiscount خودش درون تراکنش، لاگ تقلب را ثبت می‌کند
+      await orderService.applyDiscount(input.orderId, ctx.userId, input.amount);
+      return { success: true, message: 'Discount applied and logged for audit atomically.' };
+    }),
+});

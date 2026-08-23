@@ -1,0 +1,492 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// === ORDERS MODULE ===
+model Order {
+  id              String        @id @default(uuid())
+  shiftId         String?
+  tableId         String?
+  status          OrderStatus   @default(PENDING)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  subtotal        Decimal       @default(0)
+  tax             Decimal       @default(0)
+  total           Decimal       @default(0)
+  failureReason   String?
+  deliveryAddress String?
+  deliveryLat     Decimal?
+  deliveryLng     Decimal?
+  deliveryMapLink String?
+  customerId      String?
+  customer        Customer?     @relation(fields: [customerId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  items           OrderItem[]
+  shift           Shift?        @relation(fields: [shiftId], references: [id])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  productId String
+  quantity  Int     @default(1)
+  unitPrice Decimal
+  discount  Decimal @default(0)
+  notes     String?
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Reservation {
+  id                String            @id @default(uuid())
+  tableId           String
+  customerId        String
+  startTime         DateTime
+  endTime           DateTime
+  status            ReservationStatus @default(PENDING)
+  depositAmount     Decimal           @default(0)
+  gracePeriodEndsAt DateTime
+  createdAt         DateTime          @default(now())
+}
+
+model Shift {
+  id           String      @id @default(uuid())
+  cashierId    String
+  status       ShiftStatus @default(OPEN)
+  openingFloat Decimal     @default(0)
+  closingFloat Decimal?
+  openedAt     DateTime    @default(now())
+  closedAt     DateTime?
+  orders       Order[]
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  entityType String
+  entityId   String
+  userId     String?
+  reason     String
+  severity   String   @default("INFO")
+  createdAt  DateTime @default(now())
+}
+
+model DomainEvent {
+  id        String   @id @default(uuid())
+  eventName String
+  payload   Json
+  timestamp DateTime @default(now())
+}
+
+// === AUTH MODULE ===
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  name         String?
+  role         SystemRole @default(WAITER)
+  warehouseIds String?
+  tokenVersion Int        @default(0)
+  sessions     Session[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  actorId   String?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+}
+
+// === CATALOG MODULE ===
+model Category {
+  id       String    @id @default(uuid())
+  name     String
+  products Product[]
+}
+
+model Product {
+  id           String           @id @default(uuid())
+  name         String
+  shopId       String?
+  industryType String?
+  categoryId   String
+  category     Category         @relation(fields: [categoryId], references: [id])
+  variants     ProductVariant[]
+  reviews      Review[]
+}
+
+model ProductVariant {
+  id         String            @id @default(uuid())
+  productId  String
+  shopId     String?
+  sku        String?
+  msrp       Decimal?
+  attributes String?
+  name       String
+  price      Decimal
+  product    Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  recipe     RecipeIngredient?
+}
+
+model MenuItem {
+  id     String   @id @default(uuid())
+  name   String
+  price  Decimal?
+  recipe Recipe?
+}
+
+model Recipe {
+  id              String             @id @default(uuid())
+  menuItemId      String             @unique
+  preparationTime Int?
+  menuItem        MenuItem           @relation(fields: [menuItemId], references: [id])
+  ingredients     RecipeIngredient[]
+}
+
+// === INVENTORY MODULE ===
+model Warehouse {
+  id                   String                @id @default(uuid())
+  name                 String
+  locationType         String?
+  purchaseInvoices     PurchaseInvoice[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  stocks               Stock[]
+}
+
+model UnitOfMeasure {
+  id           String       @id @default(uuid())
+  name         String
+  symbol       String?
+  allowDecimal Boolean      @default(false)
+  ingredients  Ingredient[]
+}
+
+model Ingredient {
+  id                   String                @id @default(uuid())
+  name                 String
+  baseUnitId           String?
+  minStockAlert        Decimal?
+  unitOfMeasureId      String
+  unitOfMeasure        UnitOfMeasure         @relation(fields: [unitOfMeasureId], references: [id])
+  stocks               Stock[]
+  logs                 StockMovementLog[]
+  recipeItems          RecipeIngredient[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+}
+
+model Stock {
+  id           String     @id @default(uuid())
+  ingredientId String
+  warehouseId  String
+  quantity     Decimal    @default(0)
+  avgCost      Decimal    @default(0)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+  warehouse    Warehouse  @relation(fields: [warehouseId], references: [id])
+}
+
+model StockMovementLog {
+  id                String     @id @default(uuid())
+  ingredientId      String
+  warehouseId       String
+  quantity          Decimal
+  type              String
+  referenceId       String?
+  sourceWarehouseId String?
+  ingredient        Ingredient @relation(fields: [ingredientId], references: [id])
+  createdAt         DateTime   @default(now())
+}
+
+model RecipeIngredient {
+  id           String          @id @default(uuid())
+  recipeId     String
+  ingredientId String
+  variantId    String?         @unique
+  quantity     Decimal
+  unit         String?
+  recipe       Recipe          @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient      @relation(fields: [ingredientId], references: [id])
+  variant      ProductVariant? @relation(fields: [variantId], references: [id])
+}
+
+// === ENUMS ===
+enum OrderStatus {
+  DRAFT
+  HELD
+  PENDING
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+  DEDUCTED
+  DEDUCTION_FAILED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  SEATED
+  NO_SHOW
+  CANCELLED
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum SystemRole {
+  INVENTORY_MANAGER
+  ADMIN
+  MANAGER
+  CASHIER
+  WAITER
+  SUPER_ADMIN
+}
+
+enum Permission {
+  INVENTORY_READ
+  INVENTORY_ADJUST
+  INVENTORY_MANAGE_SUPPLIER
+  ORDERS_CREATE
+  ROLES_ASSIGN
+  READ
+  WRITE
+  DELETE
+  MANAGE_USERS
+  ALL_PERMISSIONS
+}
+
+model ChartOfAccount {
+  id            String           @id @default(uuid())
+  code          String           @unique
+  name          String
+  type          AccountType
+  isActive      Boolean          @default(true)
+  parentId      String?
+  parent        ChartOfAccount?  @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children      ChartOfAccount[] @relation("AccountHierarchy")
+  ledgerEntries LedgerEntry[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([code])
+  @@index([parentId])
+}
+
+model JournalVoucher {
+  id          String        @id @default(uuid())
+  voucherNo   String        @unique
+  date        DateTime
+  description String?
+  status      VoucherStatus @default(DRAFT)
+  reference   String?
+  entries     LedgerEntry[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([date])
+  @@index([status])
+}
+
+model LedgerEntry {
+  id        String         @id @default(uuid())
+  voucherId String
+  accountId String
+  debit     Decimal        @default(0)
+  credit    Decimal        @default(0)
+  voucher   JournalVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account   ChartOfAccount @relation(fields: [accountId], references: [id])
+  createdAt DateTime       @default(now())
+
+  @@index([voucherId])
+  @@index([accountId])
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum VoucherStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+// ==========================================
+// Purchasing & Procurement Module
+// ==========================================
+
+model Supplier {
+  id       String  @id @default(uuid())
+  name     String
+  phone    String?
+  address  String?
+  isActive Boolean @default(true)
+
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  purchaseInvoices PurchaseInvoice[]
+
+  @@index([name])
+}
+
+model PurchaseInvoice {
+  id            String         @id @default(uuid())
+  invoiceNumber String         @unique
+  supplierId    String
+  warehouseId   String
+  date          DateTime
+  totalAmount   Decimal        @default(0)
+  status        PurchaseStatus @default(DRAFT)
+  description   String?
+
+  supplier  Supplier              @relation(fields: [supplierId], references: [id])
+  warehouse Warehouse             @relation(fields: [warehouseId], references: [id])
+  items     PurchaseInvoiceItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([supplierId])
+  @@index([warehouseId])
+  @@index([date])
+  @@index([status])
+}
+
+model PurchaseInvoiceItem {
+  id                String  @id @default(uuid())
+  purchaseInvoiceId String
+  ingredientId      String
+  warehouseId       String
+  quantity          Decimal @default(0)
+  unitPrice         Decimal @default(0)
+  totalPrice        Decimal @default(0)
+
+  purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  ingredient      Ingredient      @relation(fields: [ingredientId], references: [id])
+  warehouse       Warehouse       @relation(fields: [warehouseId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([purchaseInvoiceId])
+  @@index([ingredientId])
+}
+
+enum PurchaseStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+}
+
+// ==========================================
+// CRM, Loyalty & Review Module
+// ==========================================
+
+model Customer {
+  id            String       @id @default(uuid())
+  name          String
+  phone         String       @unique
+  email         String?
+  loyaltyPoints Int          @default(0)
+  walletBalance Decimal      @default(0)
+  tier          CustomerTier @default(BRONZE)
+  referralCode  String       @unique
+
+  orders    Order[]
+  loyaltyTx LoyaltyTransaction[]
+  reviews   Review[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([phone])
+  @@index([tier])
+}
+
+model LoyaltyTransaction {
+  id          String        @id @default(uuid())
+  customerId  String
+  points      Int
+  type        LoyaltyTxType
+  orderId     String?
+  description String?
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([customerId])
+}
+
+model Review {
+  id         String       @id @default(uuid())
+  customerId String
+  productId  String
+  rating     Int
+  comment    String?
+  status     ReviewStatus @default(PENDING)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([customerId, productId]) // جلوگیری از ثبت نظر تکراری برای یک کالا
+  @@index([productId])
+  @@index([status])
+}
+
+enum CustomerTier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum LoyaltyTxType {
+  EARN
+  SPEND
+  REFERRAL_BONUS
+  REVIEW_BONUS
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ==========================================
+// Delivery & Logistics Module
+// ==========================================
+
+model DeliveryConfig {
+  id               String  @id @default(uuid())
+  deliveryRadiusKm Decimal @default(10)
+  shopLat          Decimal @default(0)
+  shopLng          Decimal @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

@@ -1,0 +1,128 @@
+import { Order, OrderStatus, OrderItem } from '../domain/types';
+import { InvalidStateTransitionError, OrderNotFoundError, ForbiddenError } from '../domain/errors';
+import { orderRepository } from '../infrastructure/prisma';
+import { Prisma } from '@prisma/client';
+import { toDomainOrder } from '../domain/mappers';
+
+export class OrderService {
+  private readonly TAX_RATE = 0.09;
+
+  public calculateCartTotals(items: OrderItem[]): { subtotal: number; tax: number; total: number } {
+    const subtotal = items.reduce((sum, item) => {
+      return sum + (item.quantity * item.unitPrice) - item.discount;
+    }, 0);
+
+    const tax = subtotal * this.TAX_RATE;
+    const total = subtotal + tax;
+
+    return {
+      subtotal: Math.round(subtotal * 100) / 100,
+      tax: Math.round(tax * 100) / 100,
+      total: Math.round(total * 100) / 100,
+    };
+  }
+
+  public validateStateTransition(current: OrderStatus, next: OrderStatus): void {
+    const transitions: Record<OrderStatus, OrderStatus[]> = {
+      [OrderStatus.DRAFT]: [OrderStatus.HELD, OrderStatus.PENDING],
+      [OrderStatus.HELD]: [OrderStatus.PENDING, OrderStatus.CANCELLED],
+      [OrderStatus.PENDING]: [OrderStatus.PREPARING, OrderStatus.CANCELLED],
+      [OrderStatus.PREPARING]: [OrderStatus.READY, OrderStatus.CANCELLED],
+      [OrderStatus.READY]: [OrderStatus.COMPLETED, OrderStatus.CANCELLED],
+      [OrderStatus.COMPLETED]: [],
+      [OrderStatus.CANCELLED]: [],
+    };
+
+    if (!transitions[current].includes(next)) {
+      throw new InvalidStateTransitionError(current, next);
+    }
+  }
+
+  public async finalizeOrder(orderId: string, requestingUserId: string): Promise<Order> {
+    return orderRepository.executeAtomicTransaction(async (tx) => {
+      let order;
+      try {
+        order = await tx.order.findUniqueOrThrow({
+          where: { id: orderId },
+          include: { items: true, shift: true },
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new OrderNotFoundError(orderId);
+        }
+        throw error;
+      }
+
+      if (order.shift?.cashierId !== requestingUserId) {
+        throw new ForbiddenError('You are not authorized to finalize this order.');
+      }
+
+      this.validateStateTransition(order.status as OrderStatus, OrderStatus.COMPLETED);
+      
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: { status: OrderStatus.COMPLETED },
+        include: { items: true },
+      });
+
+      await tx.domainEvent.create({
+        data: {
+          eventName: 'ORDER_FINALIZED',
+          payload: { orderId, items: order.items },
+          timestamp: new Date(),
+        },
+      });
+
+      return toDomainOrder(updatedOrder);
+    });
+  }
+
+  public async applyDiscount(orderId: string, cashierId: string, amount: number): Promise<Order> {
+    return orderRepository.executeAtomicTransaction(async (tx) => {
+      let order;
+      try {
+        order = await tx.order.findUniqueOrThrow({
+          where: { id: orderId },
+          include: { items: true },
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new OrderNotFoundError(orderId);
+        }
+        throw error;
+      }
+
+      if (amount > order.total.toNumber()) {
+        throw new InvalidStateTransitionError('DISCOUNT', 'Discount amount cannot exceed order total.');
+      }
+
+      const newSubtotal = order.subtotal.toNumber() - amount;
+      const newTax = Math.round((newSubtotal * this.TAX_RATE) * 100) / 100;
+      const newTotal = newSubtotal + newTax;
+
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: { 
+          subtotal: newSubtotal,
+          tax: newTax,
+          total: newTotal
+        },
+        include: { items: true },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          entityType: 'ORDER',
+          entityId: orderId,
+          userId: cashierId,
+          reason: `Manual discount override applied: ${amount}`,
+          severity: 'WARNING',
+        }
+      });
+
+      return toDomainOrder(updatedOrder);
+    });
+  }
+}
+
+export const orderService = new OrderService();

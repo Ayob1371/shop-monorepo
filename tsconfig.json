@@ -18,8 +18,15 @@
         "name": "next"
       }
     ],
+    "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./*"],
+      "@shop/core": ["./packages/core/src/index.ts"],
+      "@shop/database": ["./packages/database/src/index.ts"],
+      "@shop/module-auth": ["./modules/auth/src/index.ts"],
+      "@shop/module-catalog": ["./modules/catalog/src/index.ts"],
+      "@shop/module-orders": ["./modules/orders/src/index.ts"],
+      "@shop/module-delivery": ["./modules/delivery/src/index.ts"]
     }
   },
   "include": [

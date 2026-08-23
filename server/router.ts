@@ -1,0 +1,32 @@
+// External Imports
+// (None)
+
+// Workspace Internal Imports
+import { router } from '@shop/core';
+import { authRouter } from '@shop/module-auth';
+import { catalogRouter } from '@shop/module-catalog';
+import { ordersRouter } from '@shop/module-orders';
+import { deliveryRouter } from '@shop/module-delivery';
+
+// Relative Local Imports (For modules not yet fully packaged)
+import { inventoryRouter } from '../modules/inventory/router';
+import { financeRouter } from '../modules/core-finance/routers/finance.router';
+import { purchasingRouter } from '../modules/purchasing/routers/purchasing.router';
+import { crmRouter } from '../modules/crm/routers/crm.router';
+import { analyticsRouter } from '../modules/analytics/routers/analytics.router';
+
+// Main Logic Implementation
+export const appRouter = router({
+  auth: authRouter,
+  catalog: catalogRouter,
+  orders: ordersRouter,
+  delivery: deliveryRouter,
+  inventory: inventoryRouter,
+  finance: financeRouter,
+  purchasing: purchasingRouter,
+  crm: crmRouter,
+  analytics: analyticsRouter,
+});
+
+// Exports
+export type AppRouter = typeof appRouter;

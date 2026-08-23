@@ -1,0 +1,26 @@
+{
+  "name": "@shop/module-delivery",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "@trpc/server": "^11.0.0-rc.593",
+    "leaflet": "^1.9.4",
+    "react-leaflet": "^4.2.1",
+    "zod": "^3.23.8"
+  },
+  "peerDependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.12",
+    "@shop/config": "workspace:*",
+    "typescript": "^5.4.5"
+  }
+}

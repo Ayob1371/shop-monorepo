@@ -1,0 +1,5 @@
+# YAML Configuration for pnpm workspaces
+packages:
+  - 'apps/*'
+  - 'packages/*'
+  - 'modules/*'
