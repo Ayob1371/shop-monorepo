@@ -5,19 +5,30 @@ node_modules/
 .next/
 dist/
 build/
+tsc
+tsconfig.tsbuildinfo
 
 # Environment variables
 .env
 .env.local
 
-# Logs
+# Logs & Dumps
 *.log
-npm-debug.log*
+*.txt
 
 # OS files
 .DS_Store
 
-# Backups & Dumps
+# Database & Backups
 *.db
 *.rdb
-*.bak
+.backups/
+
+# AI Tool Configs (to keep repo clean)
+.agents/
+.claude/
+.windsurf/
+skills-lock.json
+
+# Shell scripts (root level temporary fixes)
+*.sh
