@@ -32,7 +32,7 @@ export const catalogRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       try {
-        return await catalogService.createProduct(null, input);
+        return await catalogService.createProduct(ctx.user.shopId, input);
       } catch (err) {
         mapDomainError(err);
       }
@@ -42,7 +42,7 @@ export const catalogRouter = router({
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
       try {
-        return await catalogService.getProductById(null, input.id);
+        return await catalogService.getProductById(ctx.user.shopId, input.id);
       } catch (err) {
         mapDomainError(err);
       }
@@ -52,7 +52,7 @@ export const catalogRouter = router({
     .input(z.object({ variantId: z.string() }))
     .query(async ({ ctx, input }) => {
       try {
-        return await recipeService.getRecipeForVariant(null, input.variantId);
+        return await recipeService.getRecipeForVariant(ctx.user.shopId, input.variantId);
       } catch (err) {
         mapDomainError(err);
       }
