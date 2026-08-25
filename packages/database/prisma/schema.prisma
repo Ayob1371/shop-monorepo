@@ -91,6 +91,7 @@ model User {
   warehouseIds String?
   tokenVersion Int        @default(0)
   sessions     Session[]
+  shops        Shop[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 }
@@ -489,4 +490,30 @@ model DeliveryConfig {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// Multi-Tenancy (Marketplace) Module
+// ==========================================
+
+model Shop {
+  id     String     @id @default(uuid())
+  name   String
+  domain String     @unique // مثلا: cafe.yoursite.com
+  status ShopStatus @default(ACTIVE)
+
+  // Relation to User (Owner of the shop)
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([domain])
+}
+
+enum ShopStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
 }
