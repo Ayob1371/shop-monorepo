@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { z } from 'zod';
 import { router, publicProcedure, authedProcedure } from './trpc';
 import { orderService } from '../services/OrderService';
@@ -27,8 +28,8 @@ export const ordersRouter = router({
   finalizeOrder: authedProcedure
     .input(z.object({ orderId: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      // پاس دادن ctx.userId برای بررسی IDOR
-      return orderService.finalizeOrder(input.orderId, ctx.userId);
+      // پاس دادن ctx.user.id برای بررسی IDOR
+      if (!ctx.user.shopId) { throw new TRPCError({ code: "FORBIDDEN", message: "User is not associated with a shop." }); } return orderService.finalizeOrder(ctx.user.shopId, input.orderId, ctx.user.id);
     }),
 
   createReservation: authedProcedure
@@ -47,7 +48,7 @@ export const ordersRouter = router({
       openingFloat: z.number().min(0),
     }))
     .mutation(async ({ input, ctx }) => {
-      return shiftService.openShift(ctx.userId, input.openingFloat);
+      return shiftService.openShift(ctx.user.id, input.openingFloat);
     }),
 
   closeShift: authedProcedure
@@ -56,7 +57,7 @@ export const ordersRouter = router({
       closingFloat: z.number().min(0),
     }))
     .mutation(async ({ input, ctx }) => {
-      return shiftService.closeShift(input.shiftId, ctx.userId, input.closingFloat);
+      return shiftService.closeShift(input.shiftId, ctx.user.id, input.closingFloat);
     }),
 
   applyManualDiscount: authedProcedure
@@ -66,7 +67,7 @@ export const ordersRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       // متد applyDiscount خودش درون تراکنش، لاگ تقلب را ثبت می‌کند
-      await orderService.applyDiscount(input.orderId, ctx.userId, input.amount);
+      if (!ctx.user.shopId) { throw new TRPCError({ code: "FORBIDDEN", message: "User is not associated with a shop." }); } await orderService.applyDiscount(ctx.user.shopId, input.orderId, ctx.user.id, input.amount);
       return { success: true, message: 'Discount applied and logged for audit atomically.' };
     }),
 });

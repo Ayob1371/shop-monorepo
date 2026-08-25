@@ -38,12 +38,12 @@ export class OrderService {
     }
   }
 
-  public async finalizeOrder(orderId: string, requestingUserId: string): Promise<Order> {
+  public async finalizeOrder(shopId: string, orderId: string, requestingUserId: string): Promise<Order> {
     return orderRepository.executeAtomicTransaction(async (tx) => {
       let order;
       try {
-        order = await tx.order.findUniqueOrThrow({
-          where: { id: orderId },
+        order = await tx.order.findFirstOrThrow({
+          where: { id: orderId, shopId },
           include: { items: true, shift: true },
         });
       } catch (error) {
@@ -60,7 +60,7 @@ export class OrderService {
       this.validateStateTransition(order.status as OrderStatus, OrderStatus.COMPLETED);
       
       const updatedOrder = await tx.order.update({
-        where: { id: orderId },
+        where: { id: orderId, shopId },
         data: { status: OrderStatus.COMPLETED },
         include: { items: true },
       });
@@ -77,12 +77,12 @@ export class OrderService {
     });
   }
 
-  public async applyDiscount(orderId: string, cashierId: string, amount: number): Promise<Order> {
+  public async applyDiscount(shopId: string, orderId: string, cashierId: string, amount: number): Promise<Order> {
     return orderRepository.executeAtomicTransaction(async (tx) => {
       let order;
       try {
-        order = await tx.order.findUniqueOrThrow({
-          where: { id: orderId },
+        order = await tx.order.findFirstOrThrow({
+          where: { id: orderId, shopId },
           include: { items: true },
         });
       } catch (error) {
@@ -101,7 +101,7 @@ export class OrderService {
       const newTotal = newSubtotal + newTax;
 
       const updatedOrder = await tx.order.update({
-        where: { id: orderId },
+        where: { id: orderId, shopId },
         data: { 
           subtotal: newSubtotal,
           tax: newTax,
