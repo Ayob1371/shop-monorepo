@@ -14,6 +14,7 @@ async function main() {
     where: { id: 'ing_chicken_seed' },
     update: {},
     create: {
+      shopId: "seed-shop-id",
       id: 'ing_chicken_seed',
       name: 'Chicken Breast',
       unitOfMeasureId: kg.id,

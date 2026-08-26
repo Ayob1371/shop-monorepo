@@ -18,7 +18,7 @@ model Order {
   tax             Decimal       @default(0)
   total           Decimal       @default(0)
   failureReason   String?
-  shopId        String?
+  shopId          String?
   deliveryAddress String?
   deliveryLat     Decimal?
   deliveryLng     Decimal?
@@ -158,6 +158,7 @@ model Recipe {
 model Warehouse {
   id                   String                @id @default(uuid())
   name                 String
+  shopId               String
   locationType         String?
   purchaseInvoices     PurchaseInvoice[]
   purchaseInvoiceItems PurchaseInvoiceItem[]
@@ -175,6 +176,7 @@ model UnitOfMeasure {
 model Ingredient {
   id                   String                @id @default(uuid())
   name                 String
+  shopId               String
   baseUnitId           String?
   minStockAlert        Decimal?
   unitOfMeasureId      String
@@ -187,6 +189,7 @@ model Ingredient {
 
 model Stock {
   id           String     @id @default(uuid())
+  shopId       String
   ingredientId String
   warehouseId  String
   quantity     Decimal    @default(0)
@@ -197,6 +200,7 @@ model Stock {
 
 model StockMovementLog {
   id                String     @id @default(uuid())
+  shopId            String
   ingredientId      String
   warehouseId       String
   quantity          Decimal

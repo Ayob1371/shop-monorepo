@@ -41,6 +41,7 @@ export class PurchasingService {
           items: {
             create: items.map(item => ({
               ingredientId: item.ingredientId,
+              shopId: warehouse.shopId,
               warehouseId,
               quantity: new Prisma.Decimal(item.quantity),
               unitPrice: new Prisma.Decimal(item.unitPrice),
@@ -54,12 +55,15 @@ export class PurchasingService {
       // ۵. ورود خودکار به انبار و محاسبه WAV (میانگین وزنی)
       for (const item of items) {
         const incomingQty = new Prisma.Decimal(item.quantity);
+        const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
+        if (!warehouse) throw new Error("Warehouse not found");
         const incomingPrice = new Prisma.Decimal(item.unitPrice);
 
         // جستجوی موجودی فعلی کالا در این انبار
         const stock = await tx.stock.findFirst({
           where: { 
-            ingredientId: item.ingredientId, 
+            ingredientId: item.ingredientId,
+              shopId: warehouse.shopId, 
             warehouseId: warehouseId 
           }
         });
@@ -85,6 +89,7 @@ export class PurchasingService {
           await tx.stock.create({
             data: {
               ingredientId: item.ingredientId,
+              shopId: warehouse.shopId,
               warehouseId: warehouseId,
               quantity: incomingQty,
               avgCost: incomingPrice,
@@ -96,6 +101,7 @@ export class PurchasingService {
         await tx.stockMovementLog.create({
           data: {
             ingredientId: item.ingredientId,
+              shopId: warehouse.shopId,
             warehouseId: warehouseId,
             quantity: incomingQty,
             type: 'PURCHASE_RECEIPT',

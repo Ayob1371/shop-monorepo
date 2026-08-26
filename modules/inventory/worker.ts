@@ -10,13 +10,14 @@ interface DeductionJobData {
   quantityOrdered: number;
   kitchenWarehouseId: string;
   referenceId: string;
+  shopId: string;
 }
 
 export const startInventoryWorker = () => {
   const worker = new Worker<DeductionJobData>(
     'inventory-deduction-queue',
     async (job: Job<DeductionJobData>) => {
-      const { menuItemId, quantityOrdered, kitchenWarehouseId, referenceId } = job.data;
+      const { menuItemId, quantityOrdered, kitchenWarehouseId, referenceId, shopId } = job.data;
       console.log(`[Worker] Processing deduction for Order: ${referenceId}`);
 
       try {
@@ -24,6 +25,7 @@ export const startInventoryWorker = () => {
           async (tx) => {
             const deductionService = new StockDeductionService(tx);
             await deductionService.executeDeduction({
+              shopId,
               menuItemId,
               orderQuantity: quantityOrdered,
               warehouseId: kitchenWarehouseId,
