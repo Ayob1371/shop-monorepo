@@ -56,7 +56,7 @@ export const createContext = async (opts: any): Promise<Context> => {
 
     const user = await prisma.user.findUnique({
       where: { id: sessionPayload.userId },
-      select: { id: true, email: true, name: true, role: true, warehouseIds: true, tokenVersion: true, createdAt: true, updatedAt: true }
+      select: { id: true, email: true, name: true, role: true, warehouseIds: true, tokenVersion: true, walletBalance: true, createdAt: true, updatedAt: true }
     });
     if (!user) return { user: null, session: null };
 

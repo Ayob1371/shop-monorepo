@@ -84,17 +84,18 @@ model DomainEvent {
 
 // === AUTH MODULE ===
 model User {
-  id           String     @id @default(uuid())
-  email        String     @unique
-  passwordHash String
-  name         String?
-  role         SystemRole @default(WAITER)
-  warehouseIds String?
-  tokenVersion Int        @default(0)
-  sessions     Session[]
-  shops        Shop[]
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id            String     @id @default(uuid())
+  email         String     @unique
+  passwordHash  String
+  name          String?
+  role          SystemRole @default(WAITER)
+  warehouseIds  String?
+  tokenVersion  Int        @default(0)
+  walletBalance Decimal    @default(0)
+  sessions      Session[]
+  shops         Shop[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 }
 
 model Session {
@@ -502,10 +503,11 @@ model DeliveryConfig {
 // ==========================================
 
 model Shop {
-  id     String     @id @default(uuid())
-  name   String
-  domain String     @unique // مثلا: cafe.yoursite.com
-  status ShopStatus @default(ACTIVE)
+  id             String     @id @default(uuid())
+  name           String
+  domain         String     @unique // مثلا: cafe.yoursite.com
+  status         ShopStatus @default(ACTIVE)
+  commissionRate Decimal    @default(0.05)
 
   // Relation to User (Owner of the shop)
   ownerId String
