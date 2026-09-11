@@ -47,6 +47,18 @@ export class ForbiddenError extends DomainError {
   }
 }
 
+export class InvalidDiscountError extends DomainError {
+  constructor(reason: string) {
+    super(reason, 400, 'INVALID_DISCOUNT');
+  }
+}
+
+export class ShiftAlreadyOpenError extends DomainError {
+  constructor(cashierId: string) {
+    super(`Cashier ${cashierId} already has an open shift.`, 409, 'SHIFT_ALREADY_OPEN');
+  }
+}
+
 export class TransactionFailedError extends DomainError {
   constructor(message: string) {
     super(message, 409, 'TRANSACTION_CONFLICT');

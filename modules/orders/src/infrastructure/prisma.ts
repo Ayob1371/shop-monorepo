@@ -1,15 +1,10 @@
-import { PrismaClient, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { TransactionFailedError } from '../domain/errors';
+import { prisma as sharedPrisma } from '@shop/database';
 
-const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
-};
-
-export const prisma = globalForPrisma.prisma ?? new PrismaClient();
-
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma;
-}
+// یکپارچه‌سازی: از کلاینت مرکزی ورک‌اسپیس استفاده می‌شود تا چند
+// connection pool موازی ساخته نشود.
+export const prisma = sharedPrisma;
 
 export class OrderRepository {
   async createOrder(data: Prisma.OrderCreateInput, tx?: Prisma.TransactionClient) {

@@ -1,20 +1,11 @@
-// External Imports
-import { initTRPC, TRPCError } from '@trpc/server';
+// Orders module: re-export از هسته تا این ماژول از همان tRPC instance
+// (و همان superjson transformer) بقیه‌ی اپ استفاده کند — نه یک instance جدا.
+import { router, publicProcedure, protectedProcedure } from '@shop/core';
 
-// Workspace Internal Imports
-import type { Context } from '@shop/core';
+export { router, publicProcedure };
 
-// Main Logic Implementation
-const t = initTRPC.context<Context>().create();
-
-const isAuthed = t.middleware(({ ctx, next }) => {
-  if (!ctx.user) {
-    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  return next({ ctx: { ...ctx, user: ctx.user } });
-});
-
-// Exports
-export const router = t.router;
-export const publicProcedure = t.procedure;
-export const authedProcedure = t.procedure.use(isAuthed);
+/**
+ * authedProcedure: فقط لاگین‌بودن کافی است، بدون Permission خاص.
+ * معادل protectedProcedure هسته — با instance مشترک.
+ */
+export const authedProcedure = protectedProcedure;

@@ -1,5 +1,5 @@
 import { Order, OrderStatus, OrderItem } from '../domain/types';
-import { InvalidStateTransitionError, OrderNotFoundError, ForbiddenError } from '../domain/errors';
+import { InvalidStateTransitionError, OrderNotFoundError, ForbiddenError, InvalidDiscountError } from '../domain/errors';
 import { orderRepository } from '../infrastructure/prisma';
 import { Prisma } from '@prisma/client';
 import { toDomainOrder } from '../domain/mappers';
@@ -78,6 +78,10 @@ export class OrderService {
   }
 
   public async applyDiscount(shopId: string, orderId: string, cashierId: string, amount: number): Promise<Order> {
+    // دفاع لایه‌ی سرویس: اعتبار مبلغ باید مستقل از Zod روتر تضمین شود
+    if (amount <= 0) {
+      throw new InvalidDiscountError(`Discount amount must be positive, got ${amount}.`);
+    }
     return orderRepository.executeAtomicTransaction(async (tx) => {
       let order;
       try {

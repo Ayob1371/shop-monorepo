@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { shiftService } from '../services/ShiftService';
 import { reservationService } from '../services/ReservationService';
 import { orderService } from '../services/OrderService';
-import { ForbiddenError, ReservationConflictError, InvalidStateTransitionError } from '../domain/errors';
+import { ForbiddenError, ReservationConflictError, InvalidStateTransitionError, InvalidDiscountError } from '../domain/errors';
 import { OrderStatus } from '../domain/types';
 import { prisma } from '../infrastructure/prisma';
 
@@ -36,8 +36,8 @@ describe('Orders Module Security & Logic', () => {
     })).rejects.toThrow(ReservationConflictError);
   });
 
-  it('should prevent negative manual discount via Zod/Service validation', async () => {
-    await expect(orderService.applyDiscount('O1', 'C1', -50)).rejects.toThrow();
+  it('should prevent negative manual discount via Service validation', async () => {
+    await expect(orderService.applyDiscount('SHOP_1', 'O1', 'CASHIER_A', -50)).rejects.toThrow(InvalidDiscountError);
   });
 
   it('should enforce state machine: cannot cancel completed order', () => {

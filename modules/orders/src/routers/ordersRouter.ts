@@ -4,9 +4,25 @@ import { router, publicProcedure, authedProcedure } from './trpc';
 import { orderService } from '../services/OrderService';
 import { reservationService } from '../services/ReservationService';
 import { shiftService } from '../services/ShiftService';
+import { DomainError } from '../domain/errors';
+
+// نگاشت خطاهای دامنه (statusCode معتبر) به کدهای tRPC —
+// بدون این، هر DomainError به 500 تبدیل می‌شد.
+function mapDomainError(err: unknown): never {
+  if (err instanceof TRPCError) throw err;
+  if (err instanceof DomainError) {
+    const code = err.statusCode === 400 ? 'BAD_REQUEST'
+      : err.statusCode === 403 ? 'FORBIDDEN'
+      : err.statusCode === 404 ? 'NOT_FOUND'
+      : err.statusCode === 409 ? 'CONFLICT'
+      : 'INTERNAL_SERVER_ERROR';
+    throw new TRPCError({ code, message: err.message });
+  }
+  throw err;
+}
 
 export const ordersRouter = router({
-  createOrder: publicProcedure
+  calculateTotals: publicProcedure
     .input(z.object({
       shiftId: z.string(),
       tableId: z.string().optional(),
@@ -29,7 +45,10 @@ export const ordersRouter = router({
     .input(z.object({ orderId: z.string() }))
     .mutation(async ({ input, ctx }) => {
       // پاس دادن ctx.user.id برای بررسی IDOR
-      if (!ctx.user.shopId) { throw new TRPCError({ code: "FORBIDDEN", message: "User is not associated with a shop." }); } return orderService.finalizeOrder(ctx.user.shopId, input.orderId, ctx.user.id);
+      try {
+        if (!ctx.user.shopId) { throw new TRPCError({ code: "FORBIDDEN", message: "User is not associated with a shop." }); }
+        return await orderService.finalizeOrder(ctx.user.shopId, input.orderId, ctx.user.id);
+      } catch (err) { mapDomainError(err); }
     }),
 
   createReservation: authedProcedure
@@ -40,7 +59,9 @@ export const ordersRouter = router({
       durationHours: z.number().min(1).max(8).positive(),
     }))
     .mutation(async ({ input }) => {
-      return reservationService.createReservation(input);
+      try {
+        return await reservationService.createReservation(input);
+      } catch (err) { mapDomainError(err); }
     }),
 
   openShift: authedProcedure
@@ -48,7 +69,9 @@ export const ordersRouter = router({
       openingFloat: z.number().min(0),
     }))
     .mutation(async ({ input, ctx }) => {
-      return shiftService.openShift(ctx.user.id, input.openingFloat);
+      try {
+        return await shiftService.openShift(ctx.user.id, input.openingFloat);
+      } catch (err) { mapDomainError(err); }
     }),
 
   closeShift: authedProcedure
@@ -57,7 +80,9 @@ export const ordersRouter = router({
       closingFloat: z.number().min(0),
     }))
     .mutation(async ({ input, ctx }) => {
-      return shiftService.closeShift(input.shiftId, ctx.user.id, input.closingFloat);
+      try {
+        return await shiftService.closeShift(input.shiftId, ctx.user.id, input.closingFloat);
+      } catch (err) { mapDomainError(err); }
     }),
 
   applyManualDiscount: authedProcedure
@@ -67,7 +92,10 @@ export const ordersRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       // متد applyDiscount خودش درون تراکنش، لاگ تقلب را ثبت می‌کند
-      if (!ctx.user.shopId) { throw new TRPCError({ code: "FORBIDDEN", message: "User is not associated with a shop." }); } await orderService.applyDiscount(ctx.user.shopId, input.orderId, ctx.user.id, input.amount);
-      return { success: true, message: 'Discount applied and logged for audit atomically.' };
+      try {
+        if (!ctx.user.shopId) { throw new TRPCError({ code: "FORBIDDEN", message: "User is not associated with a shop." }); }
+        await orderService.applyDiscount(ctx.user.shopId, input.orderId, ctx.user.id, input.amount);
+        return { success: true, message: 'Discount applied and logged for audit atomically.' };
+      } catch (err) { mapDomainError(err); }
     }),
 });

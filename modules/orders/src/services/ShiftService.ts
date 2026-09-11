@@ -1,5 +1,5 @@
-import { Shift, ShiftStatus } from '../domain/types';
-import { ShiftClosedError, ForbiddenError } from '../domain/errors';
+import { Shift, ShiftStatus, PaymentStatus } from '../domain/types';
+import { ShiftClosedError, ForbiddenError, ShiftAlreadyOpenError } from '../domain/errors';
 import { orderRepository } from '../infrastructure/prisma';
 import { toDomainShift } from '../domain/mappers';
 
@@ -11,7 +11,7 @@ export class ShiftService {
       });
 
       if (openShift) {
-        throw new Error('Cashier already has an open shift.');
+        throw new ShiftAlreadyOpenError(cashierId);
       }
 
       const shift = await tx.shift.create({
@@ -40,7 +40,7 @@ export class ShiftService {
       }
 
       const cashSalesResult = await tx.order.aggregate({
-        where: { shiftId: shiftId, paymentStatus: 'PAID' },
+        where: { shiftId: shiftId, paymentStatus: PaymentStatus.PAID },
         _sum: { total: true },
       });
       
