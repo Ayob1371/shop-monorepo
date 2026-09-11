@@ -1,5 +1,5 @@
 import { prisma } from '@shop/database';
-import { Prisma } from '@prisma/client';
+import { RecipeNotFoundError } from '../domain/errors';
 
 export class RecipeService {
   async getRecipeDetails(recipeId: string) {
@@ -15,7 +15,7 @@ export class RecipeService {
     });
 
     if (!recipe) {
-      throw new Error('Recipe not found');
+      throw new RecipeNotFoundError(recipeId);
     }
 
     return {
@@ -46,7 +46,13 @@ export class RecipeService {
     });
 
     if (!variant || !variant.recipe || !variant.recipe.recipe) {
-      throw new Error('Recipe not found for this variant');
+      throw new RecipeNotFoundError(variantId);
+    }
+
+    // C1 fix: guard مستأجری — عدم تطابق به‌صورت 404 گزارش می‌شود تا
+    // وجودِ رکورد متعلق به فروشگاه‌های دیگر لو نرود
+    if (shopId && variant.shopId !== shopId) {
+      throw new RecipeNotFoundError(variantId);
     }
 
     const recipe = variant.recipe.recipe;
@@ -77,7 +83,12 @@ export class RecipeService {
       });
 
       if (!variant || !variant.recipe) {
-        throw new Error('Recipe not found for this variant');
+        throw new RecipeNotFoundError(variantId);
+      }
+
+      // C1 fix: guard مستأجری برای عملیات نوشتن
+      if (shopId && variant.shopId !== shopId) {
+        throw new RecipeNotFoundError(variantId);
       }
 
       const recipeId = variant.recipe.recipeId;

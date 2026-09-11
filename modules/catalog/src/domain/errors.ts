@@ -13,6 +13,13 @@ export class ProductNotFoundError extends CatalogDomainError {
   }
 }
 
+export class RecipeNotFoundError extends CatalogDomainError {
+  constructor(identifier: string) {
+    super(`Recipe for '${identifier}' was not found.`);
+    this.name = 'RecipeNotFoundError';
+  }
+}
+
 export class PluginError extends CatalogDomainError {
   constructor(pluginName: string, message: string) {
     super(`Plugin '${pluginName}' encountered an error: ${message}`);

@@ -1,4 +1,5 @@
-import { prisma, parseDynamicAttributes } from '../infrastructure/prisma';
+import { prisma } from '@shop/database';
+import { parseDynamicAttributes } from '../infrastructure/attributes';
 import { PluginRegistry } from '../domain/pluginRegistry';
 import { ProductNotFoundError } from '../domain/errors';
 import { BaseVariantAttributes } from '../domain/types';

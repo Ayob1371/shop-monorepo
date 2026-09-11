@@ -1,11 +1,4 @@
-import { PrismaClient, Prisma } from '@prisma/client';
-
-const globalForPrisma = global as unknown as { prisma: PrismaClient };
-
-export const prisma = globalForPrisma.prisma || new PrismaClient();
-
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
-
+// ابزارهای پاکسازی و parse از کلاینت Prisma موازی قدیمی منتقل شدند (C2)
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function deepSanitize<T>(value: T): T {
@@ -23,7 +16,7 @@ export function deepSanitize<T>(value: T): T {
   return value;
 }
 
-export function parseDynamicAttributes<T = Record<string, unknown>>(json: Prisma.JsonValue): T {
+export function parseDynamicAttributes<T = Record<string, unknown>>(json: unknown): T {
   if (json === null || typeof json !== 'object' || Array.isArray(json)) {
     return {} as T;
   }
