@@ -9,6 +9,7 @@ import { Permission } from '../domain/permissions';
 import { RBACService } from '../services/RBACService';
 import { mapAuthErrorToTRPC } from '../domain/errors';
 import { prisma } from '@shop/database';
+import { parseWarehouseIds } from '../domain/warehouseScope';
 
 export type SafeUser = Omit<Prisma.UserGetPayload<{}>, 'passwordHash'>;
 export interface Context { user: SafeUser | null; session: SessionPayload | null; }
@@ -102,7 +103,7 @@ export function protectedProcedure<TInput = undefined>(requiredPermission: Permi
         // Fix: enforceScope now needs role too, to correctly grant global
         // access to SUPER_ADMIN/MANAGER without relying on empty-array
         // semantics (see RBACService.ts for the full explanation).
-        RBACService.enforceScope(ctx.user.role, JSON.parse(ctx.user.warehouseIds || "[]"), resourceScope);
+        RBACService.enforceScope(ctx.user.role, parseWarehouseIds(ctx.user.warehouseIds), resourceScope);
       }
     } catch (e) { throw mapAuthErrorToTRPC(e); }
     return next({ ctx: { ...ctx, user: ctx.user, session: ctx.session } });

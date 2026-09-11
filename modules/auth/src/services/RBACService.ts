@@ -1,5 +1,6 @@
 import { Permission, SystemRole } from '@prisma/client';
 import { getRolePermissions } from '../domain/roles';
+import { ForbiddenError } from '../domain/errors';
 
 // Fix: تغییر تایپ Scope به یک آبجکت تا با trpc.ts همخوانی داشته باشد
 type Scope = { warehouseId?: string };
@@ -22,22 +23,24 @@ export class RBACService {
     return permissions.has(requiredPermission);
   }
 
+  // Fix: قبلاً Error معمولی throw می‌شد که در mapAuthErrorToTRPC به 500
+  // تبدیل می‌شد. ForbiddenError تایپ‌شده است و به 403 مپ می‌شود.
   static enforcePermission(role: SystemRole, requiredPermission: Permission): void {
     if (!this.hasPermission(role, requiredPermission)) {
-      throw new Error('FORBIDDEN: Insufficient permissions');
+      throw new ForbiddenError(`Missing permission: ${requiredPermission}`);
     }
   }
 
   static enforceScope(role: SystemRole, userWarehouseIds: string[], resourceScope: Scope): void {
     // Fix: بررسی صحت دسترسی به انبار مشخص
     if (resourceScope.warehouseId && !userWarehouseIds.includes(resourceScope.warehouseId) && !GLOBAL_SCOPE_ROLES.has(role)) {
-      throw new Error('FORBIDDEN: Access denied to this warehouse');
+      throw new ForbiddenError('Access denied to this warehouse');
     }
   }
 
   static enforceImpersonationHierarchy(impersonatorRole: SystemRole, targetRole: SystemRole): void {
     if (ROLE_HIERARCHY[impersonatorRole] <= ROLE_HIERARCHY[targetRole]) {
-      throw new Error('FORBIDDEN: Cannot impersonate equal or higher role');
+      throw new ForbiddenError('Cannot impersonate equal or higher role');
     }
   }
 }

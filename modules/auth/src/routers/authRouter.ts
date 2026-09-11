@@ -12,6 +12,7 @@ import { RBACService } from '../services/RBACService';
 import { SESSION_EXPIRY_MS, IMPERSONATION_EXPIRY_MS } from '../domain/constants';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '@shop/database';
+import { parseWarehouseIds } from '../domain/warehouseScope';
 
 export const authRouter = {
   login: publicProcedure                                  
@@ -25,10 +26,10 @@ export const authRouter = {
           userId: user.id,
           sessionId: session.id,
           role: user.role,
-          warehouseIds: JSON.parse(user.warehouseIds || "[]"),
+          warehouseIds: parseWarehouseIds(user.warehouseIds),
           tokenVersion: user.tokenVersion
         }, expiresAt);
-        return { token: jwt, user: { id: user.id, email: user.email, role: user.role, warehouseIds: user.warehouseIds } };
+        return { token: jwt, user: { id: user.id, email: user.email, role: user.role, warehouseIds: parseWarehouseIds(user.warehouseIds) } };
       } catch (e) { throw mapAuthErrorToTRPC(e); }
     }),
 
@@ -44,7 +45,7 @@ export const authRouter = {
   // Fix: همان استدلال logout.
   me: authedProcedure
     .query(({ ctx }) => {
-      return { id: ctx.user.id, email: ctx.user.email, role: ctx.user.role, warehouseIds: ctx.user.warehouseIds, name: ctx.user.name };
+      return { id: ctx.user.id, email: ctx.user.email, role: ctx.user.role, warehouseIds: parseWarehouseIds(ctx.user.warehouseIds), name: ctx.user.name };
     }),
 
   impersonate: protectedProcedure(Permission.ROLES_ASSIGN)
@@ -85,7 +86,7 @@ export const authRouter = {
           userId: targetUser.id,
           sessionId: session.id,
           role: targetUser.role,
-          warehouseIds: JSON.parse(targetUser.warehouseIds || "[]"),
+          warehouseIds: parseWarehouseIds(targetUser.warehouseIds),
           tokenVersion: targetUser.tokenVersion,
           actorId: ctx.user!.id
         }, expiresAt);
