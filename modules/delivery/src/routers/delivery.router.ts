@@ -11,25 +11,35 @@ import { DomainError, OutOfDeliveryRadiusError, DeliveryConfigNotFoundError } fr
 const deliveryService = new DeliveryService(prisma);
 const deliveryZoneService = new DeliveryZoneService(prisma);
 
+// نگاشت خطاهای دامنه به کدهای صحیح tRPC
+function mapDeliveryError(err: unknown): never {
+  if (err instanceof TRPCError) throw err;
+  if (err instanceof OutOfDeliveryRadiusError) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: err.message });
+  }
+  if (err instanceof DeliveryConfigNotFoundError) {
+    throw new TRPCError({ code: 'NOT_FOUND', message: err.message });
+  }
+  if (err instanceof DomainError) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: err.message });
+  }
+  throw err;
+}
+
 // Component / Service Logic
 export const deliveryRouter = router({
   validateLocation: authedProcedure
     .input(z.object({
-      lat: z.number(),
-      lng: z.number(),
-      address: z.string(),
+      // محدوده‌ی جغرافیایی معتبر — خارج از آن، Haversine مقدار بی‌معنا می‌دهد
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      address: z.string().min(1).max(500), // فعلاً ذخیره نمی‌شود — فیچر geocoding آینده
     }))
     .mutation(async ({ input }) => {
       try {
         return await deliveryService.validateCustomerLocation(input);
       } catch (error) {
-        if (error instanceof OutOfDeliveryRadiusError) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
-        }
-        if (error instanceof DeliveryConfigNotFoundError) {
-          throw new TRPCError({ code: 'NOT_FOUND', message: error.message });
-        }
-        throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'An unexpected error occurred while validating location.' });
+        mapDeliveryError(error);
       }
     }),
 
@@ -37,14 +47,16 @@ export const deliveryRouter = router({
     .input(z.object({
       radiusKm: z.number().min(1).max(100),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      // NOTE: مدل DeliveryConfig هنوز shopId ندارد (فاز اسکیما) — الان سراسری است؛
+      // در فاز اسکیما: shopId-scoped config + Permission اختصاصی DELIVERY_MANAGE
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
         return await deliveryZoneService.updateDeliveryRadius(input.radiusKm);
       } catch (error) {
-        if (error instanceof DomainError) {
-          throw new TRPCError({ code: 'BAD_REQUEST', message: error.message });
-        }
-        throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Failed to update delivery radius.' });
+        mapDeliveryError(error);
       }
     }),
 });

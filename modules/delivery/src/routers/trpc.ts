@@ -1,22 +1,12 @@
-// Imports
-import { initTRPC, TRPCError } from '@trpc/server';
+// Delivery module: re-export از هسته تا این ماژول از همان tRPC instance
+// (و همان superjson transformer) بقیه‌ی اپ استفاده کند.
+// Fix: کانتکست محلی قبلی ctx.userId را چک می‌کرد که در کانتکست واقعی
+// (@shop/core) اصلاً وجود ندارد — یعنی همه‌ی endpoint ها همیشه UNAUTHORIZED بودند.
+import { router, publicProcedure, protectedProcedure } from '@shop/core';
 
-// Interfaces & Types
-interface Context {
-  userId: string | null;
-}
+export { router, publicProcedure };
 
-// Component / Service Logic
-const t = initTRPC.context<Context>().create();
-
-const isAuthed = t.middleware(({ ctx, next }) => {
-  if (!ctx.userId) {
-    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  return next({ ctx: { ...ctx, userId: ctx.userId } });
-});
-
-// Exports
-export const router = t.router;
-export const publicProcedure = t.procedure;
-export const authedProcedure = t.procedure.use(isAuthed);
+/**
+ * authedProcedure: فقط لاگین‌بودن کافی است، بدون Permission خاص.
+ */
+export const authedProcedure = protectedProcedure;
