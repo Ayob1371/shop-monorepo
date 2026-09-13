@@ -1,0 +1,19 @@
+{
+  "name": "@shop/module-finance",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./routers/finance.router.ts",
+  "types": "./routers/finance.router.ts",
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shop/core": "workspace:*",
+    "@shop/database": "workspace:*",
+    "@trpc/server": "^11.0.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}

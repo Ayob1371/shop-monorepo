@@ -7,6 +7,21 @@ import { DomainError } from '../domain/errors';
 
 const financeService = new FinanceService(prisma);
 
+// نگاشت خطاهای دامنه به کدهای صحیح tRPC — قبلاً همه BAD_REQUEST یا 500 بودند
+function mapFinanceError(err: unknown): never {
+  if (err instanceof TRPCError) throw err;
+  if (err instanceof DomainError) {
+    const code =
+      err.code === 'ACCOUNT_NOT_FOUND'
+        ? 'NOT_FOUND'
+        : err.code === 'DUPLICATE_VOUCHER'
+          ? 'CONFLICT'
+          : 'BAD_REQUEST';
+    throw new TRPCError({ code, message: err.message });
+  }
+  throw err;
+}
+
 export const financeRouter = router({
   createVoucher: protectedProcedure
     .input(z.object({
@@ -19,26 +34,23 @@ export const financeRouter = router({
         credit: z.number().nonnegative(),
       })).min(2)
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      // NOTE: مدل‌های مالی هنوز shopId ندارند (فاز اسکیما) — گارد برای همسویی با پلتفرم
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
         return await financeService.createVoucher(input);
       } catch (error) {
-        if (error instanceof DomainError) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: error.message,
-            cause: error.code,
-          });
-        }
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'An unexpected error occurred while processing the voucher.',
-        });
+        mapFinanceError(error);
       }
     }),
 
   getTrialBalance: protectedProcedure
-    .query(async () => {
+    .query(async ({ ctx }) => {
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       return financeService.getTrialBalance();
     }),
 });

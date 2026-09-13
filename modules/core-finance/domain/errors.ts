@@ -22,3 +22,15 @@ export class ZeroAmountEntryError extends DomainError {
     super('Ledger entry cannot have zero amount for both debit and credit.', 'ZERO_AMOUNT_ENTRY');
   }
 }
+
+export class InvalidEntrySideError extends DomainError {
+  constructor() {
+    super('Ledger entry cannot have both debit and credit amounts.', 'INVALID_ENTRY_SIDE');
+  }
+}
+
+export class DuplicateVoucherError extends DomainError {
+  constructor(reference: string) {
+    super(`Voucher number conflict (reference: ${reference}). Please retry.`, 'DUPLICATE_VOUCHER');
+  }
+}

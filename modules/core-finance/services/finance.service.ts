@@ -1,6 +1,6 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { CreateVoucherInput, JournalVoucherDTO } from '../domain/types';
-import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError } from '../domain/errors';
+import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError, InvalidEntrySideError, DuplicateVoucherError } from '../domain/errors';
 import { FinanceMapper } from '../infrastructure/mappers';
 
 export class FinanceService {
@@ -16,6 +16,10 @@ export class FinanceService {
       if (entry.debit === 0 && entry.credit === 0) {
         throw new ZeroAmountEntryError();
       }
+      // قاعده‌ی حسابداری دوطرفه: هر ردیف فقط یک سمت (بدهکار XOR بستانکار)
+      if (entry.debit > 0 && entry.credit > 0) {
+        throw new InvalidEntrySideError();
+      }
       totalDebit = totalDebit.plus(entry.debit);
       totalCredit = totalCredit.plus(entry.credit);
     }
@@ -25,7 +29,9 @@ export class FinanceService {
     }
 
     const voucher = await this.prisma.$transaction(async (tx) => {
-      const voucherNo = `JV-${Date.now()}`;
+      // Fix: پسوند تصادفی برای کاهش تصادم در ثبت همزمان
+      // (تصادم باقی‌مانده توسط قید unique دیتابیس گرفته و به‌صورت typed گزارش می‌شود)
+      const voucherNo = `JV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       
       const accountCodes = entries.map(e => e.accountCode);
       const accounts = await tx.chartOfAccount.findMany({
@@ -59,15 +65,26 @@ export class FinanceService {
       });
 
       return createdVoucher;
+    }).catch((error) => {
+      // تصادم voucherNo (قید unique دیتابیس) → خطای typed به‌جای 500
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new DuplicateVoucherError(input.reference || 'unknown');
+      }
+      throw error;
     });
 
     return FinanceMapper.toVoucherDTO(voucher);
   }
 
   async getTrialBalance(): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
+    // NOTE: مدل‌های مالی هنوز shopId ندارند (فاز اسکیما) — تراز آزمایشی فعلاً
+    // ترکیبی از همه‌ی مستأجرهاست و در فاز اسکیما باید scope-دار شود.
+    // Fix: فقط اسناد POSTED — اسناد DRAFT/REVERSED نباید در تراز دیده شوند
     const accounts = await this.prisma.chartOfAccount.findMany({
       include: {
-        ledgerEntries: true,
+        ledgerEntries: {
+          where: { voucher: { status: 'POSTED' } },
+        },
       }
     });
 
