@@ -1,0 +1,16 @@
+{
+  "name": "@shop/module-commission",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./services/commission.service.ts",
+  "types": "./services/commission.service.ts",
+  "scripts": {
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shop/database": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5"
+  }
+}
