@@ -1,12 +1,12 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { CreatePurchaseInvoiceInput, PurchaseInvoiceDTO } from '../domain/types';
-import { SupplierNotFoundError, WarehouseNotFoundError, DuplicateInvoiceError } from '../domain/errors';
+import { SupplierNotFoundError, WarehouseNotFoundError, DuplicateInvoiceError, IngredientNotFoundError } from '../domain/errors';
 import { PurchasingMapper } from '../infrastructure/mappers';
 
 export class PurchasingService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async createPurchaseInvoice(input: CreatePurchaseInvoiceInput): Promise<PurchaseInvoiceDTO> {
+  async createPurchaseInvoice(input: CreatePurchaseInvoiceInput, shopId: string): Promise<PurchaseInvoiceDTO> {
     const { invoiceNumber, supplierId, warehouseId, date, description, items } = input;
 
     // محاسبه مبلغ کل فاکتور با دقت بالا
@@ -15,14 +15,28 @@ export class PurchasingService {
       totalAmount = totalAmount.plus(new Prisma.Decimal(item.quantity).times(item.unitPrice));
     }
 
+    // Fix: سطح ایزولاسیون Serializable تا محاسبه‌ی WAV (میانگین وزنی هزینه)
+    // در فاکتورهای همزمان دچار lost update نشود — الگوی هماهنگ با ماژول orders
     const invoice = await this.prisma.$transaction(async (tx) => {
       // ۱. اعتبارسنجی تامین‌کننده
+      // NOTE: مدل Supplier هنوز shopId ندارد (فاز اسکیما) — فعلاً فقط وجود چک می‌شود
       const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
       if (!supplier) throw new SupplierNotFoundError(supplierId);
 
-      // ۲. اعتبارسنجی انبار
+      // ۲. اعتبارسنجی انبار + گارد مستأجری: انبار باید متعلق به فروشگاه کاربر باشد
+      // (عدم تطابق هم NOT_FOUND گزارش می‌شود تا وجود انبار سایر مستأجرها لو نرود)
       const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
-      if (!warehouse) throw new WarehouseNotFoundError(warehouseId);
+      if (!warehouse || warehouse.shopId !== shopId) throw new WarehouseNotFoundError(warehouseId);
+
+      // ۲.۵ گارد مستأجری مواد اولیه: همه باید موجود و متعلق به همین فروشگاه باشند
+      const ingredientIds = items.map((i) => i.ingredientId);
+      const foundIngredients = await tx.ingredient.findMany({
+        where: { id: { in: ingredientIds }, shopId },
+        select: { id: true },
+      });
+      const foundIngredientIds = new Set(foundIngredients.map((i) => i.id));
+      const missingIngredient = ingredientIds.find((id) => !foundIngredientIds.has(id));
+      if (missingIngredient) throw new IngredientNotFoundError(missingIngredient);
 
       // ۳. بررسی تکراری نبودن شماره فاکتور
       const existingInvoice = await tx.purchaseInvoice.findUnique({ where: { invoiceNumber } });
@@ -55,8 +69,8 @@ export class PurchasingService {
       // ۵. ورود خودکار به انبار و محاسبه WAV (میانگین وزنی)
       for (const item of items) {
         const incomingQty = new Prisma.Decimal(item.quantity);
-        const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId } });
-        if (!warehouse) throw new Error("Warehouse not found");
+        // Fix: کوئری تکراری warehouse حذف شد — متغیر بیرونی از قبل
+        // fetch و گارد مستأجری شده بود و اینجا با shadowing آن را می‌پوشاند
         const incomingPrice = new Prisma.Decimal(item.unitPrice);
 
         // جستجوی موجودی فعلی کالا در این انبار
@@ -111,6 +125,9 @@ export class PurchasingService {
       }
 
       return createdInvoice;
+    }, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      timeout: 15000,
     });
 
     return PurchasingMapper.toPurchaseInvoiceDTO(invoice);

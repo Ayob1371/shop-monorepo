@@ -7,6 +7,23 @@ import { DomainError } from '../domain/errors';
 
 const purchasingService = new PurchasingService(prisma);
 
+// نگاشت خطاهای دامنه به کدهای صحیح tRPC — قبلاً همه به BAD_REQUEST یا 500 تبدیل می‌شدند
+function mapPurchasingError(err: unknown): never {
+  if (err instanceof TRPCError) throw err;
+  if (err instanceof DomainError) {
+    const code =
+      err.code === 'SUPPLIER_NOT_FOUND' ||
+      err.code === 'INGREDIENT_NOT_FOUND' ||
+      err.code === 'WAREHOUSE_NOT_FOUND'
+        ? 'NOT_FOUND'
+        : err.code === 'DUPLICATE_INVOICE'
+          ? 'CONFLICT'
+          : 'BAD_REQUEST';
+    throw new TRPCError({ code, message: err.message });
+  }
+  throw err;
+}
+
 export const purchasingRouter = router({
   createSupplier: protectedProcedure
     .input(z.object({
@@ -14,9 +31,13 @@ export const purchasingRouter = router({
       phone: z.string().optional(),
       address: z.string().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      // NOTE: مدل Supplier هنوز shopId ندارد؛ تا فاز اسکیما تامین‌کننده‌ها
+      // سراسری می‌مانند (مستند در گزارش ممیزی)
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
-        // ایجاد مستقیم تامین‌کننده در دیتابیس
         const supplier = await prisma.supplier.create({ data: input });
         return { id: supplier.id, name: supplier.name };
       } catch (error) {
@@ -40,21 +61,14 @@ export const purchasingRouter = router({
         unitPrice: z.number().nonnegative(),
       })).min(1)
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
-        return await purchasingService.createPurchaseInvoice(input);
+        return await purchasingService.createPurchaseInvoice(input, ctx.user.shopId);
       } catch (error) {
-        if (error instanceof DomainError) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: error.message,
-            cause: error.code,
-          });
-        }
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'An unexpected error occurred while processing the purchase invoice.',
-        });
+        mapPurchasingError(error);
       }
     }),
 });
