@@ -32,11 +32,15 @@ export const startInventoryWorker = () => {
               referenceId,
             });
 
-            // آپدیت وضعیت سفارش دقیقاً داخل تراکنش
-            await tx.order.update({
-              where: { id: referenceId },
+            // آپدیت وضعیت سفارش دقیقاً داخل تراکنش — با گارد مستأجری؛
+            // count===0 یعنی سفارش یا وجود ندارد یا متعلق به فروشگاه دیگری است
+            const updated = await tx.order.updateMany({
+              where: { id: referenceId, shopId },
               data: { status: 'DEDUCTED', failureReason: null },
             });
+            if (updated.count === 0) {
+              throw new Error(`Order ${referenceId} not found in shop ${shopId} — possible cross-tenant reference.`);
+            }
           },
           {
             timeout: 15000,
@@ -81,8 +85,8 @@ export const startInventoryWorker = () => {
       console.error(`[Worker] 🚫 Business Rule Violation for Job ${job.id}:`, err.message);
       
       if (referenceId) {
-        await prisma.order.update({
-          where: { id: referenceId },
+        await prisma.order.updateMany({
+          where: { id: referenceId, shopId: job.data.shopId },
           data: { status: 'DEDUCTION_FAILED', failureReason: err.message },
         }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
       }
@@ -90,8 +94,8 @@ export const startInventoryWorker = () => {
       console.error(`[Worker] ⚠️ System Error processing Job ${job.id}:`, err);
       
       if (referenceId && job.attemptsMade >= (job.opts.attempts || 1)) {
-        await prisma.order.update({
-          where: { id: referenceId },
+        await prisma.order.updateMany({
+          where: { id: referenceId, shopId: job.data.shopId },
           data: { status: 'DEDUCTION_FAILED', failureReason: 'System error: ' + err.message },
         }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
       }

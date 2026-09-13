@@ -1,15 +1,11 @@
 // External Imports
 import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
 
 // Workspace Internal Imports
 import { router, protectedProcedure } from '@shop/core';
 import { inventoryQueue } from './queue';
 import { prisma } from '@shop/database';
-import { StockDeductionService } from './services/StockDeductionService';
-
-// Constants & Enums
-const stockDeductionService = new StockDeductionService();
-
 // Main Logic Implementation
 export const inventoryRouter = router({
   enqueueOrderDeduction: protectedProcedure
@@ -23,7 +19,16 @@ export const inventoryRouter = router({
     )
     .mutation(async ({ input, ctx }) => {
       if (!ctx.user.shopId) {
-        throw new Error('User is not associated with a shop.');
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
+
+      // دفاع مستأجری: سفارش مرجع باید متعلق به همین فروشگاه باشد
+      const orderExists = await prisma.order.findFirst({
+        where: { id: input.referenceId, shopId: ctx.user.shopId },
+        select: { id: true },
+      });
+      if (!orderExists) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Order not found in this shop.' });
       }
 
       const job = await inventoryQueue.add('deduct-stock', {
@@ -47,7 +52,7 @@ export const inventoryRouter = router({
     .input(z.object({ referenceId: z.string().uuid() }))
     .query(async ({ input, ctx }) => {
       if (!ctx.user.shopId) {
-        throw new Error('User is not associated with a shop.');
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
 
       const order = await prisma.order.findFirst({

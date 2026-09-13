@@ -29,7 +29,7 @@ export class StockDeductionService {
     });
 
     if (!recipe) {
-      throw new RecipeNotFoundError('Recipe not found for menu item in this shop');
+      throw new RecipeNotFoundError(menuItemId);
     }
 
     for (const r of recipe.ingredients) {
@@ -48,11 +48,16 @@ export class StockDeductionService {
       });
 
       if (updateResult.count === 0) {
-        throw new InsufficientStockError(`Insufficient stock for ingredient ID: ${r.ingredientId}`, totalRequiredQuantity, 0);
+        throw new InsufficientStockError(
+          r.ingredient.name,
+          totalRequiredQuantity,
+          0
+        );
       }
 
       await this.tx.stockMovementLog.create({
         data: {
+          shopId,
           ingredientId: r.ingredientId,
           warehouseId,
           quantity: totalRequiredQuantity,
