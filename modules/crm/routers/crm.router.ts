@@ -7,6 +7,21 @@ import { DomainError } from '../domain/errors';
 
 const crmService = new CrmService(prisma);
 
+// نگاشت خطاهای دامنه به کدهای صحیح tRPC
+function mapCrmError(err: unknown): never {
+  if (err instanceof TRPCError) throw err;
+  if (err instanceof DomainError) {
+    const code =
+      err.code === 'CUSTOMER_NOT_FOUND' || err.code === 'PRODUCT_NOT_FOUND'
+        ? 'NOT_FOUND'
+        : err.code === 'DUPLICATE_REVIEW' || err.code === 'DUPLICATE_PHONE'
+          ? 'CONFLICT'
+          : 'BAD_REQUEST';
+    throw new TRPCError({ code, message: err.message });
+  }
+  throw err;
+}
+
 export const crmRouter = router({
   createCustomer: protectedProcedure
     .input(z.object({
@@ -14,21 +29,14 @@ export const crmRouter = router({
       phone: z.string(),
       email: z.string().email().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
         return await crmService.createCustomer(input);
       } catch (error) {
-        if (error instanceof DomainError) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: error.message,
-            cause: error.code,
-          });
-        }
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'An unexpected error occurred while creating the customer.',
-        });
+        mapCrmError(error);
       }
     }),
 
@@ -39,21 +47,14 @@ export const crmRouter = router({
       rating: z.number().min(1).max(5),
       comment: z.string().optional(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
-        return await crmService.submitReview(input);
+        return await crmService.submitReview(input, ctx.user.shopId);
       } catch (error) {
-        if (error instanceof DomainError) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: error.message,
-            cause: error.code,
-          });
-        }
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'An unexpected error occurred while submitting the review.',
-        });
+        mapCrmError(error);
       }
     }),
 });
