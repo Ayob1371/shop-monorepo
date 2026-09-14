@@ -5,11 +5,12 @@ import { InvalidDateRangeError } from '../domain/errors';
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async getSalesAnalytics(input: DateRangeInput): Promise<SalesAnalyticsDTO> {
+  async getSalesAnalytics(input: DateRangeInput, shopId: string): Promise<SalesAnalyticsDTO> {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
 
+    // Fix: اسکوپ مستأجری — درآمد فقط سفارش‌های همین فروشگاه
     const result = await this.prisma.order.aggregate({
       _sum: {
         total: true,
@@ -18,6 +19,7 @@ export class AnalyticsService {
         id: true,
       },
       where: {
+        shopId,
         createdAt: {
           gte: input.startDate,
           lte: input.endDate,
@@ -40,6 +42,10 @@ export class AnalyticsService {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
+    // NOTE (tenancy): مدل Shift هنوز shopId ندارد (فاز اسکیما) — این گزارش
+    // فعلاً شیفت‌های همه‌ی مستأجرها را برمی‌گرداند و تا اسکیمای جدید نباید
+    // برای مستأجرهای واقعی در دسترس باشد. پس از افزودن shopId: where { shopId }.
+    // TODO(schema): Shift.shopId + این متد shopId بگیرد
 
     const shifts = await this.prisma.shift.findMany({
       where: {
@@ -73,15 +79,18 @@ export class AnalyticsService {
     });
   }
 
-  async getTopProducts(input: DateRangeInput, limit: number = 5): Promise<ProductSalesDTO[]> {
+  async getTopProducts(input: DateRangeInput, limit: number = 5, shopId?: string): Promise<ProductSalesDTO[]> {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
 
-    // استخراج تمام ردیف‌های سفارش در بازه زمانی
+    // استخراج ردیف‌های سفارش در بازه زمانی — با اسکوپ مستأجری (C1)
+    // NOTE: Order.shopId در اسکیما nullable است؛ رکوردهای بدون فروشگاه (legacy/seed)
+    // در گزارش هر مستأجر ظاهر نمی‌شوند.
     const orderItems = await this.prisma.orderItem.findMany({
       where: {
         order: {
+          ...(shopId ? { shopId } : {}),
           createdAt: { gte: input.startDate, lte: input.endDate },
         },
       },
@@ -92,7 +101,8 @@ export class AnalyticsService {
       },
     });
 
-    // تجمیع داده‌ها در حافظه برای جلوگیری از کوئری‌های سنگین GroupBy روی SQLite
+    // تجمیع در حافظه — برای دیتاست کوچک تا متوسط کافی است؛
+    // TODO(perf): با رشد داده به groupBy SQL روی PostgreSQL مهاجرت شود
     const productMap = new Map<string, { quantity: number; revenue: Prisma.Decimal }>();
     
     for (const item of orderItems) {
