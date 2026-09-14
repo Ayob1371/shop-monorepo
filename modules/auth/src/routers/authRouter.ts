@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { publicProcedure, protectedProcedure, authedProcedure } from './trpc';
 import { AuthService } from '../services/AuthService';
-import { signToken } from '../infrastructure/token';
+import { signToken } from '@shop/core';
 import { Permission } from '../domain/permissions';
 import { mapAuthErrorToTRPC } from '../domain/errors';
 import { RBACService } from '../services/RBACService';
@@ -38,7 +38,7 @@ export const authRouter = {
   // همه‌ی نقش‌های لاگین‌شده کار کند، نه فقط نقش‌هایی که USERS_READ دارند.
   logout: authedProcedure
     .mutation(async ({ ctx }) => {
-      await prisma.session.update({ where: { id: ctx.session!.sessionId }, data: { revokedAt: new Date() } });
+      await prisma.session.update({ where: { id: ctx.user!.sessionId }, data: { revokedAt: new Date() } });
       return { success: true };
     }),
 

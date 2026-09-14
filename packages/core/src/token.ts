@@ -1,3 +1,5 @@
+// JWT sign/verify — زندگی در هسته تا createContext بدون وابستگی معکوس
+// توکن را تأیید کند؛ ماژول auth هم از همین‌جا import می‌کند (تک منبع حقیقت).
 import { SignJWT, jwtVerify } from 'jose';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
@@ -12,7 +14,7 @@ export interface SessionPayload {
   role: string;
   warehouseIds: string[];
   tokenVersion: number;
-  actorId?: string; // Present if impersonating
+  actorId?: string; // در صورت جعل‌هویت (impersonation) پر می‌شود
 }
 
 export async function signToken(payload: SessionPayload, expiresAt: Date): Promise<string> {

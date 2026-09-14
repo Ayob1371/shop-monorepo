@@ -1,42 +1,143 @@
-// Workspace Internal Imports
+// ==========================================================
+// CORE: Real Request Context — JWT + Session + Tenant resolution
+// ==========================================================
+// این تابع قلب امنیتی پلتفرم است: برای هر درخواست، هویت کاربر و
+// فروشگاهِ میزبان را از روی توکن/دامنه استخراج می‌کند.
+// جایگزین نسخه‌ی mock با user: 'mock-user-id'.
 import { prisma } from '@shop/database';
+import { verifyToken } from './token';
 
 // Interfaces & Types Definition
+export interface ContextUser {
+  id: string;
+  email: string;
+  name: string | null;
+  role: string;
+  shopId: string | null;
+  warehouseIds: string[];
+  tokenVersion: number;
+  walletBalance: string; // Prisma.Decimal از طریق superjson رشته می‌شود
+  sessionId: string;
+  actorId?: string; // در صورت impersonation
+}
+
 export interface Context {
-  user: {
-    id: string;
-    scopes: string[];
-    shopId: string | null;
-  };
+  user: ContextUser | null;
   shop: {
     id: string;
     domain: string;
   } | null;
 }
 
+// Helpers
+/**
+ * استخراج Bearer token از هدر Authorization.
+ * fetchRequestHandler یک Request استاندارد Fetch API می‌دهد که headers آن
+ * فقط با .get('authorization') خوانده می‌شود — این هلپر هر دو سبک را
+ * به‌صورت دفاعی پشتیبانی می‌کند (برای آداپتورهای دیگر مثل Node req/res).
+ */
+function extractBearerToken(req: unknown): string | null {
+  const headers = (req as { headers?: unknown })?.headers;
+  if (!headers) return null;
+
+  const rawValue =
+    typeof (headers as Headers).get === 'function'
+      ? (headers as Headers).get('authorization')
+      : (headers as { authorization?: string }).authorization;
+
+  if (!rawValue || typeof rawValue !== 'string' || !rawValue.startsWith('Bearer ')) {
+    return null;
+  }
+  return rawValue.substring(7);
+}
+
+/**
+ * تبدیل امن warehouseIds — ستون از اسکیمای جدید آرایه‌ی واقعی است؛
+ * مقادیر legacy رشته‌ای JSON هم پذیرفته می‌شوند (دفاعی).
+ */
+function normalizeWarehouseIds(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is string => typeof item === 'string');
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item): item is string => typeof item === 'string');
+      }
+    } catch {
+      // رشته‌ی خراب → خالی
+    }
+  }
+  return [];
+}
+
 // Main Logic Implementation
 export const createContext = async (opts?: { req?: Request }): Promise<Context> => {
-  // ۱. استخراج دامنه از هدر درخواست (مثلاً cafe.yoursite.com)
+  // ── ۱. حل مستأجر از دامنه (domain-based tenancy) ──
   const host = opts?.req?.headers.get('host') || 'localhost:3000';
-  const domain = host.split(':')[0]; // حذف پورت در محیط لوکال
+  const domain = host.split(':')[0];
 
-  let shop = null;
-
-  // ۲. جستجوی فروشگاه در دیتابیس بر اساس دامنه
+  let shop: Context['shop'] = null;
   if (domain !== 'localhost') {
-    shop = await prisma.shop.findUnique({
+    const found = await prisma.shop.findUnique({
       where: { domain },
       select: { id: true, domain: true },
     });
+    if (found) shop = { id: found.id, domain: found.domain };
   }
 
-  // ۳. تزریق shopId به Context کاربر
-  return {
-    user: {
-      id: 'mock-user-id',
-      scopes: ['catalog:read', 'catalog:write', 'analytics:read'],
-      shopId: shop?.id || 'mock-shop-id',
-    },
-    shop,
-  };
+  // ── ۲. احراز هویت از Bearer token ──
+  const token = extractBearerToken(opts?.req);
+  if (!token) return { user: null, shop };
+
+  try {
+    const payload = await verifyToken(token);
+
+    // ۲.۱ سشن باید زنده باشد (revoked / expired نباشد)
+    const dbSession = await prisma.session.findUnique({
+      where: { id: payload.sessionId },
+      select: { id: true, expiresAt: true, revokedAt: true },
+    });
+    if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
+      return { user: null, shop };
+    }
+
+    // ۲.۲ کاربر باید موجود و هم‌نسخه با توکن باشد (tokenVersion → ابطال جهانی)
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        warehouseIds: true,
+        shops: { select: { id: true }, take: 1 },
+        tokenVersion: true,
+        walletBalance: true,
+      },
+    });
+    if (!user || user.tokenVersion !== payload.tokenVersion) {
+      return { user: null, shop };
+    }
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        shopId: shop?.id ?? user.shops[0]?.id ?? null,
+        warehouseIds: normalizeWarehouseIds(user.warehouseIds),
+        tokenVersion: user.tokenVersion,
+        walletBalance: user.walletBalance.toString(),
+        sessionId: payload.sessionId,
+        actorId: payload.actorId,
+      },
+      shop,
+    };
+  } catch {
+    // توکن نامعتبر/منقضی/خراب → مهمان (نه خطا — الگوی درست برای publicProcedure ها)
+    return { user: null, shop };
+  }
 };

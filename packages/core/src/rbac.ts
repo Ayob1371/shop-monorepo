@@ -1,0 +1,30 @@
+// ==========================================================
+// CORE: RBAC matrix — single source of truth
+// ==========================================================
+// این ماتریس قبلاً در ماژول auth بود؛ به هسته منتقل شد تا scopedProcedure
+// هسته بتواند بدون وابستگی چرخه‌ای (core→auth) نقش‌ها را بررسی کند.
+// RBACService ماژول auth هم از همین از طریق re-export استفاده می‌کند.
+import { Permission, SystemRole } from '@prisma/client';
+
+const ROLE_PERMISSION_MATRIX: Record<SystemRole, Permission[]> = {
+  INVENTORY_MANAGER: [Permission.INVENTORY_READ, Permission.INVENTORY_ADJUST, Permission.INVENTORY_MANAGE_SUPPLIER],
+  ADMIN: [Permission.ALL_PERMISSIONS],
+  MANAGER: [Permission.READ, Permission.WRITE, Permission.DELETE, Permission.MANAGE_USERS],
+  CASHIER: [Permission.INVENTORY_READ, Permission.ORDERS_CREATE],
+  WAITER: [Permission.READ, Permission.ORDERS_CREATE],
+  SUPER_ADMIN: [Permission.ALL_PERMISSIONS],
+  CUSTOMER: [],
+};
+
+export function getRolePermissions(role: SystemRole): Set<Permission> {
+  return new Set(ROLE_PERMISSION_MATRIX[role] || []);
+}
+
+// نگاشت scopeهای رشته‌ای دوران mock به Permissionهای واقعی —
+// این mapping تنها نقطه‌ی برجای‌مانده از قرارداد قدیمی است و
+// ماژول‌های catalog/analytics هنوز با رشته صدا می‌زنند.
+export const SCOPE_TO_PERMISSION: Record<string, Permission> = {
+  'catalog:read': Permission.READ,
+  'catalog:write': Permission.WRITE,
+  'analytics:read': Permission.READ,
+};
