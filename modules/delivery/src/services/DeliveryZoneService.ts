@@ -8,16 +8,18 @@ import { DeliveryMapper } from '../infrastructure/mappers';
 export class DeliveryZoneService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async getActiveConfig(): Promise<DeliveryConfigDTO> {
+  async getActiveConfig(shopId: string): Promise<DeliveryConfigDTO> {
+    // اسکوپ مستأجری: هر فروشگاه پیک‌بندی خودش را دارد
     const config = await this.prisma.deliveryConfig.findFirst({
+      where: { shopId },
       orderBy: { updatedAt: 'desc' },
     });
     if (!config) throw new DeliveryConfigNotFoundError();
     return DeliveryMapper.toDeliveryConfigDTO(config);
   }
 
-  async updateDeliveryRadius(radiusKm: number): Promise<DeliveryConfigDTO> {
-    const existingConfig = await this.prisma.deliveryConfig.findFirst();
+  async updateDeliveryRadius(shopId: string, radiusKm: number): Promise<DeliveryConfigDTO> {
+    const existingConfig = await this.prisma.deliveryConfig.findFirst({ where: { shopId } });
     if (existingConfig) {
       const updated = await this.prisma.deliveryConfig.update({
         where: { id: existingConfig.id },
@@ -26,7 +28,7 @@ export class DeliveryZoneService {
       return DeliveryMapper.toDeliveryConfigDTO(updated);
     }
     const created = await this.prisma.deliveryConfig.create({
-      data: { deliveryRadiusKm: radiusKm },
+      data: { shopId, deliveryRadiusKm: radiusKm },
     });
     return DeliveryMapper.toDeliveryConfigDTO(created);
   }

@@ -14,15 +14,17 @@ export class ReservationService {
     customerId: string;
     startTime: Date;
     durationHours: number;
-  }): Promise<Reservation> {
+  }, shopId: string): Promise<Reservation> {
     const endTime = new Date(data.startTime.getTime() + data.durationHours * 60 * 60 * 1000);
     const gracePeriodEndsAt = new Date(data.startTime.getTime() + this.GRACE_PERIOD_MINUTES * 60 * 1000);
     
     const depositAmount = (this.HOURLY_RATE * data.durationHours) * this.DEPOSIT_PERCENTAGE;
 
     return orderRepository.executeAtomicTransaction(async (tx) => {
+      // اسکوپ مستأجری: چک تداخل فقط در همین فروشگاه — «میز ۱» دو رستوران مستقل‌اند
       const existing = await tx.reservation.findFirst({
         where: {
+          shopId,
           tableId: data.tableId,
           status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.PENDING] },
           OR: [
@@ -37,6 +39,7 @@ export class ReservationService {
 
       const reservation = await tx.reservation.create({
         data: {
+          shopId,
           tableId: data.tableId,
           customerId: data.customerId,
           startTime: data.startTime,

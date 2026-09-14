@@ -60,8 +60,9 @@ export class CommissionService {
       const sellerShare = totalAmountDecimal.minus(commissionAmount);
 
       // ۷. حساب‌های موردنیاز با code (C1 — حذف UUID های جعلی)
+      // اسکوپ مستأجری: کدینگ per-shop
       const accounts = await tx.chartOfAccount.findMany({
-        where: { code: { in: [...REQUIRED_ACCOUNT_CODES] } },
+        where: { code: { in: [...REQUIRED_ACCOUNT_CODES] }, shopId },
         select: { id: true, code: true },
       });
       const accountMap = new Map(accounts.map((a) => [a.code, a.id] as const));
@@ -83,6 +84,7 @@ export class CommissionService {
       await tx.journalVoucher.create({
         data: {
           voucherNo,
+          shopId,
           date: new Date(),
           description: `Settlement for Order ${orderId}`,
           status: 'POSTED',

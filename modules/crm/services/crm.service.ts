@@ -16,13 +16,14 @@ import { CrmMapper } from '../infrastructure/mappers';
 export class CrmService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async createCustomer(input: CreateCustomerInput): Promise<CustomerDTO> {
+  async createCustomer(input: CreateCustomerInput, shopId: string): Promise<CustomerDTO> {
     // تولید کد دعوت تصادفی
     const referralCode = `${input.name.slice(0, 3).toUpperCase()}-${Math.random().toString(36).substring(2, 8)}`;
     
     try {
       const customer = await this.prisma.customer.create({
         data: {
+          shopId,
           name: input.name,
           phone: input.phone,
           email: input.email,
@@ -66,6 +67,7 @@ export class CrmService {
         // TODO(feat): approveReview/rejectReview + اعطای REVIEW_BONUS در approve
         const review = await tx.review.create({
           data: {
+            shopId: shopId ?? null,
             customerId: input.customerId,
             productId: input.productId,
             rating: input.rating,

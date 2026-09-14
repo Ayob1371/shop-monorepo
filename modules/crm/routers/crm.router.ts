@@ -34,7 +34,7 @@ export const crmRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
       try {
-        return await crmService.createCustomer(input);
+        return await crmService.createCustomer(input, ctx.user.shopId);
       } catch (error) {
         mapCrmError(error);
       }

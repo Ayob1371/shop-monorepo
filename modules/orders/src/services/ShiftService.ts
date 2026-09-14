@@ -4,10 +4,11 @@ import { orderRepository } from '../infrastructure/prisma';
 import { toDomainShift } from '../domain/mappers';
 
 export class ShiftService {
-  public async openShift(cashierId: string, openingFloat: number): Promise<Shift> {
+  public async openShift(shopId: string, cashierId: string, openingFloat: number): Promise<Shift> {
     return orderRepository.executeAtomicTransaction(async (tx) => {
+      // اسکوپ مستأجری: شیفتِ باز فقط در همین فروشگاه چک می‌شود
       const openShift = await tx.shift.findFirst({
-        where: { cashierId, status: ShiftStatus.OPEN },
+        where: { shopId, cashierId, status: ShiftStatus.OPEN },
       });
 
       if (openShift) {
@@ -16,6 +17,7 @@ export class ShiftService {
 
       const shift = await tx.shift.create({
         data: {
+          shopId,
           cashierId,
           status: ShiftStatus.OPEN,
           openingFloat,

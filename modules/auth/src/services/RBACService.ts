@@ -12,6 +12,7 @@ const ROLE_HIERARCHY: Record<SystemRole, number> = {
   CASHIER: 10,
   WAITER: 10,
   SUPER_ADMIN: 1000,
+  CUSTOMER: 0,
 };
 
 const GLOBAL_SCOPE_ROLES: ReadonlySet<SystemRole> = new Set(['SUPER_ADMIN', 'MANAGER']);

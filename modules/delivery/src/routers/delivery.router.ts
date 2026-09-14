@@ -35,9 +35,12 @@ export const deliveryRouter = router({
       lng: z.number().min(-180).max(180),
       address: z.string().min(1).max(500), // فعلاً ذخیره نمی‌شود — فیچر geocoding آینده
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
-        return await deliveryService.validateCustomerLocation(input);
+        return await deliveryService.validateCustomerLocation(input, ctx.user.shopId);
       } catch (error) {
         mapDeliveryError(error);
       }
@@ -54,7 +57,7 @@ export const deliveryRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
       try {
-        return await deliveryZoneService.updateDeliveryRadius(input.radiusKm);
+        return await deliveryZoneService.updateDeliveryRadius(ctx.user.shopId, input.radiusKm);
       } catch (error) {
         mapDeliveryError(error);
       }

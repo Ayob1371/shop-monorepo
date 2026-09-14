@@ -13,8 +13,8 @@ export class DeliveryService {
     this.zoneService = new DeliveryZoneService(prisma);
   }
 
-  async validateCustomerLocation(input: ValidateDeliveryInput): Promise<ValidateDeliveryOutput> {
-    const config = await this.zoneService.getActiveConfig();
+  async validateCustomerLocation(input: ValidateDeliveryInput, shopId: string): Promise<ValidateDeliveryOutput> {
+    const config = await this.zoneService.getActiveConfig(shopId);
     const source = { lat: config.shopLat.toNumber(), lng: config.shopLng.toNumber() };
     const destination = { lat: input.lat, lng: input.lng };
 

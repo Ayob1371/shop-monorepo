@@ -40,7 +40,7 @@ export const financeRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
       try {
-        return await financeService.createVoucher(input);
+        return await financeService.createVoucher(input, ctx.user.shopId);
       } catch (error) {
         mapFinanceError(error);
       }
@@ -51,6 +51,6 @@ export const financeRouter = router({
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
-      return financeService.getTrialBalance();
+      return financeService.getTrialBalance(ctx.user.shopId);
     }),
 });

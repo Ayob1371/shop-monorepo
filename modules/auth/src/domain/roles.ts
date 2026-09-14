@@ -7,6 +7,8 @@ const ROLE_PERMISSION_MATRIX: Record<SystemRole, Permission[]> = {
   CASHIER: [Permission.INVENTORY_READ, Permission.ORDERS_CREATE],
   WAITER: [Permission.READ, Permission.ORDERS_CREATE],
   SUPER_ADMIN: [Permission.ALL_PERMISSIONS],
+  // مشتری: بدون دسترسی عملیاتی — endpoint های عمومی با publicProcedure سرو می‌شوند
+  CUSTOMER: [],
 };
 
 export function getRolePermissions(role: SystemRole): Set<Permission> {

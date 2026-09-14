@@ -6,7 +6,7 @@ import { FinanceMapper } from '../infrastructure/mappers';
 export class FinanceService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async createVoucher(input: CreateVoucherInput): Promise<JournalVoucherDTO> {
+  async createVoucher(input: CreateVoucherInput, shopId: string): Promise<JournalVoucherDTO> {
     const { entries, date, description, reference } = input;
 
     let totalDebit = new Prisma.Decimal(0);
@@ -34,8 +34,9 @@ export class FinanceService {
       const voucherNo = `JV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       
       const accountCodes = entries.map(e => e.accountCode);
+      // اسکوپ مستأجری: کدینگ حساب‌ها per-shop است (@@unique([shopId, code]))
       const accounts = await tx.chartOfAccount.findMany({
-        where: { code: { in: accountCodes } }
+        where: { code: { in: accountCodes }, shopId }
       });
 
       if (accounts.length !== accountCodes.length) {
@@ -49,6 +50,7 @@ export class FinanceService {
       const createdVoucher = await tx.journalVoucher.create({
         data: {
           voucherNo,
+          shopId,
           date,
           description,
           reference,
@@ -76,11 +78,13 @@ export class FinanceService {
     return FinanceMapper.toVoucherDTO(voucher);
   }
 
-  async getTrialBalance(): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
+  async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
     // NOTE: مدل‌های مالی هنوز shopId ندارند (فاز اسکیما) — تراز آزمایشی فعلاً
     // ترکیبی از همه‌ی مستأجرهاست و در فاز اسکیما باید scope-دار شود.
     // Fix: فقط اسناد POSTED — اسناد DRAFT/REVERSED نباید در تراز دیده شوند
+    // اسکوپ مستأجری: فقط حساب‌های همین فروشگاه
     const accounts = await this.prisma.chartOfAccount.findMany({
+      where: { shopId },
       include: {
         ledgerEntries: {
           where: { voucher: { status: 'POSTED' } },

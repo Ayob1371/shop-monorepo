@@ -58,9 +58,10 @@ export const ordersRouter = router({
       startTime: z.date(),
       durationHours: z.number().min(1).max(8).positive(),
     }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      if (!ctx.user.shopId) { throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' }); }
       try {
-        return await reservationService.createReservation(input);
+        return await reservationService.createReservation(input, ctx.user.shopId);
       } catch (err) { mapDomainError(err); }
     }),
 
@@ -69,8 +70,9 @@ export const ordersRouter = router({
       openingFloat: z.number().min(0),
     }))
     .mutation(async ({ input, ctx }) => {
+      if (!ctx.user.shopId) { throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' }); }
       try {
-        return await shiftService.openShift(ctx.user.id, input.openingFloat);
+        return await shiftService.openShift(ctx.user.shopId, ctx.user.id, input.openingFloat);
       } catch (err) { mapDomainError(err); }
     }),
 
