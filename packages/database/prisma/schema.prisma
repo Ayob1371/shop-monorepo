@@ -44,6 +44,8 @@ model OrderItem {
 
 model Reservation {
   id                String            @id @default(uuid())
+  shopId            String?
+  shop              Shop?             @relation(fields: [shopId], references: [id])
   tableId           String
   customerId        String
   startTime         DateTime
@@ -52,10 +54,14 @@ model Reservation {
   depositAmount     Decimal           @default(0)
   gracePeriodEndsAt DateTime
   createdAt         DateTime          @default(now())
+
+  @@index([shopId])
 }
 
 model Shift {
   id           String      @id @default(uuid())
+  shopId       String?
+  shop         Shop?       @relation(fields: [shopId], references: [id])
   cashierId    String
   status       ShiftStatus @default(OPEN)
   openingFloat Decimal     @default(0)
@@ -63,6 +69,8 @@ model Shift {
   openedAt     DateTime    @default(now())
   closedAt     DateTime?
   orders       Order[]
+
+  @@index([shopId])
 }
 
 model AuditLog {
@@ -88,14 +96,16 @@ model User {
   email         String     @unique
   passwordHash  String
   name          String?
-  role          SystemRole @default(WAITER)
-  warehouseIds  String?
+  role          SystemRole @default(CUSTOMER)
+  warehouseIds  String[]   @default([])
   tokenVersion  Int        @default(0)
   walletBalance Decimal    @default(0)
   sessions      Session[]
   shops         Shop[]
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
+
+  @@index([role])
 }
 
 model Session {
@@ -107,6 +117,9 @@ model Session {
   actorId   String?
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 // === CATALOG MODULE ===
@@ -142,9 +155,13 @@ model ProductVariant {
 
 model MenuItem {
   id     String   @id @default(uuid())
+  shopId String?
+  shop   Shop?    @relation(fields: [shopId], references: [id])
   name   String
   price  Decimal?
   recipe Recipe?
+
+  @@index([shopId])
 }
 
 model Recipe {
@@ -264,6 +281,7 @@ enum SystemRole {
   CASHIER
   WAITER
   SUPER_ADMIN
+  CUSTOMER
 }
 
 enum Permission {
@@ -281,7 +299,9 @@ enum Permission {
 
 model ChartOfAccount {
   id            String           @id @default(uuid())
-  code          String           @unique
+  code          String
+  shopId        String?
+  shop          Shop?            @relation(fields: [shopId], references: [id])
   name          String
   type          AccountType
   isActive      Boolean          @default(true)
@@ -292,13 +312,17 @@ model ChartOfAccount {
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
+  @@unique([shopId, code])
   @@index([code])
   @@index([parentId])
+  @@index([shopId])
 }
 
 model JournalVoucher {
   id          String        @id @default(uuid())
   voucherNo   String        @unique
+  shopId      String?
+  shop        Shop?         @relation(fields: [shopId], references: [id])
   date        DateTime
   description String?
   status      VoucherStatus @default(DRAFT)
@@ -309,6 +333,7 @@ model JournalVoucher {
 
   @@index([date])
   @@index([status])
+  @@index([shopId])
 }
 
 model LedgerEntry {
@@ -345,6 +370,8 @@ enum VoucherStatus {
 
 model Supplier {
   id       String  @id @default(uuid())
+  shopId   String?
+  shop     Shop?   @relation(fields: [shopId], references: [id])
   name     String
   phone    String?
   address  String?
@@ -355,6 +382,7 @@ model Supplier {
   purchaseInvoices PurchaseInvoice[]
 
   @@index([name])
+  @@index([shopId])
 }
 
 model PurchaseInvoice {
@@ -412,7 +440,9 @@ enum PurchaseStatus {
 model Customer {
   id            String       @id @default(uuid())
   name          String
-  phone         String       @unique
+  phone         String
+  shopId        String?
+  shop          Shop?        @relation(fields: [shopId], references: [id])
   email         String?
   loyaltyPoints Int          @default(0)
   walletBalance Decimal      @default(0)
@@ -426,8 +456,10 @@ model Customer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([shopId, phone])
   @@index([phone])
   @@index([tier])
+  @@index([shopId])
 }
 
 model LoyaltyTransaction {
@@ -449,6 +481,8 @@ model Review {
   id         String       @id @default(uuid())
   customerId String
   productId  String
+  shopId     String?
+  shop       Shop?    @relation(fields: [shopId], references: [id])
   rating     Int
   comment    String?
   status     ReviewStatus @default(PENDING)
@@ -462,6 +496,7 @@ model Review {
   @@unique([customerId, productId]) // جلوگیری از ثبت نظر تکراری برای یک کالا
   @@index([productId])
   @@index([status])
+  @@index([shopId])
 }
 
 enum CustomerTier {
@@ -490,12 +525,16 @@ enum ReviewStatus {
 
 model DeliveryConfig {
   id               String  @id @default(uuid())
+  shopId           String?
+  shop             Shop?   @relation(fields: [shopId], references: [id])
   deliveryRadiusKm Decimal @default(10)
   shopLat          Decimal @default(0)
   shopLng          Decimal @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([shopId])
 }
 
 // ==========================================
@@ -512,6 +551,17 @@ model Shop {
   // Relation to User (Owner of the shop)
   ownerId String
   owner   User   @relation(fields: [ownerId], references: [id])
+
+  // Tenant back-relations (schema phase — multi-industry tenancy)
+  shifts          Shift[]
+  reservations    Reservation[]
+  customers       Customer[]
+  reviews         Review[]
+  suppliers       Supplier[]
+  chartOfAccounts ChartOfAccount[]
+  journalVouchers JournalVoucher[]
+  deliveryConfigs DeliveryConfig[]
+  menuItems       MenuItem[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
