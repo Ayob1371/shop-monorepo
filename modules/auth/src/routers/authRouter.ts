@@ -56,7 +56,7 @@ export const authRouter = {
         const targetUser = await prisma.user.findUnique({ where: { id: input.targetUserId } });
         if (!targetUser) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر هدف یافت نشد' });
 
-        RBACService.enforceImpersonationHierarchy(ctx.user!.role, targetUser.role);
+        RBACService.enforceImpersonationHierarchy(ctx.user!.role as import("@prisma/client").SystemRole, targetUser.role);
 
         const expiresAt = new Date(Date.now() + IMPERSONATION_EXPIRY_MS);
         

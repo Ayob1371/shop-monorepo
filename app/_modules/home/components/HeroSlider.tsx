@@ -128,7 +128,7 @@ export default function HeroSlider() {
         {/* قاب دایره‌ای */}
         <div className="relative order-1 flex items-center justify-center lg:order-2">
           <div className="relative h-[78vmin] max-h-[560px] w-[78vmin] max-w-[560px]">
-            <AnimatePresence mode="popLayout">
+            <AnimatePresence mode="wait">
               <motion.div key={slide.id} {...plateAnim} className="absolute inset-0">
                 <div
                   className="absolute inset-0 rounded-full"
