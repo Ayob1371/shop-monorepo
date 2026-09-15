@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Vazirmatn } from "next/font/google";
 import "./globals.css";
 import { TRPCProvider } from "./_trpc/Provider";
 
-const inter = Inter({ subsets: ["latin"] });
+const vazir = Vazirmatn({ subsets: ["arabic"], variable: "--font-vazir" });
 
 export const metadata: Metadata = {
-  title: "Shop",
-  description: "Next.js + Prisma + tRPC on Termux",
+  title: "رستوران | سفارش آنلاین",
+  description: "سامانه سفارش و رزرو رستوران",
 };
 
 export default function RootLayout({
@@ -16,8 +16,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={inter.className}>
+    <html lang="fa" dir="rtl" className={vazir.variable}>
+      <body className="font-[family-name:var(--font-vazir)]">
         <TRPCProvider>{children}</TRPCProvider>
       </body>
     </html>

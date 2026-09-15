@@ -32,3 +32,6 @@ skills-lock.json
 
 # Shell scripts (root level temporary fixes)
 *.sh
+
+# frontend module env (فاز ۳ — ریپوی مستقل فرانت)
+.env.frontend

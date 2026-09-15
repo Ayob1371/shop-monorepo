@@ -26,7 +26,7 @@ export const tokenStore = {
 
 function getBaseUrl() {
   if (typeof window !== 'undefined') return '';
-  return `http://localhost:3000`;
+  return process.env.NEXT_PUBLIC_BACKEND_URL || `http://localhost:3000`;
 }
 
 export function TRPCProvider({ children }: { children: React.ReactNode }) {
