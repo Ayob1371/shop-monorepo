@@ -38,12 +38,29 @@ function pickString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/**
+ * zod's flatten() shape sends string[] per field (zod v4) — join them.
+ * Plain strings are kept as-is; anything else is dropped.
+ */
+function pickFieldMessage(value: unknown): string | undefined {
+  if (typeof value === 'string' && value.length > 0) return value;
+
+  if (Array.isArray(value)) {
+    const parts = value.filter(
+      (part): part is string => typeof part === 'string' && part.length > 0,
+    );
+    return parts.length > 0 ? parts.join('، ') : undefined;
+  }
+
+  return undefined;
+}
+
 function pickFieldErrors(value: unknown): Record<string, string> {
   if (!isRecord(value)) return {};
 
   const fieldErrors: Record<string, string> = {};
   for (const [field, message] of Object.entries(value)) {
-    const text = pickString(message);
+    const text = pickFieldMessage(message);
     if (text !== undefined) fieldErrors[field] = text;
   }
   return fieldErrors;
