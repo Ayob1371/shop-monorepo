@@ -4,5 +4,6 @@ export {
   getErrorMessage,
   normalizeError,
   type NormalizedError,
+  type NormalizeErrorOptions,
 } from './errors';
 export { formatDate, formatNumber, formatPrice } from './format';

@@ -30,6 +30,14 @@ export interface NormalizedError {
   fieldErrors: Record<string, string>;
 }
 
+export interface NormalizeErrorOptions {
+  /**
+   * Per-context replacements for coded errors. Example: the login form turns
+   * the generic UNAUTHORIZED copy into «ایمیل یا رمز عبور اشتباه است.».
+   */
+  codeOverrides?: Partial<Record<string, string>>;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -68,9 +76,12 @@ function pickFieldErrors(value: unknown): Record<string, string> {
 
 /**
  * Converts any thrown value into a predictable shape for forms and toasts.
- * Priority: network heuristic → code map → raw message → fallback.
+ * Priority: network heuristic → code override → code map → raw message → fallback.
  */
-export function normalizeError(error: unknown): NormalizedError {
+export function normalizeError(
+  error: unknown,
+  options: NormalizeErrorOptions = {},
+): NormalizedError {
   if (!isRecord(error)) return { message: FALLBACK_MESSAGE, fieldErrors: {} };
 
   const data = isRecord(error.data) ? error.data : {};
@@ -82,7 +93,9 @@ export function normalizeError(error: unknown): NormalizedError {
     return { message: NETWORK_MESSAGE, fieldErrors };
   }
 
+  const override = code !== undefined ? options.codeOverrides?.[code] : undefined;
   const message =
+    override ??
     (code !== undefined ? CODE_MESSAGES[code] : undefined) ??
     (rawMessage !== '' ? rawMessage : FALLBACK_MESSAGE);
 
@@ -90,6 +103,6 @@ export function normalizeError(error: unknown): NormalizedError {
 }
 
 /** One-liner for catch blocks that only need a display message. */
-export function getErrorMessage(error: unknown): string {
-  return normalizeError(error).message;
+export function getErrorMessage(error: unknown, options: NormalizeErrorOptions = {}): string {
+  return normalizeError(error, options).message;
 }

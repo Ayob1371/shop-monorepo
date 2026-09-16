@@ -27,7 +27,8 @@
       "@shop/module-catalog": ["./modules/catalog/src/index.ts"],
       "@shop/module-orders": ["./modules/orders/src/index.ts"],
       "@shop/module-delivery": ["./modules/delivery/src/index.ts"],
-      "@ui": ["./app/_modules/shared"]
+      "@ui": ["./app/_modules/shared"],
+      "@api": ["./app/_trpc"]
     }
   },
   "include": [
