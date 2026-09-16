@@ -26,26 +26,30 @@ export const tokenStore = {
 
 function getBaseUrl() {
   if (typeof window !== 'undefined') return '';
-  return process.env.NEXT_PUBLIC_BACKEND_URL || `http://localhost:3000`;
+  return process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:3000';
 }
+
+/**
+ * Vanilla client at module scope — the imperative escape hatch for non-React
+ * code (data layers, stores). The `trpc` proxy above only exposes hooks;
+ * procedural .query()/.mutate() calls MUST go through this client.
+ */
+export const trpcClient = trpc.createClient({
+  links: [
+    httpBatchLink({
+      url: `${getBaseUrl()}/api/trpc`,
+      transformer: superjson,
+      // Fix: قبلاً هیچ هدری فرستاده نمی‌شد و Authorization هرگز به سرور نمی‌رسید
+      headers: () => {
+        const token = tokenStore.get();
+        return token ? { Authorization: `Bearer ${token}` } : {};
+      },
+    }),
+  ],
+});
 
 export function TRPCProvider({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => new QueryClient());
-  const [trpcClient] = useState(() =>
-    trpc.createClient({
-      links: [
-        httpBatchLink({
-          url: `${getBaseUrl()}/api/trpc`,
-          transformer: superjson,
-          // Fix: قبلاً هیچ هدری فرستاده نمی‌شد و Authorization هرگز به سرور نمی‌رسید
-          headers: () => {
-            const token = tokenStore.get();
-            return token ? { Authorization: `Bearer ${token}` } : {};
-          },
-        }),
-      ],
-    })
-  );
 
   return (
     <trpc.Provider client={trpcClient} queryClient={queryClient}>

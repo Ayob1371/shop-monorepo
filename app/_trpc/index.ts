@@ -2,7 +2,7 @@
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@/server/router';
 
-export { trpc, tokenStore } from './Provider';
+export { trpc, trpcClient, tokenStore } from './Provider';
 
 /**
  * Inferred procedure outputs — keeps frontend types in lockstep with the
