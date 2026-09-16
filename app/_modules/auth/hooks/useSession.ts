@@ -10,10 +10,15 @@ import {
 
 export type SessionStatus = 'checking' | 'authenticated' | 'guest';
 
-export interface SessionState {
-  status: SessionStatus;
-  user: SessionUser | null;
-}
+/**
+ * Discriminated union, not a wide interface — `status === 'authenticated'`
+ * is what makes `user` non-null, and TypeScript now knows it too.
+ * (CI run #1: TS2322 in AuthPanel taught us this.)
+ */
+export type SessionState =
+  | { status: 'checking'; user: null }
+  | { status: 'authenticated'; user: SessionUser }
+  | { status: 'guest'; user: null };
 
 const SERVER_SNAPSHOT: SessionState = { status: 'checking', user: null };
 
@@ -46,7 +51,11 @@ async function bootstrap(): Promise<void> {
   bootstrapped = true;
 
   const user = await fetchSessionUser().catch(() => null);
-  setState({ status: user === null ? 'guest' : 'authenticated', user });
+  setState(
+    user === null
+      ? { status: 'guest', user: null }
+      : { status: 'authenticated', user },
+  );
 }
 
 /** Credential flow: persist token → hydrate the full session user → announce. */

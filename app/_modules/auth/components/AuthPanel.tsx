@@ -7,7 +7,7 @@ import { logout as logoutAction, useSession } from '../hooks/useSession';
 import { LoginForm } from './LoginForm';
 import { SessionCard } from './SessionCard';
 
-interface AuthPanelProps {
+export interface AuthPanelProps {
   /** Where to navigate right after a successful login — NOT on re-visits,
    *  so returning to this panel while authenticated shows the session card. */
   redirectAfterLogin?: string;
