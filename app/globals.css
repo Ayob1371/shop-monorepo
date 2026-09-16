@@ -1,7 +1,25 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind v4 — canonical single-import entry (replaces @tailwind directives). */
+@import "tailwindcss";
 
-body {
-  background-color: #f3f4f6;
+/*
+ * Semantic design tokens. Components NEVER reference palette colors
+ * (stone-*, amber-*) for structure — only these. Re-theming a tenant
+ * storefront means swapping values here, nothing else.
+ */
+@theme {
+  --color-surface: #0c0a09;         /* page background        */
+  --color-card: #1c1917;            /* raised surfaces        */
+  --color-line: #292524;            /* borders/dividers       */
+  --color-ink: #fafaf9;             /* primary text           */
+  --color-ink-muted: #a8a29e;       /* secondary text         */
+  --color-brand: #f59e0b;           /* accent / primary CTA   */
+  --color-brand-strong: #d97706;    /* accent hover           */
+  --color-brand-contrast: #1c1917;  /* text on accent         */
+}
+
+@layer base {
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+  }
 }
