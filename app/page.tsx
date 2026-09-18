@@ -1,7 +1,10 @@
+import type { Metadata } from 'next';
+import { HomeView } from '@/app/_modules/home';
+
+export const metadata: Metadata = {
+  title: 'رستوران آرام | منوی آنلاین',
+};
+
 export default function Page() {
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-stone-950">
-      <p className="text-amber-50">🏠 در حال ساخت — نسخه‌ی ماژولار جدید</p>
-    </main>
-  );
+  return <HomeView />;
 }

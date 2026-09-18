@@ -1,0 +1,45 @@
+/* Keyframes + skeleton only — layout uses semantic Tailwind utilities. */
+
+/* Cart badge: energetic jump + subtle glow, remounted via key on each add. */
+.cartPop {
+  animation: cartPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes cartPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.45) translateY(-5px); box-shadow: 0 0 18px var(--color-brand); }
+  100% { transform: scale(1); box-shadow: none; }
+}
+
+/* Live-service dot. */
+.dotPulse {
+  animation: dotPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes dotPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* Status-bar skeleton until the first device-clock tick (SSR-safe). */
+.skeletonText {
+  display: block;
+  width: 150px;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-card) 0%, var(--color-line) 50%, var(--color-card) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+
+@keyframes shimmer {
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cartPop,
+  .dotPulse,
+  .skeletonText {
+    animation: none;
+  }
+}

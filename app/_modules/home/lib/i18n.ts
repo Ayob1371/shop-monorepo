@@ -1,0 +1,70 @@
+/**
+ * Per-language UI strings of the home module — same pattern as auth/i18n.
+ * The shared i18n store owns WHICH language; this file owns WHAT we say.
+ */
+import type { Lang } from '@ui';
+
+export interface HomeStrings {
+  shopName: string;
+  tagline: string;
+  addToCartLabel: string;
+  minutesShort: string;
+  currency: string;
+  status: {
+    lunchFrom: (time: string) => string;
+    lunchUntil: (time: string) => string;
+    dinnerFrom: (time: string) => string;
+    dinnerUntil: (time: string) => string;
+    afterLast: string;
+  };
+  footer: {
+    address: string;
+    phone: string;
+    hours: string;
+  };
+}
+
+const STRINGS: Record<Lang, HomeStrings> = {
+  fa: {
+    shopName: 'رستوران آرام',
+    tagline: 'طعم خانه، در قلب شهر',
+    addToCartLabel: 'افزودن به سبد',
+    minutesShort: 'دقیقه',
+    currency: 'تومان',
+    status: {
+      lunchFrom: (t) => `سرویس ناهار از ساعت ${t}`,
+      lunchUntil: (t) => `سرویس ناهار تا ${t}`,
+      dinnerFrom: (t) => `سرویس شام از ساعت ${t}`,
+      dinnerUntil: (t) => `سرویس شام تا ${t}`,
+      afterLast: 'امشب بسته شد · فردا منتظرتان هستیم',
+    },
+    footer: {
+      address: 'تهران، خیابان ولیعصر، نرسیده به پارک‌وی، پلاک ۱۲',
+      phone: '021 2233 4455',
+      hours: 'همه‌روز ۱۲:۰۰ تا ۲۳:۳۰',
+    },
+  },
+  en: {
+    shopName: 'Aram Restaurant',
+    tagline: 'Homemade taste, in the heart of the city',
+    addToCartLabel: 'Add to cart',
+    minutesShort: 'min',
+    currency: 'Toman',
+    status: {
+      lunchFrom: (t) => `Lunch service from ${t}`,
+      lunchUntil: (t) => `Lunch service until ${t}`,
+      dinnerFrom: (t) => `Dinner service from ${t}`,
+      dinnerUntil: (t) => `Dinner service until ${t}`,
+      afterLast: 'Closed for tonight · see you tomorrow',
+    },
+    footer: {
+      address: 'No. 12, Valiasr St, near Park-way, Tehran',
+      phone: '021 2233 4455',
+      hours: 'Daily 12:00 – 23:30',
+    },
+  },
+};
+
+export function getHomeStrings(lang: Lang): HomeStrings {
+  return STRINGS[lang];
+}
