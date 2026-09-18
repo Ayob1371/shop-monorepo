@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Lock, Mail } from 'lucide-react';
 import { normalizeError } from '@ui';
 import { login } from '../hooks/useSession';
 import { LOGIN_COPY, type LoginCopy } from '../lib/copy';
 import { useLocale } from '../lib/useLocale';
+import { LockIcon, MailIcon } from './icons';
 import styles from './LoginForm.module.css';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -81,7 +81,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       <h2 className={styles.title}>{copy.title}</h2>
 
       <div className={styles.inputBox}>
-        <Mail size={20} aria-hidden className={styles.inputIcon} />
+        <MailIcon size={20} aria-hidden className={styles.inputIcon} />
         <input
           type="email"
           dir="ltr"
@@ -101,7 +101,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       )}
 
       <div className={styles.inputBox}>
-        <Lock size={20} aria-hidden className={styles.inputIcon} />
+        <LockIcon size={20} aria-hidden className={styles.inputIcon} />
         <input
           type="password"
           dir="ltr"
