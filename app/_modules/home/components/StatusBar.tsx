@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { cx, useLang } from '@ui';
 import { getHomeStrings } from '../lib/i18n';
 import {

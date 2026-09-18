@@ -21,7 +21,6 @@ interface ProductCardProps {
 export function ProductCard({ item, t, lang }: ProductCardProps) {
   const Icon = CATEGORY_ICONS[item.category];
   const name = lang === 'fa' ? item.name : item.nameEn;
-  const hasDiscount = item.msrp !== undefined && item.msrp > item.price;
 
   return (
     <article className="flex flex-col gap-2 rounded-2xl border border-line bg-card p-3 transition-transform active:scale-[0.98]">
@@ -43,7 +42,7 @@ export function ProductCard({ item, t, lang }: ProductCardProps) {
 
       <div className="flex items-end justify-between">
         <div className="flex flex-col">
-          {hasDiscount && (
+          {item.msrp !== undefined && item.msrp > item.price && (
             <s aria-hidden className="text-[10px] text-ink-muted">
               <span dir="ltr">{formatNumber(item.msrp, 'en-US')}</span>
             </s>
