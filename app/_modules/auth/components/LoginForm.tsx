@@ -1,12 +1,12 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Button, Input, normalizeError } from '@ui';
+import { Lock, Mail } from 'lucide-react';
+import { normalizeError } from '@ui';
 import { login } from '../hooks/useSession';
-
-/** The backend maps wrong credentials to UNAUTHORIZED — but its generic copy
- *  («ابتدا وارد حساب خود شوید») is nonsense mid-login, so we override it. */
-const UNAUTHORIZED_COPY = 'ایمیل یا رمز عبور اشتباه است.';
+import { LOGIN_COPY, type LoginCopy } from '../lib/copy';
+import { useLocale } from '../lib/useLocale';
+import styles from './LoginForm.module.css';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN_LENGTH = 8; // mirrors the backend zod contract
@@ -16,25 +16,27 @@ interface LoginFormProps {
   onSuccess?: () => void;
 }
 
-/** Client-side first line of defense with Persian copy — server zod
- *  messages are English, so we pre-check the same two rules locally. */
-function validate(email: string, password: string): Record<string, string> {
+/** Client-side first line of defense, localized — server zod messages are
+ *  English, so we pre-check the same two rules locally with scene copy. */
+function validate(email: string, password: string, copy: LoginCopy): Record<string, string> {
   const errors: Record<string, string> = {};
 
   if (email === '') {
-    errors.email = 'ایمیل را وارد کنید.';
+    errors.email = copy.emailRequired;
   } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = 'فرمت ایمیل معتبر نیست.';
+    errors.email = copy.emailInvalid;
   }
 
   if (password.length < PASSWORD_MIN_LENGTH) {
-    errors.password = 'رمز عبور باید حداقل ۸ نویسه باشد.';
+    errors.password = copy.passwordShort;
   }
 
   return errors;
 }
 
 export function LoginForm({ onSuccess }: LoginFormProps) {
+  const { locale } = useLocale();
+  const copy = LOGIN_COPY[locale];
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -45,7 +47,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     event.preventDefault();
     if (isSubmitting) return;
 
-    const clientErrors = validate(email.trim(), password);
+    const clientErrors = validate(email.trim(), password, copy);
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
       return;
@@ -60,7 +62,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       onSuccess?.();
     } catch (error) {
       const normalized = normalizeError(error, {
-        codeOverrides: { UNAUTHORIZED: UNAUTHORIZED_COPY },
+        codeOverrides: { UNAUTHORIZED: copy.unauthorized },
       });
       setFormError(normalized.message);
       setFieldErrors(normalized.fieldErrors);
@@ -75,37 +77,70 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       onSubmit={(event) => {
         void handleSubmit(event);
       }}
-      className="flex flex-col gap-4"
     >
-      <Input
-        label="ایمیل"
-        type="email"
-        dir="ltr"
-        autoComplete="email"
-        placeholder="you@example.com"
-        value={email}
-        error={fieldErrors.email}
-        disabled={isSubmitting}
-        onChange={(event) => setEmail(event.target.value)}
-      />
-      <Input
-        label="رمز عبور"
-        type="password"
-        dir="ltr"
-        autoComplete="current-password"
-        value={password}
-        error={fieldErrors.password}
-        disabled={isSubmitting}
-        onChange={(event) => setPassword(event.target.value)}
-      />
+      <h2 className={styles.title}>{copy.title}</h2>
+
+      <div className={styles.inputBox}>
+        <Mail size={20} aria-hidden className={styles.inputIcon} />
+        <input
+          type="email"
+          dir="ltr"
+          className={styles.input}
+          placeholder={copy.emailPlaceholder}
+          autoComplete="email"
+          value={email}
+          disabled={isSubmitting}
+          aria-invalid={fieldErrors.email !== undefined || undefined}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </div>
+      {fieldErrors.email !== undefined && (
+        <p role="alert" className={styles.fieldError}>
+          {fieldErrors.email}
+        </p>
+      )}
+
+      <div className={styles.inputBox}>
+        <Lock size={20} aria-hidden className={styles.inputIcon} />
+        <input
+          type="password"
+          dir="ltr"
+          className={styles.input}
+          placeholder={copy.passwordPlaceholder}
+          autoComplete="current-password"
+          value={password}
+          disabled={isSubmitting}
+          aria-invalid={fieldErrors.password !== undefined || undefined}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </div>
+      {fieldErrors.password !== undefined && (
+        <p role="alert" className={styles.fieldError}>
+          {fieldErrors.password}
+        </p>
+      )}
+
+      <div className={styles.forgot}>
+        <a href="#" className={styles.forgotLink}>
+          {copy.forgot}
+        </a>
+      </div>
+
       {formError !== undefined && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className={styles.formError}>
           {formError}
         </p>
       )}
-      <Button type="submit" loading={isSubmitting} className="w-full">
-        ورود
-      </Button>
+
+      <button
+        type="submit"
+        className={styles.submit}
+        disabled={isSubmitting}
+        aria-busy={isSubmitting || undefined}
+      >
+        {isSubmitting && <span aria-hidden className={styles.spinner} />}
+        {copy.submit}
+      </button>
     </form>
   );
 }

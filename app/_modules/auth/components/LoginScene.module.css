@@ -1,0 +1,109 @@
+/*
+ * Living login scene — deep purple space with three depth layers of glossy
+ * orbs (sharp / dim / haze), a breathing glass halo echoing the circular
+ * motif, and the glass card on top. All animation respects reduced motion.
+ */
+
+.scene {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  overflow: hidden;
+  background: radial-gradient(circle at 20% 15%, #3d0b6e 0%, #2e0854 45%, #130026 100%);
+}
+
+.background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.ball {
+  position: absolute;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 20%),
+    radial-gradient(circle at 33% 30%, #d98ef5 0%, #a855f7 38%, #5b1190 72%, #2a0640 100%);
+  box-shadow:
+    inset -18px -24px 48px rgba(20, 0, 40, 0.55),
+    inset 10px 12px 30px rgba(255, 255, 255, 0.22),
+    0 24px 60px rgba(0, 0, 0, 0.45);
+  animation: float 10s ease-in-out infinite alternate;
+}
+
+/* Depth-of-field modifiers — background orbs are softly out of focus. */
+.dim {
+  filter: blur(7px);
+  opacity: 0.65;
+}
+
+.haze {
+  filter: blur(16px);
+  opacity: 0.5;
+}
+
+.ball1 { width: 300px; height: 300px; top: -60px; right: -40px; animation: drift 16s ease-in-out infinite alternate; }
+.ball2 { width: 150px; height: 150px; top: 22%; right: 8%; animation-duration: 12s; animation-delay: -4s; }
+.ball3 { width: 90px; height: 90px; top: 12%; left: 18%; animation-duration: 9s; animation-delay: -2s; }
+.ball4 { width: 220px; height: 220px; bottom: -50px; left: -40px; animation: drift 18s ease-in-out infinite alternate; }
+.ball5 { width: 70px; height: 70px; bottom: 18%; left: 14%; animation-duration: 8s; animation-delay: -3s; }
+.ball6 { width: 120px; height: 120px; bottom: 10%; right: 16%; animation-duration: 11s; animation-delay: -6s; }
+.ball7 { width: 420px; height: 420px; top: -140px; left: -120px; animation-duration: 24s; }
+.ball8 { width: 56px; height: 56px; top: 48%; left: 6%; animation-duration: 7s; animation-delay: -1s; }
+
+.halo {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  margin: auto;
+  width: min(85vw, 470px);
+  height: min(85vw, 470px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 55%, transparent 72%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 0 90px rgba(168, 85, 247, 0.28);
+  animation: breathe 9s ease-in-out infinite alternate;
+}
+
+.card {
+  position: relative;
+  z-index: 2;
+  width: min(360px, 100%);
+  padding: 40px 30px;
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  text-align: center;
+}
+
+@keyframes float {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(0, -34px, 0) scale(1.06); }
+}
+
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(30px, -20px, 0) scale(1.05); }
+}
+
+@keyframes breathe {
+  from { opacity: 0.55; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball,
+  .halo {
+    animation: none;
+  }
+}
