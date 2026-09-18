@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Card, Spinner } from '@ui';
+import { Spinner } from '@ui';
 import { logout as logoutAction, useSession } from '../hooks/useSession';
+import { LoginScene } from './LoginScene';
 import { LoginForm } from './LoginForm';
 import { SessionCard } from './SessionCard';
 
@@ -14,7 +15,8 @@ export interface AuthPanelProps {
 }
 
 /** The module's single public component: renders the right state —
- *  spinner while checking, login form for guests, session card otherwise. */
+ *  spinner while checking, login form for guests, session card otherwise.
+ *  All states live inside the same glass scene. */
 export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
   const session = useSession();
   const router = useRouter();
@@ -56,5 +58,5 @@ export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
     );
   }
 
-  return <Card className="w-full max-w-sm">{content}</Card>;
+  return <LoginScene>{content}</LoginScene>;
 }

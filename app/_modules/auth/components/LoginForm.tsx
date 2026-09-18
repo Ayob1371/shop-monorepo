@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Button, Input, normalizeError } from '@ui';
+import { Lock, Mail } from 'lucide-react';
+import { normalizeError } from '@ui';
 import { login } from '../hooks/useSession';
+import styles from './LoginForm.module.css';
 
 /** The backend maps wrong credentials to UNAUTHORIZED — but its generic copy
  *  («ابتدا وارد حساب خود شوید») is nonsense mid-login, so we override it. */
@@ -75,37 +77,70 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       onSubmit={(event) => {
         void handleSubmit(event);
       }}
-      className="flex flex-col gap-4"
     >
-      <Input
-        label="ایمیل"
-        type="email"
-        dir="ltr"
-        autoComplete="email"
-        placeholder="you@example.com"
-        value={email}
-        error={fieldErrors.email}
-        disabled={isSubmitting}
-        onChange={(event) => setEmail(event.target.value)}
-      />
-      <Input
-        label="رمز عبور"
-        type="password"
-        dir="ltr"
-        autoComplete="current-password"
-        value={password}
-        error={fieldErrors.password}
-        disabled={isSubmitting}
-        onChange={(event) => setPassword(event.target.value)}
-      />
+      <h2 className={styles.title}>ورود</h2>
+
+      <div className={styles.inputBox}>
+        <Mail size={20} aria-hidden className={styles.inputIcon} />
+        <input
+          type="email"
+          dir="ltr"
+          className={styles.input}
+          placeholder="ایمیل"
+          autoComplete="email"
+          value={email}
+          disabled={isSubmitting}
+          aria-invalid={fieldErrors.email !== undefined || undefined}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+      </div>
+      {fieldErrors.email !== undefined && (
+        <p role="alert" className={styles.fieldError}>
+          {fieldErrors.email}
+        </p>
+      )}
+
+      <div className={styles.inputBox}>
+        <Lock size={20} aria-hidden className={styles.inputIcon} />
+        <input
+          type="password"
+          dir="ltr"
+          className={styles.input}
+          placeholder="رمز عبور"
+          autoComplete="current-password"
+          value={password}
+          disabled={isSubmitting}
+          aria-invalid={fieldErrors.password !== undefined || undefined}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </div>
+      {fieldErrors.password !== undefined && (
+        <p role="alert" className={styles.fieldError}>
+          {fieldErrors.password}
+        </p>
+      )}
+
+      <div className={styles.forgot}>
+        <a href="#" className={styles.forgotLink}>
+          رمز عبور را فراموش کرده‌اید؟
+        </a>
+      </div>
+
       {formError !== undefined && (
-        <p role="alert" className="text-sm text-red-400">
+        <p role="alert" className={styles.formError}>
           {formError}
         </p>
       )}
-      <Button type="submit" loading={isSubmitting} className="w-full">
+
+      <button
+        type="submit"
+        className={styles.submit}
+        disabled={isSubmitting}
+        aria-busy={isSubmitting || undefined}
+      >
+        {isSubmitting && <span aria-hidden className={styles.spinner} />}
         ورود
-      </Button>
+      </button>
     </form>
   );
 }
