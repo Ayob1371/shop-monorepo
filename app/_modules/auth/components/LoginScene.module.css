@@ -15,6 +15,13 @@
   background: radial-gradient(circle at center, #2e0854, #130026);
 }
 
+.toolbar {
+  position: absolute;
+  top: 20px;
+  inset-inline-start: 20px;
+  z-index: 3;
+}
+
 .background {
   position: absolute;
   inset: 0;

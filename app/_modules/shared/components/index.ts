@@ -9,4 +9,5 @@ export {
 export { Card, type CardProps } from './Card';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Input, type InputProps } from './Input';
+export { LanguageToggle, type LanguageToggleProps } from './LanguageToggle';
 export { Spinner, type SpinnerProps, type SpinnerSize } from './Spinner';

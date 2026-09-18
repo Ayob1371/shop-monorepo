@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Spinner } from '@ui';
+import { LanguageToggle, Spinner } from '@ui';
 import { logout as logoutAction, useSession } from '../hooks/useSession';
 import { LoginScene } from './LoginScene';
 import { LoginForm } from './LoginForm';
@@ -16,7 +16,8 @@ export interface AuthPanelProps {
 
 /** The module's single public component: renders the right state —
  *  spinner while checking, login form for guests, session card otherwise.
- *  All states live inside the same glass scene. */
+ *  All states live inside the same glass scene, with the language
+ *  toggle pinned to the scene's corner. */
 export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
   const session = useSession();
   const router = useRouter();
@@ -58,5 +59,5 @@ export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
     );
   }
 
-  return <LoginScene>{content}</LoginScene>;
+  return <LoginScene toolbar={<LanguageToggle />}>{content}</LoginScene>;
 }

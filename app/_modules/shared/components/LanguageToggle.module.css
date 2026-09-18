@@ -1,0 +1,70 @@
+/*
+ * Pill language switch: a knob sliding between the two language sides.
+ * Physical positioning (left/right) is deliberate — the knob position
+ * maps to a fixed side regardless of page direction.
+ */
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 68px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: background 0.3s;
+}
+
+.switch:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.switch:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
+.knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #bf55ec, #7e22ce);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 0.3s ease;
+}
+
+/* Persian → knob rests on the right side; English → left side. */
+.knob[data-lang='fa'] {
+  transform: translateX(36px);
+}
+
+.knob[data-lang='en'] {
+  transform: translateX(0);
+}
+
+/* The resting label always shows the language you would switch TO. */
+.trackLabel {
+  position: absolute;
+  width: 26px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.75);
+  text-align: center;
+  pointer-events: none;
+}
+
+.trackLabel[data-lang='fa'] {
+  left: 8px;
+}
+
+.trackLabel[data-lang='en'] {
+  right: 8px;
+}

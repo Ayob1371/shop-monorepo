@@ -6,4 +6,14 @@ export {
   type NormalizedError,
   type NormalizeErrorOptions,
 } from './errors';
-export { formatDate, formatNumber, formatPrice } from './format';
+export {
+  dirOf,
+  getLang,
+  setLang,
+  toggleLang,
+  useLang,
+  type Dir,
+  type Lang,
+  type LanguageState,
+} from './i18n';
+export { formatDate, formatNumber, formatPrice, type FormatLocale } from './format';

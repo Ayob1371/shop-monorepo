@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import styles from './LoginScene.module.css';
 
-interface LoginSceneProps {
+export interface LoginSceneProps {
   children: ReactNode;
+  /** Optional corner slot (e.g. the language toggle), pinned to the
+   *  inline-start edge of the scene. */
+  toolbar?: ReactNode;
 }
 
 /**
@@ -10,9 +13,10 @@ interface LoginSceneProps {
  * floating orbs behind a glass card. Purely presentational —
  * every panel state (checking / form / session) renders inside the card.
  */
-export function LoginScene({ children }: LoginSceneProps) {
+export function LoginScene({ children, toolbar }: LoginSceneProps) {
   return (
     <div className={styles.scene}>
+      {toolbar != null && <div className={styles.toolbar}>{toolbar}</div>}
       <div className={styles.background} aria-hidden>
         <div className={`${styles.ball} ${styles.ball1}`} />
         <div className={`${styles.ball} ${styles.ball2}`} />

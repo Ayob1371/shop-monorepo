@@ -2,13 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import { Lock, Mail } from 'lucide-react';
-import { normalizeError } from '@ui';
+import { normalizeError, useLang } from '@ui';
 import { login } from '../hooks/useSession';
+import { getAuthStrings } from '../i18n';
 import styles from './LoginForm.module.css';
-
-/** The backend maps wrong credentials to UNAUTHORIZED — but its generic copy
- *  («ابتدا وارد حساب خود شوید») is nonsense mid-login, so we override it. */
-const UNAUTHORIZED_COPY = 'ایمیل یا رمز عبور اشتباه است.';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN_LENGTH = 8; // mirrors the backend zod contract
@@ -18,25 +15,32 @@ interface LoginFormProps {
   onSuccess?: () => void;
 }
 
-/** Client-side first line of defense with Persian copy — server zod
- *  messages are English, so we pre-check the same two rules locally. */
-function validate(email: string, password: string): Record<string, string> {
+/** Client-side first line of defense — localized Persian/English copy.
+ *  Server zod messages are English, so we pre-check the same rules locally. */
+function validate(
+  email: string,
+  password: string,
+  messages: { emailRequired: string; emailInvalid: string; passwordShort: string },
+): Record<string, string> {
   const errors: Record<string, string> = {};
 
   if (email === '') {
-    errors.email = 'ایمیل را وارد کنید.';
+    errors.email = messages.emailRequired;
   } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = 'فرمت ایمیل معتبر نیست.';
+    errors.email = messages.emailInvalid;
   }
 
   if (password.length < PASSWORD_MIN_LENGTH) {
-    errors.password = 'رمز عبور باید حداقل ۸ نویسه باشد.';
+    errors.password = messages.passwordShort;
   }
 
   return errors;
 }
 
 export function LoginForm({ onSuccess }: LoginFormProps) {
+  const { lang } = useLang();
+  const t = getAuthStrings(lang);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -47,7 +51,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     event.preventDefault();
     if (isSubmitting) return;
 
-    const clientErrors = validate(email.trim(), password);
+    const clientErrors = validate(email.trim(), password, t.errors);
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
       return;
@@ -62,7 +66,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       onSuccess?.();
     } catch (error) {
       const normalized = normalizeError(error, {
-        codeOverrides: { UNAUTHORIZED: UNAUTHORIZED_COPY },
+        codeOverrides: { UNAUTHORIZED: t.errors.wrongCredentials },
       });
       setFormError(normalized.message);
       setFieldErrors(normalized.fieldErrors);
@@ -78,7 +82,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         void handleSubmit(event);
       }}
     >
-      <h2 className={styles.title}>ورود</h2>
+      <h2 className={styles.title}>{t.title}</h2>
 
       <div className={styles.inputBox}>
         <Mail size={20} aria-hidden className={styles.inputIcon} />
@@ -86,7 +90,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           type="email"
           dir="ltr"
           className={styles.input}
-          placeholder="ایمیل"
+          placeholder={t.emailPlaceholder}
           autoComplete="email"
           value={email}
           disabled={isSubmitting}
@@ -106,7 +110,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           type="password"
           dir="ltr"
           className={styles.input}
-          placeholder="رمز عبور"
+          placeholder={t.passwordPlaceholder}
           autoComplete="current-password"
           value={password}
           disabled={isSubmitting}
@@ -122,7 +126,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
 
       <div className={styles.forgot}>
         <a href="#" className={styles.forgotLink}>
-          رمز عبور را فراموش کرده‌اید؟
+          {t.forgotPassword}
         </a>
       </div>
 
@@ -139,7 +143,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         aria-busy={isSubmitting || undefined}
       >
         {isSubmitting && <span aria-hidden className={styles.spinner} />}
-        ورود
+        {t.submit}
       </button>
     </form>
   );

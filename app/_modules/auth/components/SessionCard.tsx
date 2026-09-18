@@ -1,5 +1,6 @@
-import { Badge, Button, formatNumber } from '@ui';
+import { Badge, Button, useLang } from '@ui';
 import type { SessionUser } from '../data/authApi';
+import { getAuthStrings } from '../i18n';
 
 interface SessionCardProps {
   user: SessionUser;
@@ -7,12 +8,15 @@ interface SessionCardProps {
   onLogout: () => void;
 }
 
-/** Presentational summary of the active session — no hooks, props only. */
+/** Presentational summary of the active session — localized. */
 export function SessionCard({ user, isLoggingOut, onLogout }: SessionCardProps) {
+  const { lang } = useLang();
+  const t = getAuthStrings(lang);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <p className="text-sm text-ink-muted">خوش آمدید</p>
+        <p className="text-sm text-ink-muted">{t.session.welcome}</p>
         <p className="text-lg font-medium text-ink">{user.name ?? user.email}</p>
         <p dir="ltr" className="text-left text-sm text-ink-muted">
           {user.email}
@@ -23,11 +27,11 @@ export function SessionCard({ user, isLoggingOut, onLogout }: SessionCardProps) 
           {user.role}
         </Badge>
         <span className="text-xs text-ink-muted">
-          {formatNumber(user.warehouseIds.length)} انبار
+          {t.session.warehouses(user.warehouseIds.length)}
         </span>
       </div>
       <Button variant="secondary" loading={isLoggingOut} onClick={onLogout}>
-        خروج از حساب
+        {t.session.signOut}
       </Button>
     </div>
   );
