@@ -69,7 +69,7 @@ export function StatusBar() {
         aria-hidden
         className={cx(
           'size-2 rounded-full',
-          open ? 'bg-emerald-400' : 'bg-amber-400',
+          open ? 'bg-success' : 'bg-warning',
           styles.dotPulse,
         )}
       />

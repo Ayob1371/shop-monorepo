@@ -10,6 +10,13 @@ export interface HomeStrings {
   addToCartLabel: string;
   minutesShort: string;
   currency: string;
+  dock: {
+    label: string;
+    call: string;
+    directions: string;
+    top: string;
+    mapQuery: string;
+  };
   status: {
     lunchFrom: (time: string) => string;
     lunchUntil: (time: string) => string;
@@ -31,6 +38,13 @@ const STRINGS: Record<Lang, HomeStrings> = {
     addToCartLabel: 'افزودن به سبد',
     minutesShort: 'دقیقه',
     currency: 'تومان',
+    dock: {
+      label: 'دسترسی سریع',
+      call: 'تماس',
+      directions: 'مسیریابی',
+      top: 'بازگشت به بالا',
+      mapQuery: 'رستوران آرام، خیابان ولیعصر، تهران',
+    },
     status: {
       lunchFrom: (t) => `سرویس ناهار از ساعت ${t}`,
       lunchUntil: (t) => `سرویس ناهار تا ${t}`,
@@ -50,6 +64,13 @@ const STRINGS: Record<Lang, HomeStrings> = {
     addToCartLabel: 'Add to cart',
     minutesShort: 'min',
     currency: 'Toman',
+    dock: {
+      label: 'Quick actions',
+      call: 'Call',
+      directions: 'Directions',
+      top: 'Back to top',
+      mapQuery: 'Aram Restaurant, Valiasr St, Tehran',
+    },
     status: {
       lunchFrom: (t) => `Lunch service from ${t}`,
       lunchUntil: (t) => `Lunch service until ${t}`,

@@ -82,6 +82,10 @@
 }
 
 .card {
+  /* Scene-local token override: the auth scene stays dark-purple, so
+     content inside the card resolves ink tokens to light values. */
+  --color-ink: #f5f3ff;
+  --color-ink-muted: #c9b8f5;
   position: relative;
   z-index: 2;
   width: min(360px, 100%);

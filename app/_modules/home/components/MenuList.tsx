@@ -18,10 +18,7 @@ export function MenuList({ t, lang }: MenuListProps) {
         return (
           <section key={category.id} className="mt-6">
             <h2 className="mb-3 flex items-baseline gap-2">
-              <span
-                aria-hidden
-                className="text-[10px] font-bold tracking-widest text-brand"
-              >
+              <span aria-hidden className="text-[10px] font-bold tracking-widest text-brand">
                 {String(index + 1).padStart(2, '0')}
               </span>
               <span className="text-sm font-semibold text-ink">
@@ -30,7 +27,7 @@ export function MenuList({ t, lang }: MenuListProps) {
             </h2>
             <ul className="grid grid-cols-2 gap-3">
               {items.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} className={item.featured === true ? 'col-span-2' : undefined}>
                   <ProductCard item={item} t={t} lang={lang} />
                 </li>
               ))}

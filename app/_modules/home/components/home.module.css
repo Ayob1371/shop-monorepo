@@ -1,6 +1,48 @@
-/* Keyframes + skeleton only — layout uses semantic Tailwind utilities. */
+/* Scene-local keyframes + the radial dock — layout uses semantic utilities. */
 
-/* Cart badge: energetic jump + subtle glow, remounted via key on each add. */
+/* ---- Living sky (soft liquid background) ---- */
+.sky {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #e8f6ff 0%, #f4fbff 55%, #ffffff 100%);
+}
+
+.blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(56px);
+  opacity: 0.5;
+}
+
+.blobA {
+  width: 340px; height: 340px; top: -80px; left: -90px;
+  background: #7dd3fc;
+  animation: floatA 16s ease-in-out infinite alternate;
+}
+
+.blobB {
+  width: 280px; height: 280px; top: 32%; right: -90px;
+  background: #5eead4;
+  animation: floatB 20s ease-in-out infinite alternate;
+}
+
+.blobC {
+  width: 260px; height: 260px; bottom: -60px; left: 18%;
+  background: #bae6fd;
+  animation: floatA 22s ease-in-out infinite alternate;
+}
+
+@keyframes floatA {
+  to { transform: translate3d(30px, 24px, 0) scale(1.08); }
+}
+
+@keyframes floatB {
+  to { transform: translate3d(-24px, -30px, 0) scale(1.06); }
+}
+
+/* ---- Cart badge: energetic jump + subtle glow (key-remounted) ---- */
 .cartPop {
   animation: cartPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -11,7 +53,7 @@
   100% { transform: scale(1); box-shadow: none; }
 }
 
-/* Live-service dot. */
+/* ---- Live-service dot ---- */
 .dotPulse {
   animation: dotPulse 2.2s ease-in-out infinite;
 }
@@ -21,13 +63,13 @@
   50% { opacity: 0.45; }
 }
 
-/* Status-bar skeleton until the first device-clock tick (SSR-safe). */
+/* ---- Status-bar skeleton until first device-clock tick ---- */
 .skeletonText {
   display: block;
   width: 150px;
   height: 12px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--color-card) 0%, var(--color-line) 50%, var(--color-card) 100%);
+  background: linear-gradient(90deg, var(--color-surface-2) 0%, var(--color-line) 50%, var(--color-surface-2) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
 }
@@ -36,10 +78,97 @@
   to { background-position: -200% 0; }
 }
 
+/* ---- Radial floating dock ---- */
+.dockWrap {
+  position: fixed;
+  bottom: 20px;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dock {
+  position: relative;
+  pointer-events: auto;
+}
+
+.fab {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  background: linear-gradient(135deg, var(--color-brand), var(--color-accent));
+  color: var(--color-brand-contrast);
+  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.35);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fab:active {
+  transform: scale(0.92);
+}
+
+.fabIcon {
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fabOpen .fabIcon {
+  transform: rotate(45deg);
+}
+
+.item {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--color-ink);
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.18);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+  transition:
+    transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* Symmetric arc — physical offsets are intentional: the dock is centered,
+   so fa/en flips cannot break its geometry. */
+.posTop  { --tx: 0px;   --ty: -86px; transition-delay: 0s; }
+.posCall { --tx: 78px;  --ty: -46px; transition-delay: 0.04s; }
+.posNav  { --tx: -78px; --ty: -46px; transition-delay: 0.08s; }
+
+.open .item {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .blob,
   .cartPop,
   .dotPulse,
-  .skeletonText {
+  .skeletonText,
+  .fab,
+  .fabIcon,
+  .item {
     animation: none;
+    transition: none;
   }
 }

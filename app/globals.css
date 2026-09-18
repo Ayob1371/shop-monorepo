@@ -1,20 +1,26 @@
-/* Tailwind v4 — canonical single-import entry (replaces @tailwind directives). */
+/* Tailwind v4 — canonical single-import entry. */
 @import "tailwindcss";
 
 /*
- * Semantic design tokens. Components NEVER reference palette colors
- * (stone-*, amber-*) for structure — only these. Re-theming a tenant
- * storefront means swapping values here, nothing else.
+ * "Modern Sea-Breeze" — the platform default theme (light, airy, coastal).
+ * Components NEVER reference palette colors — only these semantic roles.
+ * Re-theming a tenant = swapping values here, nothing else.
  */
 @theme {
-  --color-surface: #0c0a09;         /* page background        */
-  --color-card: #1c1917;            /* raised surfaces        */
-  --color-line: #292524;            /* borders/dividers       */
-  --color-ink: #fafaf9;             /* primary text           */
-  --color-ink-muted: #a8a29e;       /* secondary text         */
-  --color-brand: #f59e0b;           /* accent / primary CTA   */
-  --color-brand-strong: #d97706;    /* accent hover           */
-  --color-brand-contrast: #1c1917;  /* text on accent         */
+  --color-surface: #f0f9ff;          /* page background — pale sky        */
+  --color-surface-2: #e0f2fe;        /* alternating sections              */
+  --color-card: #ffffff;             /* raised surfaces                   */
+  --color-line: rgba(2, 132, 199, 0.16);   /* hairline borders            */
+  --color-ink: #0c4a6e;              /* primary text — deep sea           */
+  --color-ink-muted: #62748e;        /* secondary text                    */
+  --color-brand: #0ea5e9;            /* sky blue — primary accent         */
+  --color-brand-strong: #0284c7;     /* accent pressed/hover              */
+  --color-brand-soft: rgba(14, 165, 233, 0.12); /* chips, icon wells     */
+  --color-brand-contrast: #ffffff;   /* text on accent                    */
+  --color-accent: #14b8a6;           /* teal — secondary accent           */
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
 }
 
 @layer base {

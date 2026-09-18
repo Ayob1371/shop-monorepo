@@ -30,12 +30,14 @@ export interface MenuItemView {
   msrp?: number;
   /** Minutes — a REAL field from the recipe system once the melt lands. */
   prepMinutes: number;
+  /** Asymmetric-grid spotlight: renders as a full-width horizontal card. */
+  featured?: boolean;
 }
 
 export const MENU_ITEMS: MenuItemView[] = [
-  { id: 'm1', category: 'starter', name: 'میرزا قاسمی', nameEn: 'Mirza Ghasemi', price: 98000, prepMinutes: 12 },
+  { id: 'm1', category: 'starter', name: 'میرزا قاسمی', nameEn: 'Mirza Ghasemi', price: 98000, prepMinutes: 12, featured: true },
   { id: 'm2', category: 'starter', name: 'کشک بادمجان', nameEn: 'Kashke Bademjan', price: 88000, msrp: 110000, prepMinutes: 10 },
-  { id: 'm3', category: 'main', name: 'کباب سلطانی', nameEn: 'Sultani Kebab', price: 480000, msrp: 520000, prepMinutes: 25 },
+  { id: 'm3', category: 'main', name: 'کباب سلطانی', nameEn: 'Sultani Kebab', price: 480000, msrp: 520000, prepMinutes: 25, featured: true },
   { id: 'm4', category: 'main', name: 'قرمه‌سبزی', nameEn: 'Ghormeh Sabzi', price: 180000, prepMinutes: 20 },
   { id: 'm5', category: 'main', name: 'زرشک‌پلو با مرغ', nameEn: 'Zereshk Polo', price: 210000, prepMinutes: 18 },
   { id: 'm6', category: 'dessert', name: 'شله‌زرد', nameEn: 'Sholeh Zard', price: 75000, prepMinutes: 5 },
