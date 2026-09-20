@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Navigation, Phone, Plus } from 'lucide-react';
-import { cx, type HomeStrings } from '@ui';
+import { cx } from '@ui';
 import { getHomeStrings } from '../lib/i18n';
 import { useLang } from '@ui';
 import styles from './home.module.css';
