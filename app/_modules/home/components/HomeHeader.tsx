@@ -2,14 +2,14 @@
 
 import { formatNumber, LanguageToggle, useLang } from '@ui';
 import { ShoppingBag } from 'lucide-react';
-import { useCartCount } from '../hooks/useCartCount';
+import { useCart } from '@cart';
 import { getHomeStrings } from '../lib/i18n';
 import styles from './home.module.css';
 
 export function HomeHeader() {
   const { lang } = useLang();
   const t = getHomeStrings(lang);
-  const count = useCartCount();
+  const { count } = useCart();
 
   return (
     <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-line bg-surface/80 px-4 backdrop-blur-md">
