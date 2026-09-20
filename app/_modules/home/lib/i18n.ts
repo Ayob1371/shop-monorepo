@@ -16,6 +16,15 @@ export interface HomeStrings {
     quantity: string;
     total: string;
   };
+  music: {
+    kicker: string;
+    liveNow: string;
+    days: string;
+    hours: string;
+    minutes: string;
+    seconds: string;
+    cta: string;
+  };
   dock: {
     label: string;
     call: string;
@@ -50,6 +59,15 @@ const STRINGS: Record<Lang, HomeStrings> = {
       quantity: 'تعداد',
       total: 'مجموع',
     },
+    music: {
+      kicker: 'موسیقی زنده',
+      liveNow: 'همین حالا روی صحنه است!',
+      days: 'روز',
+      hours: 'ساعت',
+      minutes: 'دقیقه',
+      seconds: 'ثانیه',
+      cta: 'رزرو تخت',
+    },
     dock: {
       label: 'دسترسی سریع',
       call: 'تماس',
@@ -81,6 +99,15 @@ const STRINGS: Record<Lang, HomeStrings> = {
     sheet: {
       quantity: 'Quantity',
       total: 'Total',
+    },
+    music: {
+      kicker: 'Live Music',
+      liveNow: 'On stage right now!',
+      days: 'days',
+      hours: 'hrs',
+      minutes: 'min',
+      seconds: 'sec',
+      cta: 'Reserve a bed',
     },
     dock: {
       label: 'Quick actions',

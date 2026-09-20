@@ -6,6 +6,7 @@ import { getHomeStrings } from '../lib/i18n';
 import type { MenuItemView } from '../data/menu';
 import { HomeHeader } from './HomeHeader';
 import { StatusBar } from './StatusBar';
+import { LiveMusicBanner } from './LiveMusicBanner';
 import { MenuList } from './MenuList';
 import { SiteFooter } from './SiteFooter';
 import { RadialDock } from './RadialDock';
@@ -14,8 +15,8 @@ import styles from './home.module.css';
 
 /**
  * Client root of the home scene: living sky behind everything, header on
- * top, content and glass footer in the flow, radial dock floating bottom,
- * and the product detail sheet as the topmost layer.
+ * top, service bar + live-music promo, content and glass footer in the
+ * flow, radial dock floating bottom, product sheet as the topmost layer.
  */
 export function HomeView() {
   const { lang } = useLang();
@@ -41,6 +42,7 @@ export function HomeView() {
           </div>
 
           <StatusBar />
+          <LiveMusicBanner />
           <MenuList t={t} lang={lang} onSelect={setSelected} />
         </main>
 

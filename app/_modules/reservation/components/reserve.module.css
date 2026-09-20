@@ -1,0 +1,34 @@
+/* Scene-local animations — deliberately duplicated (not shared) to keep the
+   module self-contained; a @ui extract can come later if it grows. */
+
+.noScrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.noScrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.fadeIn {
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+.sheetIn {
+  animation: sheetUp 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fadeIn,
+  .sheetIn {
+    animation: none;
+  }
+}

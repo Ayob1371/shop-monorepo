@@ -206,3 +206,19 @@
     transition: none;
   }
 }
+
+/* ---- Live-music banner skeleton until first device tick ---- */
+.bannerSkeleton {
+  height: 160px;
+  margin-top: 20px;
+  border-radius: 24px;
+  background: linear-gradient(90deg, var(--color-surface-2) 0%, var(--color-line) 50%, var(--color-surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bannerSkeleton {
+    animation: none;
+  }
+}
