@@ -16,6 +16,10 @@ export interface CartLine {
 }
 
 let lines: CartLine[] = [];
+
+/** Stable empty reference — getServerSnapshot must return the SAME array
+   identity between renders, or React re-renders forever. */
+const EMPTY_LINES: CartLine[] = [];
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -27,7 +31,7 @@ function getSnapshot(): CartLine[] {
 }
 
 function getServerSnapshot(): CartLine[] {
-  return [];
+  return EMPTY_LINES;
 }
 
 function subscribe(listener: () => void): () => void {
