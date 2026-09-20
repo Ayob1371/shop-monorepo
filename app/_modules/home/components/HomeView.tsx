@@ -24,7 +24,10 @@ export function HomeView() {
   const [selected, setSelected] = useState<MenuItemView | null>(null);
 
   return (
-    <div id="top" dir={dirOf(lang)} className="relative min-h-dvh overflow-x-clip bg-surface text-ink">
+    <div id="top" dir={dirOf(lang)} className={cx(
+        'relative min-h-dvh overflow-x-clip bg-surface text-ink',
+        selected !== null && styles.modalsOpen,
+      )}>
       <div aria-hidden className={styles.sky}>
         <span className={cx(styles.blob, styles.blobA)} />
         <span className={cx(styles.blob, styles.blobB)} />

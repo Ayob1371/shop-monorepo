@@ -222,3 +222,16 @@
     animation: none;
   }
 }
+
+/* Contextual FAB: when any sheet/drawer is open, the radial dock tucks
+   itself away — the sheet owns the user's attention and the bottom actions.
+   Pure CSS state (class on the scene root), zero extra React state. */
+.dockWrap {
+  transition: transform 0.28s ease, opacity 0.24s ease;
+}
+
+.modalsOpen .dockWrap {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(24px) scale(0.85);
+}
