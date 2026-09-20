@@ -3,7 +3,6 @@ export { CartDrawer } from './components/CartDrawer';
 export {
   addItem,
   clearCart,
-  getCartCount,
   useCart,
 } from './hooks/useCart';
 export type { CartLine } from './hooks/useCart';

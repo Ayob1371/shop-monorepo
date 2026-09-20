@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Clock, Minus, Plus, X } from 'lucide-react';
 import { cx, formatNumber, type Lang } from '@ui';
-import { addToCart } from '../hooks/useCartCount';
+import { addItem } from '@cart';
 import { CATEGORY_ICONS } from './ProductCard';
 import type { MenuItemView } from '../data/menu';
 import type { HomeStrings } from '../lib/i18n';
@@ -116,7 +116,7 @@ export function ProductSheet({ item, t, lang, onClose }: ProductSheetProps) {
           type="button"
           className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98]"
           onClick={() => {
-            addToCart(quantity);
+            addItem({ id: item.id, nameFa: item.name, nameEn: item.nameEn, price: item.price }, quantity);
             onClose();
           }}
         >

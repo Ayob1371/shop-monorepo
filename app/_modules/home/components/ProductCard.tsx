@@ -1,6 +1,6 @@
 import { formatNumber, type Lang } from '@ui';
 import { CakeSlice, Clock, CupSoda, Info, Plus, Soup, UtensilsCrossed, type LucideIcon } from 'lucide-react';
-import { addToCart } from '../hooks/useCartCount';
+import { addItem } from '@cart';
 import type { MenuItemView, CategoryId } from '../data/menu';
 import type { HomeStrings } from '../lib/i18n';
 import styles from './home.module.css';
@@ -73,7 +73,7 @@ export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
           type="button"
           aria-label={`${t.addToCartLabel} — ${name}`}
           className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-brand-contrast shadow-md transition-transform active:scale-90"
-          onClick={() => addToCart()}
+          onClick={() => addItem({ id: item.id, nameFa: item.name, nameEn: item.nameEn, price: item.price })}
         >
           <Plus size={18} aria-hidden />
         </button>
@@ -109,7 +109,7 @@ export function ProductCard({ item, t, lang, onOpen }: CardProps) {
           type="button"
           aria-label={`${t.addToCartLabel} — ${name}`}
           className="grid size-8 place-items-center rounded-full bg-brand text-brand-contrast transition-transform active:scale-90"
-          onClick={() => addToCart()}
+          onClick={() => addItem({ id: item.id, nameFa: item.name, nameEn: item.nameEn, price: item.price })}
         >
           <Plus size={16} aria-hidden />
         </button>

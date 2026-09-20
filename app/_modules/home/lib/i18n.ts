@@ -12,6 +12,7 @@ export interface HomeStrings {
   currency: string;
   details: string;
   close: string;
+  cart: string;
   sheet: {
     quantity: string;
     total: string;
@@ -55,6 +56,7 @@ const STRINGS: Record<Lang, HomeStrings> = {
     currency: 'تومان',
     details: 'جزئیات',
     close: 'بستن',
+    cart: 'سبد خرید',
     sheet: {
       quantity: 'تعداد',
       total: 'مجموع',
@@ -96,6 +98,7 @@ const STRINGS: Record<Lang, HomeStrings> = {
     currency: 'Toman',
     details: 'Details',
     close: 'Close',
+    cart: 'Cart',
     sheet: {
       quantity: 'Quantity',
       total: 'Total',

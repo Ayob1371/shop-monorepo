@@ -1,35 +1,45 @@
 'use client';
 
-import { formatNumber, LanguageToggle, useLang } from '@ui';
+import { useState } from 'react';
 import { ShoppingBag } from 'lucide-react';
-import { useCart } from '@cart';
+import { formatNumber, LanguageToggle, useLang } from '@ui';
+import { CartDrawer, useCart } from '@cart';
 import { getHomeStrings } from '../lib/i18n';
 import styles from './home.module.css';
 
+/** Sticky header — the cart button opens the cart module's drawer. */
 export function HomeHeader() {
   const { lang } = useLang();
   const t = getHomeStrings(lang);
   const { count } = useCart();
+  const [cartOpen, setCartOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-line bg-surface/80 px-4 backdrop-blur-md">
-      <p className="text-sm font-bold text-ink">{t.shopName}</p>
+    <>
+      <header className="sticky top-0 z-30 flex h-12 items-center justify-between border-b border-line bg-surface/80 px-4 backdrop-blur-md">
+        <p className="text-sm font-bold text-ink">{t.shopName}</p>
 
-      {/* The shared glass toggle — lives in the header flow, never overlaps. */}
-      <LanguageToggle />
+        <LanguageToggle />
 
-      <div className="relative">
-        <ShoppingBag size={20} aria-hidden className="text-ink" />
-        {count > 0 && (
-          <span
-            /* key-remount restarts the pop animation on EVERY add. */
-            key={count}
-            className={`${styles.cartPop} absolute -end-2 -top-2 grid size-5 place-items-center rounded-full bg-brand text-[10px] font-bold text-brand-contrast`}
-          >
-            {formatNumber(count, 'en-US')}
-          </span>
-        )}
-      </div>
-    </header>
+        <button
+          type="button"
+          aria-label={`${t.cart} — ${formatNumber(count, 'en-US')}`}
+          className="relative transition-transform active:scale-90"
+          onClick={() => setCartOpen(true)}
+        >
+          <ShoppingBag size={20} aria-hidden className="text-ink" />
+          {count > 0 && (
+            <span
+              key={count}
+              className={`${styles.cartPop} absolute -end-2 -top-2 grid size-5 place-items-center rounded-full bg-brand text-[10px] font-bold text-brand-contrast`}
+            >
+              {formatNumber(count, 'en-US')}
+            </span>
+          )}
+        </button>
+      </header>
+
+      {cartOpen && <CartDrawer lang={lang} onClose={() => setCartOpen(false)} />}
+    </>
   );
 }
