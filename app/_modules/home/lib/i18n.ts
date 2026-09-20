@@ -10,6 +10,12 @@ export interface HomeStrings {
   addToCartLabel: string;
   minutesShort: string;
   currency: string;
+  details: string;
+  close: string;
+  sheet: {
+    quantity: string;
+    total: string;
+  };
   dock: {
     label: string;
     call: string;
@@ -38,6 +44,12 @@ const STRINGS: Record<Lang, HomeStrings> = {
     addToCartLabel: 'افزودن به سبد',
     minutesShort: 'دقیقه',
     currency: 'تومان',
+    details: 'جزئیات',
+    close: 'بستن',
+    sheet: {
+      quantity: 'تعداد',
+      total: 'مجموع',
+    },
     dock: {
       label: 'دسترسی سریع',
       call: 'تماس',
@@ -64,6 +76,12 @@ const STRINGS: Record<Lang, HomeStrings> = {
     addToCartLabel: 'Add to cart',
     minutesShort: 'min',
     currency: 'Toman',
+    details: 'Details',
+    close: 'Close',
+    sheet: {
+      quantity: 'Quantity',
+      total: 'Total',
+    },
     dock: {
       label: 'Quick actions',
       call: 'Call',

@@ -17,8 +17,8 @@ export function getCartCount(): number {
   return count;
 }
 
-export function addToCart(): void {
-  count += 1;
+export function addToCart(quantity: number = 1): void {
+  count += quantity;
   emit();
 }
 

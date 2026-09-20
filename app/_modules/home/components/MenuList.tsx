@@ -1,19 +1,24 @@
-import type { Lang } from '@ui';
+import { cx, type Lang } from '@ui';
 import { CATEGORIES, MENU_ITEMS } from '../data/menu';
 import type { HomeStrings } from '../lib/i18n';
-import { ProductCard } from './ProductCard';
+import { FeaturedBanner, ProductCard } from './ProductCard';
+import styles from './home.module.css';
 
 interface MenuListProps {
   t: HomeStrings;
   lang: Lang;
+  onSelect: (item: (typeof MENU_ITEMS)[number]) => void;
 }
 
-export function MenuList({ t, lang }: MenuListProps) {
+/** Per section: one ad-style banner on top, the rest in a swipeable row. */
+export function MenuList({ t, lang, onSelect }: MenuListProps) {
   return (
     <div>
       {CATEGORIES.map((category, index) => {
         const items = MENU_ITEMS.filter((item) => item.category === category.id);
         if (items.length === 0) return null;
+
+        const [banner, ...rest] = items;
 
         return (
           <section key={category.id} className="mt-6">
@@ -25,13 +30,33 @@ export function MenuList({ t, lang }: MenuListProps) {
                 {lang === 'fa' ? category.fa : category.en}
               </span>
             </h2>
-            <ul className="grid grid-cols-2 gap-3">
-              {items.map((item) => (
-                <li key={item.id} className={item.featured === true ? 'col-span-2' : undefined}>
-                  <ProductCard item={item} t={t} lang={lang} />
-                </li>
-              ))}
-            </ul>
+
+            <FeaturedBanner
+              item={banner}
+              t={t}
+              lang={lang}
+              onOpen={() => onSelect(banner)}
+            />
+
+            {rest.length > 0 && (
+              <ul
+                className={cx(
+                  '-mx-4 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1',
+                  styles.noScrollbar,
+                )}
+              >
+                {rest.map((item) => (
+                  <li key={item.id} className="w-40 shrink-0 snap-start">
+                    <ProductCard
+                      item={item}
+                      t={t}
+                      lang={lang}
+                      onOpen={() => onSelect(item)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         );
       })}

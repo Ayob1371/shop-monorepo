@@ -1,4 +1,4 @@
-/* Scene-local keyframes + the radial dock — layout uses semantic utilities. */
+/* Scene-local keyframes + decorative layers — layout uses semantic utilities. */
 
 /* ---- Living sky (soft liquid background) ---- */
 .sky {
@@ -42,6 +42,13 @@
   to { transform: translate3d(-24px, -30px, 0) scale(1.06); }
 }
 
+/* ---- Ad banner visual (featured card) — swap for <Image> in v2 ---- */
+.adScene {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, var(--color-brand-soft) 0%, var(--color-surface-2) 45%, transparent 100%);
+}
+
 /* ---- Cart badge: energetic jump + subtle glow (key-remounted) ---- */
 .cartPop {
   animation: cartPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -76,6 +83,33 @@
 
 @keyframes shimmer {
   to { background-position: -200% 0; }
+}
+
+/* ---- Horizontal carousels: hide the scrollbar, keep the swipe ---- */
+.noScrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.noScrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---- Product detail sheet ---- */
+.fadeIn {
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+.sheetIn {
+  animation: sheetUp 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
 }
 
 /* ---- Radial floating dock ---- */
@@ -148,8 +182,6 @@
   outline-offset: 2px;
 }
 
-/* Symmetric arc — physical offsets are intentional: the dock is centered,
-   so fa/en flips cannot break its geometry. */
 .posTop  { --tx: 0px;   --ty: -86px; transition-delay: 0s; }
 .posCall { --tx: 78px;  --ty: -46px; transition-delay: 0.04s; }
 .posNav  { --tx: -78px; --ty: -46px; transition-delay: 0.08s; }
@@ -165,6 +197,8 @@
   .cartPop,
   .dotPulse,
   .skeletonText,
+  .fadeIn,
+  .sheetIn,
   .fab,
   .fabIcon,
   .item {

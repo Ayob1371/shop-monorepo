@@ -59,5 +59,5 @@ export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
     );
   }
 
-  return <LoginScene toolbar={<LanguageToggle />}>{content}</LoginScene>;
+  return <LoginScene toolbar={<LanguageToggle variant="onDark" />}>{content}</LoginScene>;
 }

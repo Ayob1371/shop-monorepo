@@ -14,13 +14,15 @@ const ARIA_LABELS: Record<Lang, string> = {
 
 export interface LanguageToggleProps {
   className?: string;
+  /** "onDark" = frosted style readable on dark scene backgrounds (login). */
+  variant?: 'light' | 'onDark';
 }
 
 /**
  * Pill switch with a sliding knob (fa ↔ en). Also keeps <html> lang/dir
  * in sync so the document semantics follow the active language.
  */
-export function LanguageToggle({ className }: LanguageToggleProps) {
+export function LanguageToggle({ className, variant = 'light' }: LanguageToggleProps) {
   const { lang } = useLang();
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export function LanguageToggle({ className }: LanguageToggleProps) {
       role="switch"
       aria-checked={lang === 'en'}
       aria-label={ARIA_LABELS[lang]}
-      className={cx(styles.switch, className)}
+      className={cx(styles.switch, variant === 'onDark' && styles.onDark, className)}
       onClick={toggleLang}
     >
       <span aria-hidden className={styles.trackLabel} data-lang={lang}>

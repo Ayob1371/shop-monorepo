@@ -1,21 +1,26 @@
 'use client';
 
+import { useState } from 'react';
 import { cx, dirOf, useLang } from '@ui';
 import { getHomeStrings } from '../lib/i18n';
+import type { MenuItemView } from '../data/menu';
 import { HomeHeader } from './HomeHeader';
 import { StatusBar } from './StatusBar';
 import { MenuList } from './MenuList';
 import { SiteFooter } from './SiteFooter';
 import { RadialDock } from './RadialDock';
+import { ProductSheet } from './ProductSheet';
 import styles from './home.module.css';
 
 /**
  * Client root of the home scene: living sky behind everything, header on
- * top, content and glass footer in the flow, radial dock floating bottom.
+ * top, content and glass footer in the flow, radial dock floating bottom,
+ * and the product detail sheet as the topmost layer.
  */
 export function HomeView() {
   const { lang } = useLang();
   const t = getHomeStrings(lang);
+  const [selected, setSelected] = useState<MenuItemView | null>(null);
 
   return (
     <div id="top" dir={dirOf(lang)} className="relative min-h-dvh overflow-x-clip bg-surface text-ink">
@@ -36,13 +41,22 @@ export function HomeView() {
           </div>
 
           <StatusBar />
-          <MenuList t={t} lang={lang} />
+          <MenuList t={t} lang={lang} onSelect={setSelected} />
         </main>
 
         <SiteFooter t={t} />
       </div>
 
       <RadialDock />
+
+      {selected !== null && (
+        <ProductSheet
+          item={selected}
+          t={t}
+          lang={lang}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </div>
   );
 }
