@@ -194,6 +194,11 @@
 }
 
 @media (min-width: 1024px) {
+  @media (min-width: 1024px) {
+  .dockWrap {
+    display: none; /* desktop navigation lives in the header */
+  }
+
   .grid {
     grid-template-columns: minmax(0, 1fr) 340px;
     align-items: start;
