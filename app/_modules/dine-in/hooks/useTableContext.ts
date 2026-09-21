@@ -10,11 +10,21 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { TableRefContract } from '@contracts';
 
 const STORAGE_KEY = 'shop_table_context';
-const listeners = new Set<() => void>();
 const EMPTY: TableRefContract | null = null;
 
 let current: TableRefContract | null = EMPTY;
 let hydrated = false;
+const listeners = new Set<() => void>();
+
+function isTableRef(value: unknown): value is TableRefContract {
+  if (typeof value !== 'object' || value === null) return false;
+  const c = value as Record<string, unknown>;
+  return (
+    (c.kind === 'bed' || c.kind === 'cabin') &&
+    typeof c.refId === 'string' &&
+    typeof c.displayName === 'string'
+  );
+}
 
 function setState(next: TableRefContract | null): void {
   current = next;
@@ -40,8 +50,8 @@ function getSnapshot(): TableRefContract | null {
 
 /** Derives a friendly label from the ref, e.g. "bed-3" → «تخت ۳». */
 function labelFromRef(refId: string): string {
-  const match = /^bed-(\d+)$/.exec(refId);
-  if (match !== null) return `تخت ${Number(match[1])}`;
+  const bed = /^bed-(\d+)$/.exec(refId);
+  if (bed !== null) return `تخت ${Number(bed[1])}`;
   const cabin = /^cabin-(\d+)$/.exec(refId);
   if (cabin !== null) return `کلبه ${Number(cabin[1])}`;
   return refId;
@@ -56,19 +66,13 @@ function bootstrap(): void {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (raw !== null) {
       const parsed: unknown = JSON.parse(raw);
-      if (
-        typeof parsed === 'object' && parsed !== null &&
-        (parsed as { kind?: unknown }).kind === 'bed' || (parsed as { kind?: unknown }).kind === 'cabin'
-      ) {
-        const candidate = parsed as unknown as TableRefContract;
-        if (typeof candidate.refId === 'string' && typeof candidate.displayName === 'string') {
-          current = candidate;
-          return;
-        }
+      if (isTableRef(parsed)) {
+        current = parsed;
+        return;
       }
     }
   } catch {
-    // fall through to URL
+    // fall through to URL parsing
   }
 
   // 2) Fresh QR visit: ?table=bed-3
