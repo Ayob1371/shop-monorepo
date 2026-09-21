@@ -32,6 +32,7 @@
       "@orders": ["./app/_modules/orders"],
       "@dinein": ["./app/_modules/dine-in"],
       "@kitchen": ["./app/_modules/kitchen"],
+      "@shifts": ["./app/_modules/shifts"],
       "@contracts": ["./app/_api"],
       "@api": ["./app/_trpc"]
     }

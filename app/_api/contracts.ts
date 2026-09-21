@@ -176,3 +176,46 @@ export interface KitchenTicketContract {
   /** Present only for dine-in tickets — the bed/cabin display label. */
   tableLabel?: string;
 }
+
+/* ── Shifts (shifts) ────────────────────────────────────────── */
+
+/** Mirrors the backend ShiftStatus enum 1:1. */
+export type ShiftStatus = 'OPEN' | 'CLOSED';
+
+export interface ShiftContract {
+  id: string;
+  status: ShiftStatus;
+  /**
+   * MELT GAP: Shift.cashierId has no relation to User in the schema —
+   * the display name must be joined server-side on delivery day.
+   * Until then the mock data layer fills cashierName.
+   */
+  cashierId: string;
+  cashierName?: string;
+  /** Drawer float at open (Toman) — server-side truth after the melt. */
+  openingFloat: number;
+  closingFloat?: number;
+  openedAtISO: string;
+  closedAtISO?: string;
+}
+
+/** Server-derived totals for the live shift card. */
+export interface ShiftLiveSummaryContract {
+  /** Orders attached to this shift, any payment status. */
+  orderCount: number;
+  /** Sum of PAID order totals — the exact aggregate ShiftService.closeShift uses. */
+  paidSalesTotal: number;
+}
+
+/**
+ * Pre-close reconciliation preview. The frontend computes the SAME math
+ * as ShiftService.closeShift (expected = openingFloat + paidSalesTotal;
+ * discrepancy = counted − expected) purely to PREVIEW before committing.
+ * The backend recomputes authoritatively and writes an AuditLog WARNING
+ * when |discrepancy| exceeds 0.01 — the UI says so verbatim.
+ */
+export interface ShiftClosePreviewContract {
+  expectedCash: number;
+  countedCash: number;
+  discrepancy: number;
+}

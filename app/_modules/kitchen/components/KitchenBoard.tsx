@@ -2,14 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { KitchenChannel } from '@contracts';
-import { cx, EmptyState, LanguageToggle, useLang } from '@ui';
+import { cx, EmptyState, LanguageToggle, useElapsedTick, useLang } from '@ui';
 import {
   advanceTicket,
   cancelTicket,
   seedDemoBoard,
   spawnSimulatedTicket,
 } from '../data/tickets';
-import { useElapsedTick } from '../hooks/useElapsedTick';
 import { useKitchenTickets } from '../hooks/useKitchenTickets';
 import { getKitchenStrings } from '../lib/i18n';
 import { TicketCard } from './TicketCard';

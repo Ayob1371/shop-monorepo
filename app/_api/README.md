@@ -29,9 +29,12 @@ crosses a module boundary (or will, on delivery day).
 | `LiveEventContract`           | `LiveEventContent`  | home        |
 | `KitchenTicketContract`       | `KitchenTicket`     | kitchen     |
 | `KitchenTicketLineContract`   | `KitchenTicketLine` | kitchen     |
+| `ShiftContract`               | `ShiftRecord`       | shifts      |
+| `ShiftLiveSummaryContract`    | `ShiftLiveSummary`  | shifts      |
+| `ShiftClosePreviewContract`   | `ShiftClosePreview` | shifts      |
 
-(`TicketStatus`, `PaymentStatus`, `KitchenChannel` are consumed directly
-by the kitchen module — simple unions need no alias.)
+(`TicketStatus`, `PaymentStatus`, `KitchenChannel`, `ShiftStatus` are
+consumed directly — simple unions need no alias.)
 
 ## Delivery-day melt checklist
 
@@ -44,4 +47,15 @@ by the kitchen module — simple unions need no alias.)
       productId) and expose status/table/shift fields.
 - [ ] `kitchen.setOrderStatus` (authed) → the local mock mutation becomes real
       **BACKEND GAP:** ordersRouter has no status-change procedure today.
+- [ ] `shifts.myOpenShift` + `shifts.list` (authed) → shifts/data/shifts.ts
+      becomes a fetch. **BACKEND GAP:** ordersRouter exposes openShift/
+      closeShift only — no read procedure for the current or past shifts.
+- [ ] Cashier display name: `Shift.cashierId` has no relation to `User` in
+      the schema — the shift read/mutation responses must join `User.name`
+      server-side (frontend contract field: `cashierName?`).
+- [ ] **QUESTION for backend-v2:** `ShiftService.closeShift` aggregates ALL
+      PAID orders into expected drawer cash. Online/card payments are not
+      physical drawer money — confirm whether the aggregate should filter
+      by payment method, or cash-only is intended while the POS is
+      cash-only. Affects discrepancy math and AuditLog noise.
 - [ ] Tag `backend-v2` → build image → deploy → point fetches at it

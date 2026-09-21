@@ -22,4 +22,8 @@ export type {
   KitchenChannel,
   KitchenTicketLineContract,
   KitchenTicketContract,
+  ShiftStatus,
+  ShiftContract,
+  ShiftLiveSummaryContract,
+  ShiftClosePreviewContract,
 } from './contracts';
