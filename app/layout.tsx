@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Vazirmatn } from "next/font/google";
 import "./globals.css";
 import { TRPCProvider } from "./_trpc/Provider";
@@ -6,8 +6,17 @@ import { TRPCProvider } from "./_trpc/Provider";
 const vazir = Vazirmatn({ subsets: ["arabic"], variable: "--font-vazir" });
 
 export const metadata: Metadata = {
-  title: "رستوران | سفارش آنلاین",
-  description: "سامانه سفارش و رزرو رستوران",
+  title: {
+    default: "رستوران آرام",
+    template: "%s | رستوران آرام",
+  },
+  description:
+    "سفارش آنلاین و رزرو تخت رستوران آرام — منوی زنده، تحویل سریع، رزرو ساحلی.",
+};
+
+// themeColor lives in the viewport export since Next 14 — metadata rejects it now.
+export const viewport: Viewport = {
+  themeColor: "#0ea5e9",
 };
 
 export default function RootLayout({

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { OrdersView } from '@/app/_modules/orders';
 
 export const metadata: Metadata = {
-  title: 'سفارش‌های من | رستوران آرام',
+  title: 'سفارش‌های من',
 };
 
 export default function OrdersPage() {

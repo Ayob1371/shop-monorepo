@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { CartDrawer } from '@/app/_modules/cart';
 
 export const metadata: Metadata = {
-  title: 'سبد خرید | رستوران آرام',
+  title: 'سبد خرید',
 };
 
 export default function CartPage() {

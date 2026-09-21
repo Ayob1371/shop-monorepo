@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { ReserveView } from '@/app/_modules/reservation';
 
 export const metadata: Metadata = {
-  title: 'رزرو تخت | رستوران آرام',
+  title: 'رزرو تخت',
 };
 
 export default function ReservePage() {

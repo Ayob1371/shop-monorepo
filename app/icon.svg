@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- "sea breeze" mark. Hex mirrors globals.css tokens: #0ea5e9=--color-brand, #14b8a6=--color-accent -->
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#14b8a6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#sea)"/>
+  <circle cx="32" cy="21" r="7" fill="#ffffff" opacity="0.95"/>
+  <path d="M10 42q6-6 12 0t12 0t12 0t12 0" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+  <path d="M16 51q6-6 12 0t12 0t12 0" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+</svg>

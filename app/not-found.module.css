@@ -1,0 +1,81 @@
+/* 404 — standalone route styles. No shared glass class exists globally, so
+   the card owns its glass like every other module. Tokens only — zero hex. */
+
+.page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+
+.toggleWrap {
+  position: fixed;
+  inset-block-start: 1rem;
+  inset-inline-start: 1rem;
+}
+
+.card {
+  width: 100%;
+  max-width: 26rem;
+  padding: 2.5rem 1.75rem;
+  text-align: center;
+  border-radius: 1.5rem;
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-card) 82%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 50px var(--color-brand-soft);
+}
+
+.code {
+  font-size: clamp(3.5rem, 18vw, 5rem);
+  font-weight: 800;
+  line-height: 1;
+  background: linear-gradient(90deg, var(--color-brand), var(--color-accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.title {
+  margin-top: 0.75rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.message {
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
+  line-height: 1.9;
+  color: var(--color-ink-muted);
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1.5rem;
+  padding: 0.7rem 1.75rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  transition: background-color 160ms ease;
+}
+
+.cta:hover {
+  background: var(--color-brand-strong);
+}
+
+.cta:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+@media (min-width: 1024px) {
+  .card {
+    padding: 3rem 2.5rem;
+  }
+}
