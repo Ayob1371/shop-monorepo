@@ -20,7 +20,7 @@ interface ProductSheetProps {
 export function ProductSheet({ item, t, lang, onClose }: ProductSheetProps) {
   const [quantity, setQuantity] = useState(1);
   const Icon = CATEGORY_ICONS[item.category];
-  const name = lang === 'fa' ? lang === 'fa' ? item.nameFa : item.nameEn : lang === 'fa' ? item.nameFa : item.nameEnEn;
+  const name = lang === 'fa' ? item.nameFa : item.nameEn;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -116,7 +116,7 @@ export function ProductSheet({ item, t, lang, onClose }: ProductSheetProps) {
           type="button"
           className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98]"
           onClick={() => {
-            addItem({ id: item.id, nameFa: lang === 'fa' ? item.nameFa : item.nameEn, nameEn: lang === 'fa' ? item.nameFa : item.nameEnEn, price: item.price }, quantity);
+            addItem({ id: item.id, nameFa: item.nameFa, nameEn: item.nameEn, price: item.price }, quantity);
             onClose();
           }}
         >
