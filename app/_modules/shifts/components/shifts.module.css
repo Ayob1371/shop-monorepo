@@ -1,0 +1,409 @@
+/* Shifts — operational cashier surface. Mobile-first single column,
+   desktop-rich layer at >=1024px. Tokens only, zero hex. */
+
+.page {
+  width: 100%;
+  max-width: 56rem;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 1.25rem 1rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.subtitle {
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+}
+
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+/* ── wall clock ── */
+
+.clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+}
+
+.clockTime {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: clamp(1.75rem, 5vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.colon {
+  padding-inline: 0.06em;
+  animation: colonPulse 2s ease-in-out infinite;
+}
+
+@keyframes colonPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.clockDate {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+/* ── open form ── */
+
+.formCard {
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background: var(--color-card);
+  padding: 1.4rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 34rem;
+  box-shadow: 0 10px 30px var(--color-brand-soft);
+}
+
+.formHeading,
+.closeHeading,
+.historyHeading {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.fieldLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.fieldHint {
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--color-ink-muted);
+}
+
+.numberInput {
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.7rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.numberInput:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+  border-color: var(--color-brand);
+}
+
+.primaryButton {
+  align-self: flex-start;
+  padding: 0.65rem 1.2rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.primaryButton:hover {
+  background: var(--color-brand-strong);
+}
+
+.primaryButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+/* ── live hero ── */
+
+.hero {
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background: var(--color-card);
+  padding: 1.3rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  box-shadow: 0 12px 34px var(--color-brand-soft);
+}
+
+.heroLive {
+  border-inline-start: 4px solid var(--color-success);
+}
+
+.heroHead {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.liveBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  color: var(--color-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.duration {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.heroStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.stat {
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--color-surface);
+}
+
+.stat dt {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+.stat dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dangerButton {
+  align-self: flex-start;
+  padding: 0.6rem 1.3rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: var(--color-danger);
+  color: var(--color-danger-contrast);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.dangerButton:hover {
+  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-ink));
+}
+
+.dangerButton:focus-visible {
+  outline: 2px solid var(--color-danger);
+  outline-offset: 2px;
+}
+
+/* ── close flow ── */
+
+.closeCard {
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background: var(--color-card);
+  padding: 1.4rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 34rem;
+  box-shadow: 0 10px 30px var(--color-brand-soft);
+}
+
+.previewGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.previewRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.7rem;
+  background: var(--color-surface);
+}
+
+.previewLabel {
+  font-size: 0.82rem;
+  color: var(--color-ink-muted);
+}
+
+.previewValue {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.discOver {
+  color: var(--color-warning);
+}
+
+.discShort {
+  color: var(--color-danger);
+}
+
+.discZero {
+  color: var(--color-success);
+}
+
+.auditNote {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+}
+
+.actionsRow {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ghostButton {
+  padding: 0.65rem 1.2rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.ghostButton:hover {
+  border-color: var(--color-brand);
+  color: var(--color-ink);
+}
+
+.ghostButton:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+/* ── history ── */
+
+.historySection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 0.5rem;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.historyEmpty {
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+}
+
+.historyCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  border: 1px solid var(--color-line);
+  border-radius: 0.85rem;
+  background: var(--color-card);
+  padding: 0.75rem 0.95rem;
+}
+
+.historyDates {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--color-ink);
+}
+
+.historyMoney {
+  font-size: 0.78rem;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.discBadge {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.discWarn {
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-ink);
+}
+
+.discClean {
+  background: color-mix(in srgb, var(--color-success) 12%, transparent);
+  color: var(--color-ink);
+}
+
+@media (min-width: 1024px) {
+  .page {
+    padding: 2rem 2rem 3rem;
+  }
+}
