@@ -1,23 +1,23 @@
+'use client';
+
 import type { ReactNode } from 'react';
 import { cx } from '@ui';
+import { DesktopIntro } from './DesktopIntro';
 import styles from './LoginScene.module.css';
 
-export interface LoginSceneProps {
+interface LoginSceneProps {
   children: ReactNode;
-  /** Optional corner slot (e.g. the language toggle) — pinned to a PHYSICAL
-   *  corner so it never moves when the document direction flips. */
+  /** Corner slot (the language toggle) — physical top-right. */
   toolbar?: ReactNode;
 }
 
 /**
- * Full-viewport living shell: three depth layers of glossy orbs (sharp /
- * dim / haze), a breathing glass halo, and the glass card on top.
- * Purely presentational — every panel state renders inside the card.
+ * Full-viewport sea-breeze shell. Mobile: single glass card over glassy
+ * orbs. Desktop (≥1024px): branding column + card, side by side.
  */
 export function LoginScene({ children, toolbar }: LoginSceneProps) {
   return (
     <div className={styles.scene}>
-      {toolbar != null && <div className={styles.toolbar}>{toolbar}</div>}
       <div className={styles.background} aria-hidden>
         <div className={cx(styles.ball, styles.ball1)} />
         <div className={cx(styles.ball, styles.ball2)} />
@@ -29,7 +29,18 @@ export function LoginScene({ children, toolbar }: LoginSceneProps) {
         <div className={cx(styles.ball, styles.ball8)} />
       </div>
       <div className={styles.halo} aria-hidden />
-      <div className={styles.card}>{children}</div>
+
+      {toolbar != null && <div className={styles.toolbar}>{toolbar}</div>}
+
+      <div className={styles.split}>
+        <DesktopIntro
+          shopName="رستوران آرام"
+          tagline="طعم خانه، در قلب شهر"
+        />
+        <div className={cx(styles.card, styles.cardDesktop)}>{children}</div>
+      </div>
+
+      <div className={cx(styles.card, styles.cardMobile)}>{children}</div>
     </div>
   );
 }

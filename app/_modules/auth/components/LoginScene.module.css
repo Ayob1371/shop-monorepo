@@ -1,12 +1,5 @@
-/*
- * Living login scene — deep purple space with three depth layers of glossy
- * orbs (sharp / dim / haze), a breathing glass halo echoing the circular
- * motif, and the glass card on top. All animation respects reduced motion.
- *
- * The toolbar slot is pinned with PHYSICAL coordinates (right, not
- * inline-start) on purpose: the language toggle flips the document
- * direction, and the switch must stay in the same corner in both fa and en.
- */
+/* Login scene — sea-breeze edition: light sky, glassy 3D orbs, glass card.
+   Mobile: single centered card. Desktop (≥1024px): branding + card split. */
 
 .scene {
   position: relative;
@@ -16,7 +9,64 @@
   min-height: 100dvh;
   padding: 24px 16px;
   overflow: hidden;
-  background: radial-gradient(circle at 20% 15%, #3d0b6e 0%, #2e0854 45%, #130026 100%);
+  background: linear-gradient(180deg, #e8f6ff 0%, #f4fbff 55%, #ffffff 100%);
+}
+
+.background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Glassy 3D orbs — highlight, teal rim, inner shadows, slight translucency */
+.ball {
+  position: absolute;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0) 24%),
+    radial-gradient(circle at 72% 82%, rgba(20, 184, 166, 0.5) 0%, rgba(20, 184, 166, 0) 42%),
+    radial-gradient(circle at 33% 30%, #e0f2fe 0%, #7dd3fc 38%, #0ea5e9 72%, #0369a1 100%);
+  box-shadow:
+    inset -12px -16px 30px rgba(3, 105, 161, 0.35),
+    inset 8px 10px 22px rgba(255, 255, 255, 0.7),
+    0 22px 44px rgba(2, 132, 199, 0.25);
+  opacity: 0.92;
+  animation: float 10s ease-in-out infinite alternate;
+}
+
+.dim {
+  filter: blur(6px);
+  opacity: 0.6;
+}
+
+.haze {
+  filter: blur(14px);
+  opacity: 0.45;
+}
+
+.ball1 { width: 300px; height: 300px; top: -60px; right: -50px; animation: drift 16s ease-in-out infinite alternate; }
+.ball2 { width: 150px; height: 150px; top: 20%; right: 10%; animation-duration: 12s; animation-delay: -4s; }
+.ball3 { width: 90px; height: 90px; top: 12%; left: 16%; animation-duration: 9s; animation-delay: -2s; }
+.ball4 { width: 220px; height: 220px; bottom: -50px; left: -50px; animation: drift 18s ease-in-out infinite alternate; }
+.ball5 { width: 70px; height: 70px; bottom: 20%; left: 12%; animation-duration: 8s; animation-delay: -3s; }
+.ball6 { width: 120px; height: 120px; bottom: 12%; right: 18%; animation-duration: 11s; animation-delay: -6s; }
+.ball7 { width: 420px; height: 420px; top: -140px; left: -140px; animation-duration: 24s; }
+.ball8 { width: 56px; height: 56px; top: 48%; left: 6%; animation-duration: 7s; animation-delay: -1s; }
+
+.halo {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  margin: auto;
+  width: min(92vw, 520px);
+  height: min(92vw, 520px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, rgba(14, 165, 233, 0.1) 0%, rgba(14, 165, 233, 0.03) 55%, transparent 72%);
+  border: 1px solid rgba(14, 165, 233, 0.16);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 0 80px rgba(14, 165, 233, 0.2);
+  animation: breathe 9s ease-in-out infinite alternate;
 }
 
 .toolbar {
@@ -26,79 +76,83 @@
   z-index: 3;
 }
 
-.background {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
-
-.ball {
-  position: absolute;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 20%),
-    radial-gradient(circle at 33% 30%, #d98ef5 0%, #a855f7 38%, #5b1190 72%, #2a0640 100%);
-  box-shadow:
-    inset -18px -24px 48px rgba(20, 0, 40, 0.55),
-    inset 10px 12px 30px rgba(255, 255, 255, 0.22),
-    0 24px 60px rgba(0, 0, 0, 0.45);
-  animation: float 10s ease-in-out infinite alternate;
-}
-
-/* Depth-of-field modifiers — background orbs are softly out of focus. */
-.dim {
-  filter: blur(7px);
-  opacity: 0.65;
-}
-
-.haze {
-  filter: blur(16px);
-  opacity: 0.5;
-}
-
-.ball1 { width: 300px; height: 300px; top: -60px; right: -40px; animation: drift 16s ease-in-out infinite alternate; }
-.ball2 { width: 150px; height: 150px; top: 22%; right: 8%; animation-duration: 12s; animation-delay: -4s; }
-.ball3 { width: 90px; height: 90px; top: 12%; left: 18%; animation-duration: 9s; animation-delay: -2s; }
-.ball4 { width: 220px; height: 220px; bottom: -50px; left: -40px; animation: drift 18s ease-in-out infinite alternate; }
-.ball5 { width: 70px; height: 70px; bottom: 18%; left: 14%; animation-duration: 8s; animation-delay: -3s; }
-.ball6 { width: 120px; height: 120px; bottom: 10%; right: 16%; animation-duration: 11s; animation-delay: -6s; }
-.ball7 { width: 420px; height: 420px; top: -140px; left: -120px; animation-duration: 24s; }
-.ball8 { width: 56px; height: 56px; top: 48%; left: 6%; animation-duration: 7s; animation-delay: -1s; }
-
-.halo {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  margin: auto;
-  width: min(95vw, 480px);
-  height: min(95vw, 480px);
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 32%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 55%, transparent 72%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 0 90px rgba(168, 85, 247, 0.28);
-  animation: breathe 9s ease-in-out infinite alternate;
-}
-
 .card {
-  /* Scene-local token override: the auth scene stays dark-purple, so
-     content inside the card resolves ink tokens to light values. */
-  --color-ink: #f5f3ff;
-  --color-ink-muted: #c9b8f5;
   position: relative;
   z-index: 2;
-  width: min(360px, 100%);
-  padding: 40px 30px;
-  background: rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  width: min(380px, 100%);
+  padding: 36px 28px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.65);
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 24px 60px rgba(2, 132, 199, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
   text-align: center;
+}
+
+/* ---- Desktop split: branding + card ---- */
+.split {
+  position: relative;
+  z-index: 2;
+  display: none;
+  width: 100%;
+  max-width: 68rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4rem;
+}
+
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  max-width: 26rem;
+}
+
+.brandTitle {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+
+.brandLine {
+  height: 1px;
+  width: 5rem;
+  background: linear-gradient(90deg, var(--color-brand), transparent);
+}
+
+.brandTag {
+  color: var(--color-ink-muted);
+  font-size: 0.95rem;
+}
+
+.features {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.feature {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--color-ink);
+  font-size: 0.9rem;
+}
+
+.featureIcon {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
 }
 
 @keyframes float {
@@ -114,6 +168,22 @@
 @keyframes breathe {
   from { opacity: 0.55; transform: scale(0.98); }
   to { opacity: 1; transform: scale(1.03); }
+}
+
+@media (min-width: 1024px) {
+  .split {
+    display: flex;
+  }
+
+  .cardMobile {
+    display: none;
+  }
+}
+
+@media (max-width: 1023.98px) {
+  .cardDesktop {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,24 +2,24 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LanguageToggle, Spinner } from '@ui';
+import { LanguageToggle, Spinner, useLang } from '@ui';
 import { logout as logoutAction, useSession } from '../hooks/useSession';
+import { getAuthStrings } from '../i18n';
 import { LoginScene } from './LoginScene';
 import { LoginForm } from './LoginForm';
 import { SessionCard } from './SessionCard';
 
 export interface AuthPanelProps {
-  /** Where to navigate right after a successful login — NOT on re-visits,
-   *  so returning to this panel while authenticated shows the session card. */
+  /** Where to navigate right after a successful login — NOT on re-visits. */
   redirectAfterLogin?: string;
 }
 
-/** The module's single public component: renders the right state —
- *  spinner while checking, login form for guests, session card otherwise.
- *  All states live inside the same glass scene, with the language
- *  toggle pinned to the scene's corner. */
+/** The module's single public component: spinner while checking, login form
+ *  for guests, session card otherwise — inside the sea-breeze scene. */
 export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
   const session = useSession();
+  const { lang } = useLang();
+  const t = getAuthStrings(lang);
   const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -59,5 +59,5 @@ export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
     );
   }
 
-  return <LoginScene toolbar={<LanguageToggle variant="onDark" />}>{content}</LoginScene>;
+  return <LoginScene toolbar={<LanguageToggle />}>{content}</LoginScene>;
 }
