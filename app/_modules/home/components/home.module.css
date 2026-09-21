@@ -153,6 +153,13 @@
   pointer-events: none;
 }
 
+@media (hover: hover) {
+  .item:hover {
+    background: rgba(255, 255, 255, 1);
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.08);
+  }
+}
+
 .item:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
