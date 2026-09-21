@@ -41,7 +41,7 @@ function Price({ item, t }: { item: MenuItemView; t: HomeStrings }) {
 /** Ad-style spotlight banner — the visual layer is image-ready for v2. */
 export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
   const Icon = CATEGORY_ICONS[item.category];
-  const name = lang === 'fa' ? item.name : item.nameEn;
+  const name = lang === 'fa' ? lang === 'fa' ? item.nameFa : item.nameEn : lang === 'fa' ? item.nameFa : item.nameEnEn;
 
   return (
     <article className="relative flex h-40 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-card p-4 shadow-sm">
@@ -73,7 +73,7 @@ export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
           type="button"
           aria-label={`${t.addToCartLabel} — ${name}`}
           className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-brand-contrast shadow-md transition-transform active:scale-90"
-          onClick={() => addItem({ id: item.id, nameFa: item.name, nameEn: item.nameEn, price: item.price })}
+          onClick={() => addItem({ id: item.id, nameFa: lang === 'fa' ? item.nameFa : item.nameEn, nameEn: lang === 'fa' ? item.nameFa : item.nameEnEn, price: item.price })}
         >
           <Plus size={18} aria-hidden />
         </button>
@@ -85,7 +85,7 @@ export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
 /** Compact carousel card — tapping the visual well opens the detail sheet. */
 export function ProductCard({ item, t, lang, onOpen }: CardProps) {
   const Icon = CATEGORY_ICONS[item.category];
-  const name = lang === 'fa' ? item.name : item.nameEn;
+  const name = lang === 'fa' ? lang === 'fa' ? item.nameFa : item.nameEn : lang === 'fa' ? item.nameFa : item.nameEnEn;
 
   return (
     <article className="flex h-full flex-col gap-2 rounded-2xl border border-line bg-card p-3 shadow-sm">
@@ -109,7 +109,7 @@ export function ProductCard({ item, t, lang, onOpen }: CardProps) {
           type="button"
           aria-label={`${t.addToCartLabel} — ${name}`}
           className="grid size-8 place-items-center rounded-full bg-brand text-brand-contrast transition-transform active:scale-90"
-          onClick={() => addItem({ id: item.id, nameFa: item.name, nameEn: item.nameEn, price: item.price })}
+          onClick={() => addItem({ id: item.id, nameFa: lang === 'fa' ? item.nameFa : item.nameEn, nameEn: lang === 'fa' ? item.nameFa : item.nameEnEn, price: item.price })}
         >
           <Plus size={16} aria-hidden />
         </button>
