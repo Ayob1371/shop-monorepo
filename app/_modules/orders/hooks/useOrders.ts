@@ -18,6 +18,8 @@ export interface OrderLine {
 }
 
 export interface OrderRecord {
+  paymentMethod: 'online' | 'pos' | 'wallet';
+  paymentPending: boolean;
   id: string;
   createdAtISO: string;
   lines: OrderLine[];
@@ -76,13 +78,19 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** Places an order into history (newest first) and returns it. */
-export function placeOrder(lines: OrderLine[], address: DeliveryAddress): OrderRecord {
+export function placeOrder(
+  lines: OrderLine[],
+  address: DeliveryAddress,
+  paymentMethod: 'online' | 'pos' | 'wallet' = 'pos',
+): OrderRecord {
   const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
   const order: OrderRecord = {
     id: `ORD-${Date.now().toString(36).toUpperCase()}`,
     createdAtISO: new Date().toISOString(),
     lines: lines.map((line) => ({ ...line })),
     total,
+    paymentMethod,
+    paymentPending: paymentMethod !== 'pos',
     address: { ...address },
   };
   const all = [order, ...getAll()];

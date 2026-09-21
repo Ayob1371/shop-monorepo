@@ -27,6 +27,14 @@ export interface CartStrings {
   orderPlaced: string;
   orderNote: string;
   backHome: string;
+  payTitle: string;
+  payWith: (method: string) => string;
+  payOnline: string;
+  payOnlineNote: string;
+  payPos: string;
+  payPosNote: string;
+  payWallet: string;
+  payWalletSoon: string;
 }
 
 const STRINGS: Record<Lang, CartStrings> = {
@@ -54,6 +62,14 @@ const STRINGS: Record<Lang, CartStrings> = {
     orderPlaced: 'سفارش ثبت شد!',
     orderNote: 'در نسخه‌ی بعدی، پرداخت آنلاین هم اضافه می‌شود.',
     backHome: 'بازگشت به فروشگاه',
+    payTitle: 'روش پرداخت',
+    payWith: (m) => `پرداخت ${m}`,
+    payOnline: 'آنلاین',
+    payOnlineNote: 'پس از پرداختِ موفق در درگاه، سفارش به آشپزخانه می‌رود.',
+    payPos: 'با دستگاه POS (گارسون)',
+    payPosNote: 'گارسون همراه فاکتور، دستگاه را به میز شما می‌آورد.',
+    payWallet: 'کیف پول',
+    payWalletSoon: 'به‌زودی — با ساخت حساب کاربری فعال می‌شود.',
   },
   en: {
     title: 'Cart',
@@ -79,6 +95,14 @@ const STRINGS: Record<Lang, CartStrings> = {
     orderPlaced: 'Order placed!',
     orderNote: 'Online payment arrives in the next release.',
     backHome: 'Back to storefront',
+    payTitle: 'Payment method',
+    payWith: (m) => `${m} payment`,
+    payOnline: 'Online',
+    payOnlineNote: 'After a successful gateway payment, the order goes to the kitchen.',
+    payPos: 'POS device (staff)',
+    payPosNote: 'Our staff brings the POS device to your table with the bill.',
+    payWallet: 'Wallet',
+    payWalletSoon: 'Coming soon — unlocks with an account.',
   },
 };
 

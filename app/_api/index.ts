@@ -12,4 +12,9 @@ export type {
   BedContract,
   TimeSlotContract,
   LiveEventContract,
+  TableKind,
+  TableRefContract,
+  DiningMode,
+  PaymentMethod,
+  PaymentState,
 } from './contracts';
