@@ -153,16 +153,16 @@
   pointer-events: none;
 }
 
-@media (hover: hover) {
-  .item:hover {
-    background: rgba(255, 255, 255, 1);
-    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.08);
-  }
-}
-
 .item:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .item:hover {
+    background: #ffffff;
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.08);
+  }
 }
 
 .posOrders { --tx: -92px; --ty: -46px; transition-delay: 0s; }
@@ -176,53 +176,11 @@
   transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1);
 }
 
-/* ══════════════════════════════════════════════════════════════
-   DESKTOP LAYER (≥1024px) — additive only; mobile design untouched.
-   Two-column layout: menu column (wide) + sticky rail (narrow).
-   ══════════════════════════════════════════════════════════════ */
-
-.grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  max-width: 24rem;
-  margin-inline: auto;
-}
-
-.rail {
-  display: none;
-}
-
-@media (min-width: 1024px) {
-  @media (min-width: 1024px) {
-  .dockWrap {
-    display: none; /* desktop navigation lives in the header */
-  }
-
-  .grid {
-    grid-template-columns: minmax(0, 1fr) 340px;
-    align-items: start;
-    gap: 2rem;
-    max-width: 68rem;
-  }
-
-  .rail {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    position: sticky;
-    top: 5rem;
-  }
-
-  /* Featured banner grows up on desktop — it has room now. */
-  .bannerDesktop {
-    height: 220px;
-  }
-
-  /* Desktop keeps its own breathing rhythm. */
-  .contentPad {
-    padding-block: 2rem 3rem;
-  }
+/* ---- Contextual FAB: tuck away while any sheet/drawer is open ---- */
+.modalsOpen .dockWrap {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(24px) scale(0.85);
 }
 
 /* ---- Product detail sheet ---- */
@@ -240,6 +198,41 @@
 
 @keyframes sheetUp {
   from { transform: translateY(100%); }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   DESKTOP LAYER (≥1024px) — additive only; mobile design untouched.
+   ══════════════════════════════════════════════════════════════ */
+@media (min-width: 1024px) {
+  /* Desktop navigation lives in the header — the mobile dock retires. */
+  .dockWrap {
+    display: none;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+    gap: 2rem;
+    max-width: 68rem;
+    margin-inline: auto;
+  }
+
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    position: sticky;
+    top: 5rem;
+  }
+
+  .bannerDesktop {
+    height: 220px;
+  }
+
+  .contentPad {
+    padding-block: 2rem 3rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
