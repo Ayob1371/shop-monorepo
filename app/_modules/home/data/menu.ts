@@ -1,14 +1,13 @@
 /**
  * TEMPORARY demo data — the backend catalog has no public list procedure yet.
- * After the melt (listProducts + seed), this file is replaced by a thin
- * homeApi.ts wired to @api; nothing else in the module changes.
+ * After the melt, this file becomes a thin homeApi.ts wired to @api.
+ * Shapes come from the central contracts layer (@contracts).
  */
-
-import type { CategoryId, CategoryContract, MenuItemContract } from '@contracts';
+import type { CategoryContract, CategoryId, MenuItemContract } from '@contracts';
 
 export type { CategoryId };
-
 export type CategoryView = CategoryContract;
+export type MenuItemView = MenuItemContract;
 
 export const CATEGORIES: CategoryView[] = [
   { id: 'starter', fa: 'پیش‌غذا', en: 'Starters' },
@@ -16,19 +15,6 @@ export const CATEGORIES: CategoryView[] = [
   { id: 'dessert', fa: 'دسر', en: 'Desserts' },
   { id: 'drink', fa: 'نوشیدنی', en: 'Drinks' },
 ];
-
-export interface MenuItemView {
-  id: string;
-  category: CategoryId;
-  name: string;
-  nameEn: string;
-  /** Current selling price (Toman) — cheapest variant after the melt. */
-  price: number;
-  /** Shown struck-through when higher than price (honest discount display). */
-  msrp?: number;
-  /** Minutes — a REAL field from the recipe system once the melt lands. */
-  prepMinutes: number;
-}
 
 export const MENU_ITEMS: MenuItemView[] = [
   { id: 'm1', category: 'starter', name: 'میرزا قاسمی', nameEn: 'Mirza Ghasemi', price: 98000, prepMinutes: 12 },

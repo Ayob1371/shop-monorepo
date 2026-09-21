@@ -109,3 +109,21 @@ export interface LiveEventContract {
   /** v2: admin-provided poster; layered CSS art until then. */
   imageUrl?: string;
 }
+
+/* ── Payment (cart ↔ orders) ────────────────────────────────── */
+
+export type PaymentMethod = 'online' | 'pos' | 'wallet';
+
+/* ── Dine-in context (dine-in) ─────────────────────────────── */
+
+export type TableKind = 'bed' | 'cabin';
+
+export interface TableRefContract {
+  kind: TableKind;
+  /** Stable reference used in URLs and QR payloads, e.g. "bed-3". */
+  refId: string;
+  /** Display label, e.g. «تخت ۳». */
+  displayName: string;
+}
+
+export type DiningMode = 'delivery' | 'dine-in';
