@@ -11,6 +11,11 @@ export interface HomeStrings {
   minutesShort: string;
   currency: string;
   details: string;
+  filterAll: string;
+  filterFavorites: string;
+  searchPlaceholder: string;
+  searchEmpty: string;
+  favorite: string;
   close: string;
   cart: string;
   sheet: {
@@ -56,6 +61,11 @@ const STRINGS: Record<Lang, HomeStrings> = {
     minutesShort: 'دقیقه',
     currency: 'تومان',
     details: 'جزئیات',
+    filterAll: 'همه',
+    filterFavorites: 'علاقه‌مندی‌ها',
+    searchPlaceholder: 'جستجو در منو…',
+    searchEmpty: 'چیزی مطابق جستجوی شما پیدا نشد.',
+    favorite: 'افزودن به علاقه‌مندی‌ها',
     close: 'بستن',
     cart: 'سبد خرید',
     sheet: {
@@ -99,6 +109,11 @@ const STRINGS: Record<Lang, HomeStrings> = {
     minutesShort: 'min',
     currency: 'Toman',
     details: 'Details',
+    filterAll: 'All',
+    filterFavorites: 'Favorites',
+    searchPlaceholder: 'Search the menu…',
+    searchEmpty: 'Nothing matched your search.',
+    favorite: 'Add to favorites',
     close: 'Close',
     cart: 'Cart',
     sheet: {

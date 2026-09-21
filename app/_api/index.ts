@@ -16,4 +16,5 @@ export type {
   TableKind,
   TableRefContract,
   DiningMode,
+  FavoriteRefContract,
 } from './contracts';

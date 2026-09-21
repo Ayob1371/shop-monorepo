@@ -127,3 +127,10 @@ export interface TableRefContract {
 }
 
 export type DiningMode = 'delivery' | 'dine-in';
+
+/* ── Favorites (home) ───────────────────────────────────────── */
+
+export interface FavoriteRefContract {
+  /** Menu item id — the full item is resolved by the home module. */
+  itemId: string;
+}

@@ -1,5 +1,5 @@
-import { formatNumber, type Lang } from '@ui';
-import { CakeSlice, Clock, CupSoda, Info, Plus, Soup, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import { cx, formatNumber, type Lang } from '@ui';
+import { CakeSlice, Clock, CupSoda, Heart, Info, Plus, Soup, UtensilsCrossed, type LucideIcon } from 'lucide-react';
 import { addItem } from '@cart';
 import type { MenuItemView, CategoryId } from '../data/menu';
 import type { HomeStrings } from '../lib/i18n';
@@ -16,7 +16,41 @@ interface CardProps {
   item: MenuItemView;
   t: HomeStrings;
   lang: Lang;
+  isFavorite: boolean;
+  onToggleFavorite: () => void;
   onOpen: () => void;
+}
+
+function HeartButton({
+  isFavorite,
+  label,
+  onToggle,
+}: {
+  isFavorite: boolean;
+  label: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={isFavorite}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      className="grid size-8 place-items-center rounded-full border border-line bg-card/80 backdrop-blur-sm transition-transform active:scale-90"
+    >
+      <Heart
+        size={15}
+        aria-hidden
+        className={cx(
+          'transition-colors',
+          isFavorite ? 'fill-brand text-brand' : 'text-ink-muted',
+        )}
+      />
+    </button>
+  );
 }
 
 /** Price corner: small, normal weight, LTR digits with the currency word. */
@@ -38,13 +72,13 @@ function Price({ item, t }: { item: MenuItemView; t: HomeStrings }) {
   );
 }
 
-/** Ad-style spotlight banner — the visual layer is image-ready for v2. */
-export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
+/** Ad-style spotlight banner — favorite heart on the visual. */
+export function FeaturedBanner({ item, t, lang, isFavorite, onToggleFavorite, onOpen }: CardProps) {
   const Icon = CATEGORY_ICONS[item.category];
   const name = lang === 'fa' ? item.nameFa : item.nameEn;
 
   return (
-    <article className="relative flex h-40 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-card p-4 shadow-sm">
+    <article className="relative flex h-40 flex-col justify-between overflow-hidden rounded-3xl border border-line bg-card p-4 shadow-sm transition-shadow hover:shadow-lg">
       <div aria-hidden className={styles.adScene} />
       <Icon aria-hidden size={110} strokeWidth={0.8} className="absolute -bottom-5 -end-2 text-brand/15" />
 
@@ -54,14 +88,21 @@ export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
           <span dir="ltr">{formatNumber(item.prepMinutes, 'en-US')}</span>
           <span>{t.minutesShort}</span>
         </span>
-        <button
-          type="button"
-          aria-label={`${t.details} — ${name}`}
-          className="grid size-8 place-items-center rounded-full border border-line bg-card/70 text-ink backdrop-blur-sm transition-transform active:scale-90"
-          onClick={onOpen}
-        >
-          <Info size={14} aria-hidden />
-        </button>
+        <div className="flex items-center gap-2">
+          <HeartButton
+            isFavorite={isFavorite}
+            label={`${t.favorite} — ${name}`}
+            onToggle={onToggleFavorite}
+          />
+          <button
+            type="button"
+            aria-label={`${t.details} — ${name}`}
+            className="grid size-8 place-items-center rounded-full border border-line bg-card/70 text-ink backdrop-blur-sm transition-transform active:scale-90"
+            onClick={onOpen}
+          >
+            <Info size={14} aria-hidden />
+          </button>
+        </div>
       </div>
 
       <div className="relative flex items-end justify-between gap-2">
@@ -82,21 +123,30 @@ export function FeaturedBanner({ item, t, lang, onOpen }: CardProps) {
   );
 }
 
-/** Compact carousel card — tapping the visual well opens the detail sheet. */
-export function ProductCard({ item, t, lang, onOpen }: CardProps) {
+/** Compact carousel card — heart on the visual well. */
+export function ProductCard({ item, t, lang, isFavorite, onToggleFavorite, onOpen }: CardProps) {
   const Icon = CATEGORY_ICONS[item.category];
   const name = lang === 'fa' ? item.nameFa : item.nameEn;
 
   return (
-    <article className="flex h-full flex-col gap-2 rounded-2xl border border-line bg-card p-3 shadow-sm">
-      <button
-        type="button"
-        aria-label={`${t.details} — ${name}`}
-        className="flex h-14 items-center justify-center rounded-xl bg-brand-soft text-brand transition-transform active:scale-95"
-        onClick={onOpen}
-      >
-        <Icon size={22} strokeWidth={1.5} aria-hidden />
-      </button>
+    <article className="flex h-full flex-col gap-2 rounded-2xl border border-line bg-card p-3 shadow-sm transition-shadow hover:shadow-lg">
+      <div className="relative">
+        <button
+          type="button"
+          aria-label={`${t.details} — ${name}`}
+          className="flex h-14 w-full items-center justify-center rounded-xl bg-brand-soft text-brand transition-transform active:scale-95"
+          onClick={onOpen}
+        >
+          <Icon size={22} strokeWidth={1.5} aria-hidden />
+        </button>
+        <span className="absolute -top-1.5 pe-0.5" style={{ insetInlineEnd: -6 }}>
+          <HeartButton
+            isFavorite={isFavorite}
+            label={`${t.favorite} — ${name}`}
+            onToggle={onToggleFavorite}
+          />
+        </span>
+      </div>
       <h3 className="truncate text-sm font-medium text-ink">{name}</h3>
       <p className="flex items-center gap-1 text-[11px] text-ink-muted">
         <Clock size={12} aria-hidden />
