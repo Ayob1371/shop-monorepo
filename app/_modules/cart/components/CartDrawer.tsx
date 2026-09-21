@@ -125,7 +125,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <button
         type="button"
         aria-label={t.close}
@@ -138,7 +138,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
         aria-modal="true"
         aria-label={t.title}
         className={cx(
-          'relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-line bg-card/95 p-5 pb-8 backdrop-blur-xl',
+          'relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl sm:rounded-3xl border-t border-line bg-card/95 p-5 pb-8 backdrop-blur-xl',
           styles.drawerIn,
         )}
       >

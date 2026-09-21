@@ -34,7 +34,7 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <button
         type="button"
         aria-label={t.close}
@@ -47,7 +47,7 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
         aria-modal="true"
         aria-label={name}
         className={cx(
-          'relative w-full max-w-md rounded-t-3xl border-t border-line bg-card/95 p-5 pb-8 backdrop-blur-xl',
+          'relative w-full max-w-md rounded-t-3xl sm:rounded-3xl border-t border-line bg-card/95 p-5 pb-8 backdrop-blur-xl',
           styles.sheetIn,
         )}
       >

@@ -6,7 +6,8 @@ import { formatNumber, LanguageToggle, useLang } from '@ui';
 import { useOrders } from '../hooks/useOrders';
 import { getOrdersStrings } from '../lib/i18n';
 
-/** Order history — persisted locally, bilingual, direction-aware. */
+/** Order history — persisted locally, bilingual, direction-aware.
+ *  Mobile: single column. Desktop (≥1024px): two-column card grid. */
 export function OrdersView() {
   const { lang, dir } = useLang();
   const t = getOrdersStrings(lang);
@@ -31,9 +32,9 @@ export function OrdersView() {
           <LanguageToggle />
         </header>
 
-        <main className="mx-auto w-full max-w-md px-4 pb-10">
+        <main className="mx-auto w-full max-w-md px-4 pb-10 lg:max-w-5xl">
           <div className="py-5 text-center">
-            <p className="text-lg font-bold text-ink">{t.title}</p>
+            <p className="text-lg font-bold text-ink lg:text-2xl">{t.title}</p>
             <p className="mt-1 text-xs text-ink-muted">{t.subtitle}</p>
           </div>
 
@@ -50,7 +51,7 @@ export function OrdersView() {
               </button>
             </div>
           ) : (
-            <ul className="flex flex-col gap-4">
+            <ul className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
               {orders.map((order) => (
                 <li key={order.id} className="rounded-3xl border border-line bg-card p-4 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
