@@ -12,6 +12,7 @@ export interface CartStrings {
   currency: string;
   close: string;
   myOrders: string;
+  dineIn: string;
   addressTitle: string;
   addressIntro: string;
   gpsButton: string;
@@ -47,6 +48,7 @@ const STRINGS: Record<Lang, CartStrings> = {
     currency: 'تومان',
     close: 'بستن',
     myOrders: 'مشاهده سفارش‌های من',
+    dineIn: 'سفارش حضوری',
     addressTitle: 'آدرس تحویل',
     addressIntro: 'محل تحویل سفارش را مشخص کن',
     gpsButton: '📍 ثبت لوکیشن من',
@@ -80,6 +82,7 @@ const STRINGS: Record<Lang, CartStrings> = {
     currency: 'Toman',
     close: 'Close',
     myOrders: 'View my orders',
+    dineIn: 'Dine-in order',
     addressTitle: 'Delivery address',
     addressIntro: 'Tell us where to bring your order',
     gpsButton: '📍 Use my location',

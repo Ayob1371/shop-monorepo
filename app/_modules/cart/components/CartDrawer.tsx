@@ -13,6 +13,8 @@ import {
   Plus,
   Smartphone,
   Trash2,
+  Utensils,
+  Wallet,
   X,
 } from 'lucide-react';
 import { cx, formatNumber, type Lang } from '@ui';
@@ -25,10 +27,12 @@ import {
   type GeoStatus,
 } from '../data/address';
 import { placeOrder } from '@orders';
+import { useTableContext } from '@dinein';
 import { getCartStrings } from '../lib/i18n';
 import styles from './cart.module.css';
 
 type Step = 'items' | 'address' | 'payment' | 'done';
+type PayChoice = 'online' | 'pos';
 
 interface CartDrawerProps {
   lang: Lang;
@@ -37,19 +41,23 @@ interface CartDrawerProps {
 
 /**
  * Bottom drawer — the full checkout flow:
- * items → address (GPS one-tap / manual) → payment method → confirmation.
+ * items → address (delivery only) → payment method → confirmation.
+ * When a dine-in table context exists, the address step is skipped and
+ * the table label rides along with the order instead.
  */
 export function CartDrawer({ lang, onClose }: CartDrawerProps) {
   const { lines, count, total } = useCart();
   const t = getCartStrings(lang);
   const router = useRouter();
+  const { table } = useTableContext();
+  const dining = table !== null;
 
   const [step, setStep] = useState<Step>('items');
   const [geo, setGeo] = useState<GeoStatus>({ status: 'idle', address: null });
   const [manualLabel, setManualLabel] = useState('');
   const [note, setNote] = useState('');
   const [addressConfirmed, setAddressConfirmed] = useState<DeliveryAddress | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null);
+  const [payChoice, setPayChoice] = useState<PayChoice | null>(null);
   const [placedId, setPlacedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -87,7 +95,20 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
     return null;
   }
 
-  function handlePayment(method: PaymentMethod): void {
+  function handleCheckout(): void {
+    if (dining && table !== null) {
+      setAddressConfirmed({ label: table.displayName, source: 'manual' });
+      setStep('payment');
+      return;
+    }
+    const address = confirmAddress();
+    if (address !== null) {
+      setAddressConfirmed(address);
+      setStep('payment');
+    }
+  }
+
+  function handlePay(method: PayChoice): void {
     if (addressConfirmed === null) return;
     const order = placeOrder(
       lines.map((line) => ({ ...line })),
@@ -95,7 +116,6 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
       method,
     );
     setPlacedId(order.id);
-    setPaymentMethod(method);
     clearCart();
     setStep('done');
   }
@@ -139,12 +159,12 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
                 {placedId}
               </p>
             )}
-            {paymentMethod === 'online' && (
+            {payChoice === 'online' && (
               <p className="rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink-muted">
                 {t.payOnlineNote}
               </p>
             )}
-            {paymentMethod === 'pos' && (
+            {payChoice === 'pos' && (
               <p className="rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink-muted">
                 {t.payPosNote}
               </p>
@@ -171,6 +191,96 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
               {t.backHome}
             </button>
           </div>
+        ) : step === 'payment' ? (
+          <>
+            <h3 className="text-lg font-bold text-ink">{t.payTitle}</h3>
+
+            {dining && table !== null && (
+              <p className="mt-2 flex w-fit items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink">
+                <Utensils size={12} aria-hidden className="text-brand" />
+                {table.displayName} · {t.dineIn}
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-col gap-3">
+              <button
+                type="button"
+                aria-pressed={payChoice === 'online'}
+                onClick={() => setPayChoice('online')}
+                className={cx(
+                  'flex items-start gap-3 rounded-2xl border p-4 text-start transition-transform active:scale-[0.98]',
+                  payChoice === 'online'
+                    ? 'border-brand bg-brand-soft'
+                    : 'border-line bg-surface',
+                )}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                  <CreditCard size={18} aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-ink">{t.payOnline}</span>
+                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payOnlineNote}</span>
+                </span>
+                {payChoice === 'online' && (
+                  <CheckCircle2 size={18} aria-hidden className="shrink-0 text-brand" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={payChoice === 'pos'}
+                onClick={() => setPayChoice('pos')}
+                className={cx(
+                  'flex items-start gap-3 rounded-2xl border p-4 text-start transition-transform active:scale-[0.98]',
+                  payChoice === 'pos'
+                    ? 'border-brand bg-brand-soft'
+                    : 'border-line bg-surface',
+                )}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                  <Smartphone size={18} aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-ink">{t.payPos}</span>
+                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payPosNote}</span>
+                </span>
+                {payChoice === 'pos' && (
+                  <CheckCircle2 size={18} aria-hidden className="shrink-0 text-brand" />
+                )}
+              </button>
+
+              <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 opacity-50">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                  <Wallet size={18} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink">{t.payWallet}</span>
+                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payWalletSoon}</span>
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-3 py-2.5">
+              <span className="text-xs text-ink-muted">{t.total}</span>
+              <p className="flex items-baseline gap-1">
+                <span dir="ltr" className="font-bold text-brand">
+                  {formatNumber(total, 'en-US')}
+                </span>
+                <span className="text-xs text-ink-muted">{t.currency}</span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={payChoice === null}
+              onClick={() => {
+                if (payChoice !== null) handlePay(payChoice);
+              }}
+              className="mt-4 flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98] disabled:opacity-40"
+            >
+              {t.placeOrder}
+            </button>
+          </>
         ) : step === 'address' ? (
           <>
             <h3 className="text-lg font-bold text-ink">{t.addressTitle}</h3>
@@ -241,71 +351,11 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
             <button
               type="button"
               disabled={geo.address === null && manualLabel.trim() === ''}
-              onClick={() => {
-                const address = confirmAddress();
-                if (address !== null) {
-                  setAddressConfirmed(address);
-                  setStep('payment');
-                }
-              }}
+              onClick={handleCheckout}
               className="mt-5 flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98] disabled:opacity-40"
             >
               {t.checkout}
             </button>
-          </>
-        ) : step === 'payment' ? (
-          <>
-            <h3 className="text-lg font-bold text-ink">{t.payTitle}</h3>
-
-            <div className="mt-4 flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={() => handlePayment('online')}
-                className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 text-start transition-transform active:scale-[0.98]"
-              >
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
-                  <CreditCard size={18} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-ink">{t.payOnline}</span>
-                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payOnlineNote}</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handlePayment('pos')}
-                className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 text-start transition-transform active:scale-[0.98]"
-              >
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
-                  <Smartphone size={18} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-ink">{t.payPos}</span>
-                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payPosNote}</span>
-                </span>
-              </button>
-
-              <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-4 opacity-50">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
-                  💰
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-ink">{t.payWallet}</span>
-                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payWalletSoon}</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-3 py-2.5">
-              <span className="text-xs text-ink-muted">{t.total}</span>
-              <p className="flex items-baseline gap-1">
-                <span dir="ltr" className="font-bold text-brand">
-                  {formatNumber(total, 'en-US')}
-                </span>
-                <span className="text-xs text-ink-muted">{t.currency}</span>
-              </p>
-            </div>
           </>
         ) : (
           <>
@@ -388,7 +438,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
 
                 <button
                   type="button"
-                  onClick={() => setStep('address')}
+                  onClick={handleCheckout}
                   className="mt-4 flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98]"
                 >
                   {t.checkout}
