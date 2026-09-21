@@ -17,4 +17,9 @@ export type {
   TableRefContract,
   DiningMode,
   FavoriteRefContract,
+  TicketStatus,
+  PaymentStatus,
+  KitchenChannel,
+  KitchenTicketLineContract,
+  KitchenTicketContract,
 } from './contracts';

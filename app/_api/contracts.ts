@@ -134,3 +134,45 @@ export interface FavoriteRefContract {
   /** Menu item id — the full item is resolved by the home module. */
   itemId: string;
 }
+
+/* ── Kitchen (kitchen) ──────────────────────────────────────── */
+
+/**
+ * The board-facing slice of the backend OrderStatus enum — DRAFT/HELD
+ * never reach the kitchen, and DEDUCTED/DEDUCTION_FAILED are stock-system
+ * outcomes, not kitchen states. Transitions are one-way:
+ * PENDING → PREPARING → READY → COMPLETED (CANCELLED from the first two).
+ */
+export type TicketStatus = 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' | 'CANCELLED';
+
+/** Mirrors the backend PaymentStatus enum 1:1 — shared with the future POS module. */
+export type PaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'REFUNDED';
+
+/**
+ * Order channel, DERIVED — the Order model carries no channel field.
+ * Rule: tableId present → dine-in; deliveryAddress present → delivery;
+ * otherwise → pickup. The backend repeats this exact rule on melt day.
+ */
+export type KitchenChannel = 'dine-in' | 'delivery' | 'pickup';
+
+export interface KitchenTicketLineContract {
+  productId: string;
+  nameFa: string;
+  nameEn: string;
+  quantity: number;
+  /** Guest note, e.g. "بدون پیاز" — the most-read field in any kitchen. */
+  notes?: string;
+}
+
+export interface KitchenTicketContract {
+  id: string;
+  /** Board display code, e.g. "#042" — mirrors the guest-facing ORD codes. */
+  code: string;
+  status: TicketStatus;
+  paymentStatus: PaymentStatus;
+  channel: KitchenChannel;
+  createdAtISO: string;
+  lines: KitchenTicketLineContract[];
+  /** Present only for dine-in tickets — the bed/cabin display label. */
+  tableLabel?: string;
+}
