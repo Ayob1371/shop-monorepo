@@ -29,6 +29,7 @@
       "@shop/module-delivery": ["./modules/delivery/src/index.ts"],
       "@ui": ["./app/_modules/shared"],
       "@cart": ["./app/_modules/cart"],
+      "@orders": ["./app/_modules/orders"],
       "@api": ["./app/_trpc"]
     }
   },

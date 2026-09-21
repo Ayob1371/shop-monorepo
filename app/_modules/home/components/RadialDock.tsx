@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Navigation, Phone, Plus } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowUp, Navigation, Phone, Plus, ReceiptText } from 'lucide-react';
 import { cx } from '@ui';
 import { getHomeStrings } from '../lib/i18n';
 import { useLang } from '@ui';
@@ -14,6 +15,7 @@ import styles from './home.module.css';
  */
 export function RadialDock() {
   const { lang } = useLang();
+  const router = useRouter();
   const t = getHomeStrings(lang);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -39,6 +41,13 @@ export function RadialDock() {
   }, [open]);
 
   const actions = [
+    {
+      key: 'orders',
+      className: styles.posOrders,
+      label: t.dock.orders,
+      icon: ReceiptText,
+      run: () => router.push('/orders'),
+    },
     {
       key: 'top',
       className: styles.posTop,

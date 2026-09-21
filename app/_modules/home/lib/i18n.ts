@@ -31,6 +31,7 @@ export interface HomeStrings {
     call: string;
     directions: string;
     top: string;
+    orders: string;
     mapQuery: string;
   };
   status: {
@@ -75,6 +76,7 @@ const STRINGS: Record<Lang, HomeStrings> = {
       call: 'تماس',
       directions: 'مسیریابی',
       top: 'بازگشت به بالا',
+      orders: 'سفارش‌های من',
       mapQuery: 'رستوران آرام، خیابان ولیعصر، تهران',
     },
     status: {
@@ -117,6 +119,7 @@ const STRINGS: Record<Lang, HomeStrings> = {
       call: 'Call',
       directions: 'Directions',
       top: 'Back to top',
+      orders: 'My orders',
       mapQuery: 'Aram Restaurant, Valiasr St, Tehran',
     },
     status: {

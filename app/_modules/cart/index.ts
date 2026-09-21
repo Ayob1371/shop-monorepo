@@ -6,3 +6,4 @@ export {
   useCart,
 } from './hooks/useCart';
 export type { CartLine } from './hooks/useCart';
+export type { DeliveryAddress } from './data/address';

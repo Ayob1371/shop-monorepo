@@ -182,9 +182,10 @@
   outline-offset: 2px;
 }
 
-.posTop  { --tx: 0px;   --ty: -86px; transition-delay: 0s; }
-.posCall { --tx: 78px;  --ty: -46px; transition-delay: 0.04s; }
-.posNav  { --tx: -78px; --ty: -46px; transition-delay: 0.08s; }
+.posOrders { --tx: -92px; --ty: -46px; transition-delay: 0s; }
+.posTop    { --tx: -34px; --ty: -96px; transition-delay: 0.04s; }
+.posCall   { --tx: 34px;  --ty: -96px; transition-delay: 0.08s; }
+.posNav    { --tx: 92px;  --ty: -46px; transition-delay: 0.12s; }
 
 .open .item {
   opacity: 1;

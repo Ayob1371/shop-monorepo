@@ -26,6 +26,7 @@ import {
   type DeliveryAddress,
   type GeoStatus,
 } from '../data/address';
+import { placeOrder } from '@orders';
 import { getCartStrings } from '../lib/i18n';
 import styles from './cart.module.css';
 
@@ -44,6 +45,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
   const [geo, setGeo] = useState<GeoStatus>({ status: 'idle', address: null });
   const [manualLabel, setManualLabel] = useState('');
   const [note, setNote] = useState('');
+  const [placedId, setPlacedId] = useState<string | null>(null);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -115,6 +117,9 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
               <CheckCircle2 size={28} aria-hidden />
             </span>
             <h3 className="text-lg font-bold text-ink">{t.orderPlaced}</h3>
+            {placedId !== null && (
+              <p dir="ltr" className="text-xs font-bold tracking-wide text-brand">{placedId}</p>
+            )}
             {geo.address !== null && (
               <p className="flex max-w-xs items-center gap-1.5 text-xs text-ink-muted">
                 <MapPin size={13} aria-hidden className="shrink-0 text-brand" />
@@ -125,11 +130,20 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
             <button
               type="button"
               onClick={() => {
-                clearCart();
+                onClose();
+                router.push('/orders');
+              }}
+              className="mt-2 h-10 w-full rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98]"
+            >
+              {t.myOrders}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 onClose();
                 router.push('/');
               }}
-              className="mt-2 h-10 w-full rounded-2xl border border-line bg-surface text-sm font-bold text-ink"
+              className="h-10 w-full rounded-2xl border border-line bg-surface text-sm font-bold text-ink"
             >
               {t.backHome}
             </button>
@@ -205,7 +219,16 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
               type="button"
               disabled={geo.address === null && manualLabel.trim() === ''}
               onClick={() => {
-                if (confirmOrder() !== null) setStep('done');
+                const address = confirmOrder();
+                if (address !== null) {
+                  const order = placeOrder(
+                    lines.map((line) => ({ ...line })),
+                    address,
+                  );
+                  setPlacedId(order.id);
+                  clearCart();
+                  setStep('done');
+                }
               }}
               className="mt-5 flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98] disabled:opacity-40"
             >
