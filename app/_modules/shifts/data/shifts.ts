@@ -4,6 +4,10 @@ import type {
   ShiftLiveSummaryContract,
 } from '@contracts';
 
+/** Module-side alias per the README map — components consume this name. */
+export type ShiftRecord = ShiftContract;
+
+
 /**
  * Shift store + mock data layer (the module's ONLY data touchpoint).
  * Mutations mirror the backend ShiftService in name and rule:

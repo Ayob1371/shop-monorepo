@@ -1,12 +1,12 @@
 'use client';
 
 import { cx, formatDate, formatPrice, useLang } from '@ui';
-import type { ShiftContract } from '../data/shifts';
+import type { ShiftRecord } from '../data/shifts';
 import { getShiftStrings } from '../lib/i18n';
 import styles from './shifts.module.css';
 
 export interface ShiftHistoryCardProps {
-  shift: ShiftContract;
+  shift: ShiftRecord;
   /** Signed cash discrepancy (Toman) — undefined means clean. */
   discrepancy?: number;
 }

@@ -2,12 +2,12 @@
 
 import type { ShiftLiveSummaryContract } from '@contracts';
 import { cx, formatNumber, formatPrice, useElapsedTick, useLang } from '@ui';
-import type { ShiftContract } from '../data/shifts';
+import type { ShiftRecord } from '../data/shifts';
 import { getShiftStrings } from '../lib/i18n';
 import styles from './shifts.module.css';
 
 export interface ShiftHeroProps {
-  shift: ShiftContract;
+  shift: ShiftRecord;
   summary: ShiftLiveSummaryContract;
   onBeginClose: () => void;
 }
