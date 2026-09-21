@@ -1,0 +1,356 @@
+/* Kitchen board — an operational desktop-rich surface, but mobile stays
+   fully functional as stacked single-column sections. Tokens only. */
+
+.page {
+  width: 100%;
+  max-width: 96rem;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 1.25rem 1rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.subtitle {
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+}
+
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.simulate {
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.simulate:hover {
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+}
+
+.simulate:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+.chips {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.chip {
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.chip:hover {
+  border-color: var(--color-brand);
+  color: var(--color-ink);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+.chipActive {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-brand-contrast);
+}
+
+.board {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.column {
+  border: 1px solid var(--color-line);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--color-card) 55%, transparent);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 8rem;
+}
+
+.columnTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* ── ticket card ── */
+
+.card {
+  border: 1px solid var(--color-line);
+  border-inline-start: 4px solid var(--color-line);
+  border-radius: 0.85rem;
+  background: var(--color-card);
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  box-shadow: 0 6px 18px var(--color-brand-soft);
+}
+
+.cardWarm {
+  border-inline-start-color: var(--color-warning);
+}
+
+.cardUrgent {
+  border-inline-start-color: var(--color-danger);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.code {
+  font-weight: 800;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.badgeDineIn {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.badgeDelivery {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.badgePickup {
+  background: var(--color-surface-2);
+}
+
+.tableChip {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.line {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--color-ink);
+}
+
+.qty {
+  min-width: 2rem;
+  font-weight: 700;
+  color: var(--color-brand-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  display: inline-block;
+  margin-top: 0.15rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  color: var(--color-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.cardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+
+.elapsedPill {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.elapsedWarm {
+  background: color-mix(in srgb, var(--color-warning) 22%, transparent);
+}
+
+.elapsedUrgent {
+  background: color-mix(in srgb, var(--color-danger) 18%, transparent);
+}
+
+.payBadge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.primaryAction {
+  flex: 1;
+  min-width: 8rem;
+  padding: 0.55rem 0.9rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.primaryAction:hover {
+  background: var(--color-brand-strong);
+}
+
+.primaryAction:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+.dangerAction {
+  padding: 0.55rem 0.9rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: var(--color-danger);
+  color: var(--color-danger-contrast);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.dangerAction:hover {
+  background: color-mix(in srgb, var(--color-danger) 85%, var(--color-ink));
+}
+
+.dangerAction:focus-visible {
+  outline: 2px solid var(--color-danger);
+  outline-offset: 2px;
+}
+
+.ghostAction {
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.ghostAction:hover {
+  border-color: var(--color-brand);
+  color: var(--color-ink);
+}
+
+.ghostAction:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+/* Desktop-rich layer — three live columns side by side. */
+@media (min-width: 1024px) {
+  .page {
+    padding: 2rem 2rem 3rem;
+  }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+}
