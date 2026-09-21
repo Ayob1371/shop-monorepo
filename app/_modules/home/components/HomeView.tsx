@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { cx, dirOf, useLang } from '@ui';
+import { TableBanner } from '@dinein';
 import { getHomeStrings } from '../lib/i18n';
 import type { MenuItemView } from '../data/menu';
 import { HomeHeader } from './HomeHeader';
@@ -36,6 +37,7 @@ export function HomeView() {
 
       <div className="relative z-10">
         <HomeHeader />
+        <TableBanner />
 
         <main className="mx-auto w-full max-w-md px-4 pb-8">
           <div className="py-6 text-center">

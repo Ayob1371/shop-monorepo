@@ -30,6 +30,7 @@
       "@ui": ["./app/_modules/shared"],
       "@cart": ["./app/_modules/cart"],
       "@orders": ["./app/_modules/orders"],
+      "@dinein": ["./app/_modules/dine-in"],
       "@contracts": ["./app/_api"],
       "@api": ["./app/_trpc"]
     }
