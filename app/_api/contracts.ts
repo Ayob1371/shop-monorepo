@@ -1,0 +1,111 @@
+/**
+ * Domain contracts — the single source of truth for every data shape that
+ * crosses a module boundary (or will cross one, on delivery day).
+ *
+ * Rules of this file:
+ * - Types ONLY. No logic, no mock values, no React, no imports.
+ * - Every type here is the contract the backend will fulfil on delivery
+ *   day; modules consume the SHAPE, data files consume (mock) or fetch
+ *   (real) the values.
+ * - Changing a field here must surface as a compile error in every module
+ *   it affects — that is the point.
+ */
+
+/* ── Catalog (home) ─────────────────────────────────────────── */
+
+export type CategoryId = 'starter' | 'main' | 'dessert' | 'drink';
+
+export interface CategoryContract {
+  id: CategoryId;
+  fa: string;
+  en: string;
+}
+
+export interface MenuItemContract {
+  id: string;
+  category: CategoryId;
+  nameFa: string;
+  nameEn: string;
+  /** Current selling price (Toman) — server-side truth after the melt. */
+  price: number;
+  /** Original price, shown struck-through when higher than price. */
+  msrp?: number;
+  /** Minutes — a REAL field from the recipe system. */
+  prepMinutes: number;
+}
+
+/* ── Cart & delivery (cart) ─────────────────────────────────── */
+
+export interface DeliveryAddressContract {
+  /** Device GPS coordinates — present only when the user granted access. */
+  lat?: number;
+  lng?: number;
+  /** Human-readable address (reverse-geocoded or typed manually). */
+  label: string;
+  note?: string;
+  /** Which path produced this address — for the UI badge and logs. */
+  source: 'gps' | 'manual';
+}
+
+/* ── Orders (cart ↔ orders) ─────────────────────────────────── */
+
+export interface OrderLineContract {
+  id: string;
+  nameFa: string;
+  nameEn: string;
+  price: number;
+  quantity: number;
+}
+
+export interface OrderContract {
+  id: string;
+  createdAtISO: string;
+  lines: OrderLineContract[];
+  total: number;
+  address: DeliveryAddressContract;
+}
+
+/* ── Reservation (reservation) ──────────────────────────────── */
+
+export type ZoneId = 'stage' | 'window' | 'garden';
+
+export interface ZoneContract {
+  id: ZoneId;
+  fa: string;
+  en: string;
+}
+
+export interface BedContract {
+  id: string;
+  /** Seating capacity — enforced by the guests stepper max. */
+  capacity: number;
+  zone: ZoneId;
+  nameFa: string;
+  nameEn: string;
+  /** Position on the floor plan, percent of panel size (spatial —
+   *  physical coordinates on purpose; direction flips must not move beds). */
+  x: number;
+  y: number;
+  /** v2: admin-provided photo; layered CSS art until then. */
+  imageUrl?: string;
+}
+
+export interface TimeSlotContract {
+  /** 24h label, e.g. "20:30". */
+  label: string;
+  /** Start time as ISO — the admin schedule will provide these. */
+  startISO: string;
+}
+
+/* ── Live event (home banner) ───────────────────────────────── */
+
+export interface LiveEventContract {
+  titleFa: string;
+  titleEn: string;
+  artistFa: string;
+  artistEn: string;
+  startISO: string;
+  endISO: string;
+  /** v2: admin-provided poster; layered CSS art until then. */
+  imageUrl?: string;
+}

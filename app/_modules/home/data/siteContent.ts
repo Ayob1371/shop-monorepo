@@ -4,16 +4,9 @@
  * self-healing (always the upcoming Friday) so nothing ever goes stale.
  */
 
-export interface LiveEventContent {
-  titleFa: string;
-  titleEn: string;
-  artistFa: string;
-  artistEn: string;
-  startISO: string;
-  endISO: string;
-  /** v2: admin-provided poster; layered CSS art until then. */
-  imageUrl?: string;
-}
+import type { LiveEventContract } from '@contracts';
+
+export type LiveEventContent = LiveEventContract;
 
 function nextWeekdayAt(weekday: number, hour: number, minute: number): Date {
   const date = new Date();

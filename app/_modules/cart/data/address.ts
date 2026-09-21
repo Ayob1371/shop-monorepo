@@ -6,16 +6,9 @@
  * orders module will receive. Shape is frozen now, source can change.
  */
 
-export interface DeliveryAddress {
-  /** Device GPS coordinates — present only when the user granted access. */
-  lat?: number;
-  lng?: number;
-  /** Human-readable address (reverse-geocoded or typed manually). */
-  label: string;
-  note?: string;
-  /** Which path produced this address — for the UI badge and logs. */
-  source: 'gps' | 'manual';
-}
+import type { DeliveryAddressContract } from '@contracts';
+
+export type DeliveryAddress = DeliveryAddressContract;
 
 export interface GeoStatus {
   status: 'idle' | 'locating' | 'ready' | 'denied' | 'failed';

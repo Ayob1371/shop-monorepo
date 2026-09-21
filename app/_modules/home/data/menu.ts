@@ -4,13 +4,11 @@
  * homeApi.ts wired to @api; nothing else in the module changes.
  */
 
-export type CategoryId = 'starter' | 'main' | 'dessert' | 'drink';
+import type { CategoryId, CategoryContract, MenuItemContract } from '@contracts';
 
-export interface CategoryView {
-  id: CategoryId;
-  fa: string;
-  en: string;
-}
+export type { CategoryId };
+
+export type CategoryView = CategoryContract;
 
 export const CATEGORIES: CategoryView[] = [
   { id: 'starter', fa: 'پیش‌غذا', en: 'Starters' },
