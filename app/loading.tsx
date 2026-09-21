@@ -1,10 +1,16 @@
+'use client';
+
 import { Spinner } from '@ui';
 
 /**
  * Root-segment loading shell: Next shows it during navigation for every
  * route that has no local loading.tsx (a local file overrides this one).
- * Dormant today — all module data is mock and renders instantly — but it
- * comes alive on melt day, when pages start awaiting real tRPC data.
+ * Dormant until melt day, when pages start awaiting real tRPC data.
+ *
+ * 'use client' on purpose: this file pulls the @ui door, which
+ * transitively carries the lang store (useSyncExternalStore) — the
+ * bundler rejects a Server-Component import of that door. A pure
+ * spinner loses nothing by rendering client-side.
  */
 export default function Loading() {
   return (
