@@ -59,6 +59,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
   const [addressConfirmed, setAddressConfirmed] = useState<DeliveryAddress | null>(null);
   const [payChoice, setPayChoice] = useState<PayChoice | null>(null);
   const [placedId, setPlacedId] = useState<string | null>(null);
+  const [showAddressHint, setShowAddressHint] = useState(false);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -104,7 +105,10 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
     const address = confirmAddress();
     if (address !== null) {
       setAddressConfirmed(address);
+      setShowAddressHint(false);
       setStep('payment');
+    } else {
+      setShowAddressHint(true);
     }
   }
 
@@ -443,6 +447,11 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
                 >
                   {t.checkout}
                 </button>
+                {showAddressHint && lines.length > 0 && (
+                  <p role="alert" className="mt-1 text-center text-[11px] text-danger">
+                    {t.needAddress}
+                  </p>
+                )}
                 <p className="mt-2 text-center text-[10px] text-ink-muted">
                   {formatNumber(count, 'en-US')} × {t.title}
                 </p>
