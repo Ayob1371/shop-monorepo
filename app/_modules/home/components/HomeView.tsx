@@ -62,9 +62,9 @@ export function HomeView() {
         </div>
 
         <SiteFooter t={t} />
-      </div>
 
-      <RadialDock />
+        <RadialDock />
+      </div>
 
       {selected !== null && (
         <ProductSheet

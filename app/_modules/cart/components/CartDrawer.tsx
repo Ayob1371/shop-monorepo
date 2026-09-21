@@ -41,9 +41,8 @@ interface CartDrawerProps {
 
 /**
  * Bottom drawer — the full checkout flow:
- * items → address (delivery only) → payment method → confirmation.
- * When a dine-in table context exists, the address step is skipped and
- * the table label rides along with the order instead.
+ * items → address form (delivery) OR straight to payment (dine-in)
+ * → payment method → confirmation.
  */
 export function CartDrawer({ lang, onClose }: CartDrawerProps) {
   const { lines, count, total } = useCart();
@@ -59,7 +58,6 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
   const [addressConfirmed, setAddressConfirmed] = useState<DeliveryAddress | null>(null);
   const [payChoice, setPayChoice] = useState<PayChoice | null>(null);
   const [placedId, setPlacedId] = useState<string | null>(null);
-  const [showAddressHint, setShowAddressHint] = useState(false);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -88,28 +86,30 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
     }
   }
 
+  function proceedFromItems(): void {
+    // Dine-in: no address step — the table label rides with the order.
+    if (dining && table !== null) {
+      setAddressConfirmed({ label: table.displayName, source: 'manual' });
+      setStep('payment');
+      return;
+    }
+    setStep('address');
+  }
+
+  function proceedFromAddress(): void {
+    const address = confirmAddress();
+    if (address !== null) {
+      setAddressConfirmed(address);
+      setStep('payment');
+    }
+  }
+
   function confirmAddress(): DeliveryAddress | null {
     if (geo.address !== null) return geo.address;
     if (manualLabel.trim() !== '') {
       return { label: manualLabel.trim(), note: note.trim() || undefined, source: 'manual' };
     }
     return null;
-  }
-
-  function handleCheckout(): void {
-    if (dining && table !== null) {
-      setAddressConfirmed({ label: table.displayName, source: 'manual' });
-      setStep('payment');
-      return;
-    }
-    const address = confirmAddress();
-    if (address !== null) {
-      setAddressConfirmed(address);
-      setShowAddressHint(false);
-      setStep('payment');
-    } else {
-      setShowAddressHint(true);
-    }
   }
 
   function handlePay(method: PayChoice): void {
@@ -213,9 +213,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
                 onClick={() => setPayChoice('online')}
                 className={cx(
                   'flex items-start gap-3 rounded-2xl border p-4 text-start transition-transform active:scale-[0.98]',
-                  payChoice === 'online'
-                    ? 'border-brand bg-brand-soft'
-                    : 'border-line bg-surface',
+                  payChoice === 'online' ? 'border-brand bg-brand-soft' : 'border-line bg-surface',
                 )}
               >
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
@@ -236,9 +234,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
                 onClick={() => setPayChoice('pos')}
                 className={cx(
                   'flex items-start gap-3 rounded-2xl border p-4 text-start transition-transform active:scale-[0.98]',
-                  payChoice === 'pos'
-                    ? 'border-brand bg-brand-soft'
-                    : 'border-line bg-surface',
+                  payChoice === 'pos' ? 'border-brand bg-brand-soft' : 'border-line bg-surface',
                 )}
               >
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
@@ -355,7 +351,7 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
             <button
               type="button"
               disabled={geo.address === null && manualLabel.trim() === ''}
-              onClick={handleCheckout}
+              onClick={proceedFromAddress}
               className="mt-5 flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98] disabled:opacity-40"
             >
               {t.checkout}
@@ -442,16 +438,11 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
 
                 <button
                   type="button"
-                  onClick={handleCheckout}
+                  onClick={proceedFromItems}
                   className="mt-4 flex h-11 w-full items-center justify-center rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98]"
                 >
                   {t.checkout}
                 </button>
-                {showAddressHint && lines.length > 0 && (
-                  <p role="alert" className="mt-1 text-center text-[11px] text-danger">
-                    {t.needAddress}
-                  </p>
-                )}
                 <p className="mt-2 text-center text-[10px] text-ink-muted">
                   {formatNumber(count, 'en-US')} × {t.title}
                 </p>
