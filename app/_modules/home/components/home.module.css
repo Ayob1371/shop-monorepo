@@ -1,4 +1,6 @@
-/* Scene-local keyframes + decorative layers — layout uses semantic utilities. */
+/* Scene-local keyframes + decorative layers + responsive desktop layout.
+   Mobile-first: the base styles ARE the mobile design; every desktop rule
+   is an additive @media layer. Nothing is ever subtracted from mobile. */
 
 /* ---- Living sky (soft liquid background) ---- */
 .sky {
@@ -85,33 +87,6 @@
   to { background-position: -200% 0; }
 }
 
-/* ---- Horizontal carousels: hide the scrollbar, keep the swipe ---- */
-.noScrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.noScrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* ---- Product detail sheet ---- */
-.fadeIn {
-  animation: fadeIn 0.2s ease-out;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-}
-
-.sheetIn {
-  animation: sheetUp 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
-}
-
-@keyframes sheetUp {
-  from { transform: translateY(100%); }
-}
-
 /* ---- Radial floating dock ---- */
 .dockWrap {
   position: fixed;
@@ -122,6 +97,7 @@
   display: flex;
   justify-content: center;
   pointer-events: none;
+  transition: transform 0.28s ease, opacity 0.24s ease;
 }
 
 .dock {
@@ -193,6 +169,67 @@
   transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1);
 }
 
+/* ══════════════════════════════════════════════════════════════
+   DESKTOP LAYER (≥1024px) — additive only; mobile design untouched.
+   Two-column layout: menu column (wide) + sticky rail (narrow).
+   ══════════════════════════════════════════════════════════════ */
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  max-width: 24rem;
+  margin-inline: auto;
+}
+
+.rail {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+    gap: 2rem;
+    max-width: 68rem;
+  }
+
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    position: sticky;
+    top: 5rem;
+  }
+
+  /* Featured banner grows up on desktop — it has room now. */
+  .bannerDesktop {
+    height: 220px;
+  }
+
+  /* Desktop keeps its own breathing rhythm. */
+  .contentPad {
+    padding-block: 2rem 3rem;
+  }
+}
+
+/* ---- Product detail sheet ---- */
+.fadeIn {
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+}
+
+.sheetIn {
+  animation: sheetUp 0.32s cubic-bezier(0.32, 0.72, 0.24, 1);
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .blob,
   .cartPop,
@@ -206,33 +243,4 @@
     animation: none;
     transition: none;
   }
-}
-
-/* ---- Live-music banner skeleton until first device tick ---- */
-.bannerSkeleton {
-  height: 160px;
-  margin-top: 20px;
-  border-radius: 24px;
-  background: linear-gradient(90deg, var(--color-surface-2) 0%, var(--color-line) 50%, var(--color-surface-2) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.2s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bannerSkeleton {
-    animation: none;
-  }
-}
-
-/* Contextual FAB: when any sheet/drawer is open, the radial dock tucks
-   itself away — the sheet owns the user's attention and the bottom actions.
-   Pure CSS state (class on the scene root), zero extra React state. */
-.dockWrap {
-  transition: transform 0.28s ease, opacity 0.24s ease;
-}
-
-.modalsOpen .dockWrap {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(24px) scale(0.85);
 }

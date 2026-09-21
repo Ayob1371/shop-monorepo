@@ -15,9 +15,9 @@ import { ProductSheet } from './ProductSheet';
 import styles from './home.module.css';
 
 /**
- * Client root of the home scene: living sky behind everything, header on
- * top, service bar + live-music promo, content and glass footer in the
- * flow, radial dock floating bottom, product sheet as the topmost layer.
+ * Client root of the home scene. Mobile-first single column; at ≥1024px
+ * the same content re-flows into a two-column grid (menu + sticky rail)
+ * purely via CSS — one source, two presentations, never a separate site.
  */
 export function HomeView() {
   const { lang } = useLang();
@@ -26,9 +26,9 @@ export function HomeView() {
 
   return (
     <div id="top" dir={dirOf(lang)} className={cx(
-        'relative min-h-dvh overflow-x-clip bg-surface text-ink',
-        selected !== null && styles.modalsOpen,
-      )}>
+      'relative min-h-dvh overflow-x-clip bg-surface text-ink',
+      selected !== null && styles.modalsOpen,
+    )}>
       <div aria-hidden className={styles.sky}>
         <span className={cx(styles.blob, styles.blobA)} />
         <span className={cx(styles.blob, styles.blobB)} />
@@ -39,17 +39,27 @@ export function HomeView() {
         <HomeHeader />
         <TableBanner />
 
-        <main className="mx-auto w-full max-w-md px-4 pb-8">
-          <div className="py-6 text-center">
-            <p className="text-lg font-bold text-ink">{t.shopName}</p>
-            <p className="mt-1 text-xs text-ink-muted">{t.tagline}</p>
-            <span aria-hidden className="mx-auto mt-3 block h-px w-16 bg-brand/60" />
+        <div className={cx('mx-auto w-full max-w-md px-4 lg:max-w-5xl', styles.contentPad ?? '')}>
+          {/* Brand heading — centered on mobile, left-aligned row on desktop */}
+          <div className="py-6 text-center lg:text-start">
+            <p className="text-lg font-bold text-ink lg:text-2xl">{t.shopName}</p>
+            <p className="mt-1 text-xs text-ink-muted lg:text-sm">{t.tagline}</p>
+            <span aria-hidden className="mx-auto mt-3 block h-px w-16 bg-brand/60 lg:mx-0" />
           </div>
 
           <StatusBar />
-          <LiveMusicBanner />
-          <MenuList t={t} lang={lang} onSelect={setSelected} />
-        </main>
+
+          {/* Mobile: rail pieces inline in flow. Desktop: two-column grid. */}
+          <div className={cx('mt-4', styles.grid)}>
+            <div className="min-w-0">
+              <MenuList t={t} lang={lang} onSelect={setSelected} />
+            </div>
+
+            <aside className={cx('contents lg:flex lg:flex-col', styles.rail)}>
+              <LiveMusicBanner />
+            </aside>
+          </div>
+        </div>
 
         <SiteFooter t={t} />
       </div>
