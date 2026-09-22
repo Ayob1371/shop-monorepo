@@ -71,6 +71,7 @@ export interface PosStrings {
     mapCount: (free: number, total: number) => string;
     free: string;
     occupied: string;
+    printButton: string;
   };
   rrn: string;
   /** Whole minutes since creation. */
@@ -167,6 +168,7 @@ const FA: PosStrings = {
     mapCount: (free, total) => `${free} آزاد از ${total}`,
     free: 'آزاد',
     occupied: 'اشغال',
+    printButton: 'چاپ منوها',
     durationLabel: 'مدت نشست',
   },
   rrn: 'شماره پیگیری',
@@ -251,6 +253,7 @@ const EN: PosStrings = {
     mapCount: (free, total) => `${free} free of ${total}`,
     free: 'Free',
     occupied: 'Occupied',
+    printButton: 'Print menus',
     durationLabel: 'Stay duration',
   },
   rrn: 'Tracking no.',

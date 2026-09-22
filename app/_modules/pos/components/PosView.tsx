@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatNumber, LanguageToggle, LiveClock, useLang } from '@ui';
 import {
@@ -116,6 +117,12 @@ export function PosView() {
           <LiveClock />
           <LanguageToggle />
         </div>
+      </div>
+
+      <div className={styles.simRow}>
+        <Link href="/print/tables" className={styles.simulate} dir="auto">
+          {strings.session.printButton}
+        </Link>
       </div>
 
       <TableMap
