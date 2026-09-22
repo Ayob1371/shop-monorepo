@@ -9,7 +9,7 @@ import {
   type CheckoutPreview,
 } from '../data/sessions';
 import { sendToCardPos } from '../data/posDevice';
-import { formatPrice, useLang } from '@ui';
+import { cx, formatPrice, useLang } from '@ui';
 import { getPosStrings } from '../lib/i18n';
 import styles from './pos.module.css';
 

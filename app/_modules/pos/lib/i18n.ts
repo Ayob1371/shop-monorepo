@@ -64,6 +64,9 @@ export interface PosStrings {
     historyEmpty: string;
     simulateOrder: string;
     durationLabel: string;
+    modalClose: string;
+    modalSettled: string;
+    modalPaid: string;
   };
   rrn: string;
   /** Whole minutes since creation. */
