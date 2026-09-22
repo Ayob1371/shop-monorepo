@@ -4,10 +4,10 @@ import type {
   SeatedSessionContract,
   TableRefContract,
 } from '@contracts';
+import { DINE_IN_TABLES } from '@dinein';
 
 /** Module-side alias per the README map — components consume this name. */
 export type SeatedSessionRecord = SeatedSessionContract;
-
 
 /**
  * Seated-session folio store + mock data layer (the POS module's session
@@ -41,17 +41,9 @@ export interface SessionsState {
   sessions: SeatedSessionContract[];
 }
 
-const TABLES: readonly TableRefContract[] = [
-  { kind: 'bed', refId: 'bed-1', displayName: 'تخت ۱' },
-  { kind: 'bed', refId: 'bed-2', displayName: 'تخت ۲' },
-  { kind: 'bed', refId: 'bed-3', displayName: 'تخت ۳' },
-  { kind: 'bed', refId: 'bed-4', displayName: 'تخت ۴' },
-  { kind: 'cabin', refId: 'cabin-1', displayName: 'کابین ۱' },
-  { kind: 'cabin', refId: 'cabin-2', displayName: 'کابین ۲' },
-];
 
 export function getTables(): readonly TableRefContract[] {
-  return TABLES;
+  return DINE_IN_TABLES;
 }
 
 const GRACE_MINUTES = 60;
@@ -227,7 +219,7 @@ export function seedDemoSessions(): void {
 
 /** Free = no ACTIVE session references it (CLOSED history never blocks). */
 export function getFreeTables(current: SessionsState): TableRefContract[] {
-  return TABLES.filter((table) =>
+  return DINE_IN_TABLES.filter((table) =>
     current.sessions.every(
       (session) => session.status !== 'ACTIVE' || session.tableRef.refId !== table.refId,
     ),
