@@ -1,0 +1,380 @@
+/* POS — cashier money surface. Mobile-first; desktop-rich at >=1024px.
+   Tokens only, zero hex. */
+
+.page {
+  width: 100%;
+  max-width: 60rem;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 1.25rem 1rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.title {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.subtitle {
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+}
+
+.toolbarActions {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.simRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.simulate {
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.simulate:hover {
+  background: color-mix(in srgb, var(--color-brand) 22%, transparent);
+}
+
+.simulate:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+.empty {
+  font-size: 0.9rem;
+  color: var(--color-ink-muted);
+  text-align: center;
+  padding: 3rem 0;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+.card {
+  border: 1px solid var(--color-line);
+  border-inline-start: 4px solid var(--color-line);
+  border-radius: 0.85rem;
+  background: var(--color-card);
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  box-shadow: 0 6px 18px var(--color-brand-soft);
+}
+
+.cardLive {
+  border-inline-start-color: var(--color-brand);
+}
+
+.cardReady {
+  border-inline-start-color: var(--color-success);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.code {
+  font-weight: 800;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tableChip {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.minutes {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.payBadge {
+  margin-inline-start: auto;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.payPaid {
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+  color: var(--color-ink);
+}
+
+.payUnpaid {
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-ink);
+}
+
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  color: var(--color-ink);
+}
+
+.qty {
+  min-width: 1.8rem;
+  font-weight: 700;
+  color: var(--color-brand-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.linePrice {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+  font-size: 0.8rem;
+}
+
+.appliedNote {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.5rem;
+}
+
+.totalRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  border-top: 1px dashed var(--color-line);
+  padding-top: 0.5rem;
+}
+
+.rrn {
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.total {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.taxHint {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.actions,
+.actionsRow {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.actionsRow {
+  justify-content: flex-start;
+}
+
+.primaryButton {
+  padding: 0.55rem 0.95rem;
+  border: none;
+  border-radius: 0.7rem;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.primaryButton:hover {
+  background: var(--color-brand-strong);
+}
+
+.primaryButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.primaryButton:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+.readyButton {
+  background: var(--color-success);
+}
+
+.readyButton:hover {
+  background: color-mix(in srgb, var(--color-success) 85%, var(--color-ink));
+}
+
+.ghostButton {
+  padding: 0.55rem 0.95rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.ghostButton:hover {
+  border-color: var(--color-brand);
+  color: var(--color-ink);
+}
+
+.ghostButton:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+}
+
+.overlay {
+  border-top: 1px dashed var(--color-line);
+  padding-top: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.fieldLabel {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.numberInput {
+  width: 100%;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.7rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.numberInput:focus-visible {
+  outline: 2px solid var(--color-brand-strong);
+  outline-offset: 2px;
+  border-color: var(--color-brand);
+}
+
+.previewRow {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-ink);
+}
+
+.failNote {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-danger);
+}
+
+.auditNote {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.5rem;
+}
+
+.awaitingRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid var(--color-line);
+  border-top-color: var(--color-brand);
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.5s;
+  }
+}
+
+@media (min-width: 1024px) {
+  .page {
+    padding: 2rem 2rem 3rem;
+  }
+
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}

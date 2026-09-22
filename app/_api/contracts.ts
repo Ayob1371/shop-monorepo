@@ -246,6 +246,10 @@ export interface PosOrderContract {
   code: string;
   status: TicketStatus;
   paymentStatus: PaymentStatus;
+  /** Pre-tax amount (Toman) — mirrors Order.subtotal; the discount math needs it. */
+  subtotal: number;
+  /** 9% VAT (Toman) — mirrors Order.tax. */
+  tax: number;
   total: number;
   createdAtISO: string;
   lines: PosOrderLineContract[];
