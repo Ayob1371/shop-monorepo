@@ -2,14 +2,16 @@ import type { Lang } from '@ui';
 
 /**
  * Every string the POS renders, both languages. Money-first copy: the
- * settlement path and the audit trail are the loudest words here.
+ * settlement path and the audit trail are the loudest words here. The
+ * session section covers the seated-folio flow (check-in → folio →
+ * time-surcharge checkout → handover).
  */
 export interface PosStrings {
   title: string;
   subtitle: string;
   simulate: string;
   empty: string;
-  status: Record<'PENDING' | 'PREPARING' | 'READY', string>;
+  status: Record<'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED', string>;
   payment: Record<'UNPAID' | 'PAID', string>;
   settlement: Record<'online' | 'soft-pos' | 'manual-card' | 'cash', string>;
   pay: {
@@ -32,9 +34,54 @@ export interface PosStrings {
     confirm: string;
     back: string;
   };
+  session: {
+    scanLabel: string;
+    scanPlaceholder: string;
+    scanHint: string;
+    scanFound: string;
+    scanNoSession: string;
+    activeHeading: string;
+    activeEmpty: string;
+    checkinHeading: string;
+    nameLabel: string;
+    phoneLabel: string;
+    chooseTable: string;
+    submit: string;
+    invalid: string;
+    noFreeTables: string;
+    folioGuest: string;
+    settle: string;
+    paidSoFar: string;
+    remaining: string;
+    checkout: string;
+    previewTitle: string;
+    graceNote: string;
+    surchargeHoursLabel: string;
+    surchargeLabel: string;
+    grandTotalLabel: string;
+    handover: string;
+    closedBadge: string;
+    historyHeading: string;
+    historyEmpty: string;
+    simulateOrder: string;
+    durationLabel: string;
+  };
   rrn: string;
   /** Whole minutes since creation. */
   minutes: (value: number) => string;
+  /** Session wall duration from whole minutes. */
+  duration: (minutes: number) => string;
+}
+
+function formatDuration(minutes: number, lang: 'fa' | 'en'): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (lang === 'en') {
+    if (hours === 0) return `${rest} min`;
+    return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+  }
+  if (hours === 0) return `${rest} دقیقه`;
+  return rest === 0 ? `${hours} ساعت` : `${hours} ساعت و ${rest} دقیقه`;
 }
 
 const FA: PosStrings = {
@@ -46,6 +93,7 @@ const FA: PosStrings = {
     PENDING: 'در انتظار',
     PREPARING: 'در حال آماده‌سازی',
     READY: 'آماده‌ی تحویل',
+    COMPLETED: 'تحویل شده',
   },
   payment: {
     UNPAID: 'پرداخت نشده',
@@ -77,8 +125,41 @@ const FA: PosStrings = {
     confirm: 'اعمال',
     back: 'بازگشت',
   },
+  session: {
+    scanLabel: 'اسکن بارکد منو',
+    scanPlaceholder: 'bed-3',
+    scanHint: 'Enter = اسکن',
+    scanFound: 'پرونده‌ی نشست باز شد',
+    scanNoSession: 'نشست بازی برای این تخت نیست — فرم پذیرش پر شد',
+    activeHeading: 'نشست‌های فعال',
+    activeEmpty: 'نشست بازی نیست — با پذیرش شروع کنید',
+    checkinHeading: 'پذیرش مهمان',
+    nameLabel: 'نام مهمان',
+    phoneLabel: 'شماره تماس',
+    chooseTable: 'تخت / کلبه',
+    submit: 'ثبت نشست',
+    invalid: 'نام، شماره تماس و انتخاب تخت الزامی است',
+    noFreeTables: 'همه‌ی تخت‌ها و کلبه‌ها اشغال‌اند',
+    folioGuest: 'مهمان',
+    settle: 'تسویه',
+    paidSoFar: 'پرداخت‌شده',
+    remaining: 'باقی‌مانده',
+    checkout: 'تسویه و خروج',
+    previewTitle: 'پیش‌نمایش خروج',
+    graceNote: 'ساعت اول رایگان است',
+    surchargeHoursLabel: 'ساعت اضافه (آغازشده)',
+    surchargeLabel: 'هزینه‌ی زمان',
+    grandTotalLabel: 'قابل دریافت در خروج',
+    handover: 'تحویل منو و آزادسازی',
+    closedBadge: 'بسته شد',
+    historyHeading: 'تاریخچه‌ی نشست‌ها',
+    historyEmpty: 'نشست بسته‌ای ثبت نشده',
+    simulateOrder: '+ سفارش مشتری',
+    durationLabel: 'مدت نشست',
+  },
   rrn: 'شماره پیگیری',
   minutes: (value) => `${value} دقیقه`,
+  duration: (minutes) => formatDuration(minutes, 'fa'),
 };
 
 const EN: PosStrings = {
@@ -90,6 +171,7 @@ const EN: PosStrings = {
     PENDING: 'Pending',
     PREPARING: 'Preparing',
     READY: 'Ready',
+    COMPLETED: 'Delivered',
   },
   payment: {
     UNPAID: 'Unpaid',
@@ -121,8 +203,41 @@ const EN: PosStrings = {
     confirm: 'Apply',
     back: 'Back',
   },
+  session: {
+    scanLabel: 'Scan menu barcode',
+    scanPlaceholder: 'bed-3',
+    scanHint: 'Enter = scan',
+    scanFound: 'Folio opened',
+    scanNoSession: 'No active session for this table — check-in form prefilled',
+    activeHeading: 'Active sessions',
+    activeEmpty: 'No active sessions — start with check-in',
+    checkinHeading: 'Guest check-in',
+    nameLabel: 'Guest name',
+    phoneLabel: 'Phone',
+    chooseTable: 'Bed / cabin',
+    submit: 'Check in',
+    invalid: 'Name, phone and table are required',
+    noFreeTables: 'All beds and cabins are occupied',
+    folioGuest: 'Guest',
+    settle: 'Settle',
+    paidSoFar: 'Paid',
+    remaining: 'Remaining',
+    checkout: 'Settle & check out',
+    previewTitle: 'Checkout preview',
+    graceNote: 'First hour is free',
+    surchargeHoursLabel: 'Extra started hours',
+    surchargeLabel: 'Time surcharge',
+    grandTotalLabel: 'Due at checkout',
+    handover: 'Hand over menu & free table',
+    closedBadge: 'Closed',
+    historyHeading: 'Session history',
+    historyEmpty: 'No closed sessions yet',
+    simulateOrder: '+ Guest order',
+    durationLabel: 'Stay duration',
+  },
   rrn: 'Tracking no.',
   minutes: (value) => `${value} min`,
+  duration: (minutes) => formatDuration(minutes, 'en'),
 };
 
 /** Per-module string getter — house pattern. */
