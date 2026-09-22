@@ -478,3 +478,44 @@
   outline: 2px solid var(--color-success);
   outline-offset: 2px;
 }
+
+/* ── three-zone desk ── */
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.zoneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.scanRow {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.scanLabel {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.scanHint {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+.scanFound {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-success);
+}
