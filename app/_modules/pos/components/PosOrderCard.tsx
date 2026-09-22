@@ -108,7 +108,9 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
           <span className={styles.tableChip} dir="auto">{order.tableLabel}</span>
         )}
         <span className={styles.minutes}>{strings.minutes(minutes)}</span>
-        <span className={styles.statusChip} dir="auto">{strings.status[order.status]}</span>
+        {order.status !== "COMPLETED" && order.status !== "CANCELLED" && (
+          <span className={styles.statusChip} dir="auto">{strings.status[order.status]}</span>
+        )}
         <span
           className={cx(
             styles.payBadge,
