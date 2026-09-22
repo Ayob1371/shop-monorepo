@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import type { TableRefContract } from '@contracts';
-import { LanguageToggle, LiveClock, useLang } from '@ui';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { formatNumber, LanguageToggle, LiveClock, useLang } from '@ui';
 import {
   findActiveByRefId,
   getSessionsState,
@@ -11,7 +10,6 @@ import {
   subscribeSessions,
 } from '../data/sessions';
 import { seedDemoPosOrders, spawnSimulatedOrder } from '../data/orders';
-import { useSyncExternalStore } from 'react';
 import { usePosOrders } from '../hooks/usePosOrders';
 import { getPosStrings } from '../lib/i18n';
 import { CheckInForm } from './CheckInForm';
@@ -172,7 +170,7 @@ export function PosView() {
                   )}
                 </span>
                 <span className={styles.folioMoney}>
-                  {strings.session.surchargeLabel}: <strong>{formatSurcharge(session.timeSurcharge)}</strong>
+                  {strings.session.surchargeLabel}: <strong>{formatNumber(session.timeSurcharge, lang === 'en' ? 'en-US' : 'fa-IR')}</strong>
                 </span>
               </div>
             ))}
@@ -183,6 +181,3 @@ export function PosView() {
   );
 }
 
-function formatSurcharge(value: number): string {
-  return value.toLocaleString('fa-IR');
-}
