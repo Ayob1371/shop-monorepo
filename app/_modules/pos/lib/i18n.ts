@@ -38,7 +38,6 @@ export interface PosStrings {
     scanLabel: string;
     scanPlaceholder: string;
     scanHint: string;
-    scanFound: string;
     scanNoSession: string;
     activeHeading: string;
     activeEmpty: string;
@@ -129,7 +128,6 @@ const FA: PosStrings = {
     scanLabel: 'اسکن بارکد منو',
     scanPlaceholder: 'bed-3',
     scanHint: 'Enter = اسکن',
-    scanFound: 'پرونده‌ی نشست باز شد',
     scanNoSession: 'نشست بازی برای این تخت نیست — فرم پذیرش پر شد',
     activeHeading: 'نشست‌های فعال',
     activeEmpty: 'نشست بازی نیست — با پذیرش شروع کنید',
@@ -155,6 +153,9 @@ const FA: PosStrings = {
     historyHeading: 'تاریخچه‌ی نشست‌ها',
     historyEmpty: 'نشست بسته‌ای ثبت نشده',
     simulateOrder: '+ سفارش مشتری',
+    modalClose: 'بستن',
+    modalSettled: 'تسویه شد — تخت آزاد شد',
+    modalPaid: 'پرداخت سفارش ثبت شد',
     durationLabel: 'مدت نشست',
   },
   rrn: 'شماره پیگیری',
@@ -207,7 +208,6 @@ const EN: PosStrings = {
     scanLabel: 'Scan menu barcode',
     scanPlaceholder: 'bed-3',
     scanHint: 'Enter = scan',
-    scanFound: 'Folio opened',
     scanNoSession: 'No active session for this table — check-in form prefilled',
     activeHeading: 'Active sessions',
     activeEmpty: 'No active sessions — start with check-in',
@@ -233,6 +233,9 @@ const EN: PosStrings = {
     historyHeading: 'Session history',
     historyEmpty: 'No closed sessions yet',
     simulateOrder: '+ Guest order',
+    modalClose: 'Close',
+    modalSettled: 'Settled — table freed',
+    modalPaid: 'Payment recorded',
     durationLabel: 'Stay duration',
   },
   rrn: 'Tracking no.',

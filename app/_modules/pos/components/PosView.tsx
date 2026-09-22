@@ -15,6 +15,7 @@ import { getPosStrings } from '../lib/i18n';
 import { CheckInForm } from './CheckInForm';
 import { PosOrderCard } from './PosOrderCard';
 import { SessionCard } from './SessionCard';
+import { SessionModal } from './SessionModal';
 import styles from './pos.module.css';
 
 export interface ScannerProps {
@@ -68,7 +69,8 @@ export function PosView() {
     getServerSessionsState,
   );
   const [checkinPrefill, setCheckinPrefill] = useState<string | undefined>(undefined);
-  const [scannedRefId, setScannedRefId] = useState<string | undefined>(undefined);
+  const [modalSessionId, setModalSessionId] = useState<string | undefined>(undefined);
+  const [toast, setToast] = useState<{ key: number; message: string } | null>(null);
 
   useEffect(() => {
     seedDemoPosOrders();
@@ -78,18 +80,28 @@ export function PosView() {
   const handleScan = (refId: string) => {
     const active = findActiveByRefId(getSessionsState(), refId);
     if (active !== undefined) {
-      setScannedRefId(active.id);
+      setModalSessionId(active.id);
       setCheckinPrefill(undefined);
     } else {
-      setScannedRefId(undefined);
       setCheckinPrefill(refId);
     }
   };
 
+  const fireToast = (kind: 'settled' | 'paid') => {
+    setToast({ key: Date.now(), message: kind === 'settled' ? strings.session.modalSettled : strings.session.modalPaid });
+  };
+
+  useEffect(() => {
+    if (toast === null) return;
+    const id = setTimeout(() => setToast(null), 2_500);
+    return () => clearTimeout(id);
+  }, [toast]);
+
   const activeSessions = sessions.sessions.filter((session) => session.status === 'ACTIVE');
   const closedSessions = sessions.sessions.filter((session) => session.status === 'CLOSED');
-  const scannedSession = scannedRefId !== undefined
-    ? activeSessions.find((session) => session.id === scannedRefId)
+
+  const modalSession = modalSessionId !== undefined
+    ? activeSessions.find((session) => session.id === modalSessionId)
     : undefined;
 
   return (
@@ -107,16 +119,14 @@ export function PosView() {
 
       <section className={styles.zone}>
         <Scanner onScan={handleScan} />
-        {scannedSession !== undefined && (
-          <p className={styles.scanFound} dir="auto">{strings.session.scanFound}</p>
-        )}
+
         {checkinPrefill !== undefined && (
           <>
             <p className={styles.scanFound} dir="auto">{strings.session.scanNoSession}</p>
             <CheckInForm state={sessions} prefilledRefId={checkinPrefill} onDone={() => setCheckinPrefill(undefined)} />
           </>
         )}
-        {checkinPrefill === undefined && scannedSession === undefined && <CheckInForm state={sessions} onDone={() => undefined} />}
+        {checkinPrefill === undefined && <CheckInForm state={sessions} onDone={() => undefined} />}
       </section>
 
       <section className={styles.zone}>
@@ -177,6 +187,21 @@ export function PosView() {
           </div>
         )}
       </section>
+
+      {modalSession !== undefined && (
+        <SessionModal
+          session={modalSession}
+          onScan={handleScan}
+          onClose={() => setModalSessionId(undefined)}
+          onToast={fireToast}
+        />
+      )}
+
+      {toast !== null && (
+        <div key={toast.key} className={styles.toast} role="status" dir="auto">
+          {toast.message}
+        </div>
+      )}
     </main>
   );
 }
