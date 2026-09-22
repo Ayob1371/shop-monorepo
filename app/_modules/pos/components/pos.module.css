@@ -126,6 +126,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+.statusChip {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 .payBadge {
   margin-inline-start: auto;
   padding: 0.15rem 0.6rem;

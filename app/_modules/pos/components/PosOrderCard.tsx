@@ -100,8 +100,6 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
     setTimeout(() => setAppliedFlash(false), 2_500);
   };
 
-  const lineCount = order.lines.reduce((sum, line) => sum + line.quantity, 0);
-
   return (
     <article className={cx(styles.card, styles[order.status === 'READY' ? 'cardReady' : 'cardLive'])}>
       <div className={styles.cardHead}>
@@ -110,6 +108,7 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
           <span className={styles.tableChip} dir="auto">{order.tableLabel}</span>
         )}
         <span className={styles.minutes}>{strings.minutes(minutes)}</span>
+        <span className={styles.statusChip} dir="auto">{strings.status[order.status]}</span>
         <span
           className={cx(
             styles.payBadge,
