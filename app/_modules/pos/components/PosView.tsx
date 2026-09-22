@@ -16,6 +16,7 @@ import { CheckInForm } from './CheckInForm';
 import { PosOrderCard } from './PosOrderCard';
 import { SessionCard } from './SessionCard';
 import { SessionModal } from './SessionModal';
+import { TableMap } from './TableMap';
 import styles from './pos.module.css';
 
 export interface ScannerProps {
@@ -116,6 +117,18 @@ export function PosView() {
           <LanguageToggle />
         </div>
       </div>
+
+      <TableMap
+        state={sessions}
+        onOpenSession={(sessionId) => {
+          setModalSessionId(sessionId);
+          setCheckinPrefill(undefined);
+        }}
+        onCheckIn={(refId) => {
+          setModalSessionId(undefined);
+          setCheckinPrefill(refId);
+        }}
+      />
 
       <section className={styles.zone}>
         <Scanner onScan={handleScan} />

@@ -67,6 +67,10 @@ export interface PosStrings {
     modalClose: string;
     modalSettled: string;
     modalPaid: string;
+    mapHeading: string;
+    mapCount: (free: number, total: number) => string;
+    free: string;
+    occupied: string;
   };
   rrn: string;
   /** Whole minutes since creation. */
@@ -159,6 +163,10 @@ const FA: PosStrings = {
     modalClose: 'بستن',
     modalSettled: 'تسویه شد — تخت آزاد شد',
     modalPaid: 'پرداخت سفارش ثبت شد',
+    mapHeading: 'نقشه تخت‌ها',
+    mapCount: (free, total) => `${free} آزاد از ${total}`,
+    free: 'آزاد',
+    occupied: 'اشغال',
     durationLabel: 'مدت نشست',
   },
   rrn: 'شماره پیگیری',
@@ -239,6 +247,10 @@ const EN: PosStrings = {
     modalClose: 'Close',
     modalSettled: 'Settled — table freed',
     modalPaid: 'Payment recorded',
+    mapHeading: 'Table map',
+    mapCount: (free, total) => `${free} free of ${total}`,
+    free: 'Free',
+    occupied: 'Occupied',
     durationLabel: 'Stay duration',
   },
   rrn: 'Tracking no.',
