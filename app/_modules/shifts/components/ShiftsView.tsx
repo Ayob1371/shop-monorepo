@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import type { ShiftClosePreviewContract } from '@contracts';
-import { cx, formatPrice, LanguageToggle, useLang } from '@ui';
+import { cx, formatPrice, LanguageToggle, LiveClock, useLang } from '@ui';
 import { closeShift, openShift, previewClose, seedDemoShifts } from '../data/shifts';
 import { useShifts } from '../hooks/useShifts';
 import { getShiftStrings } from '../lib/i18n';
-import { LiveClock } from './LiveClock';
 import { ShiftHero } from './ShiftHero';
 import { ShiftHistoryCard } from './ShiftHistoryCard';
 import styles from './shifts.module.css';

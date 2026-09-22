@@ -26,4 +26,11 @@ export type {
   ShiftContract,
   ShiftLiveSummaryContract,
   ShiftClosePreviewContract,
+  PaymentSettlement,
+  PosOrderLineContract,
+  PosOrderContract,
+  PosPaymentRequestContract,
+  PosPaymentResultContract,
+  SeatedSessionContract,
+  WalkInOrderDraftContract,
 } from './contracts';

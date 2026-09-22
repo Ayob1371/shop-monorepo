@@ -120,7 +120,7 @@ export type TableKind = 'bed' | 'cabin';
 
 export interface TableRefContract {
   kind: TableKind;
-  /** Stable reference used in URLs and QR payloads, e.g. "bed-3". */
+  /** Stable reference used in URLs, QR AND barcode payloads, e.g. "bed-3". */
   refId: string;
   /** Display label, e.g. «تخت ۳». */
   displayName: string;
@@ -218,4 +218,83 @@ export interface ShiftClosePreviewContract {
   expectedCash: number;
   countedCash: number;
   discrepancy: number;
+}
+
+/* ── POS (pos) ──────────────────────────────────────────────── */
+
+/**
+ * How the CASHIER settled an order — deliberately distinct from the
+ * guest-facing PaymentMethod (the guest's cart choice). 'soft-pos' =
+ * smart terminal via the soft-check API; 'manual-card' = cashier
+ * confirms a printed terminal receipt by hand; 'online' = guest paid
+ * via QR themselves, the cashier only verifies.
+ */
+export type PaymentSettlement = 'online' | 'soft-pos' | 'manual-card' | 'cash';
+
+export interface PosOrderLineContract {
+  productId: string;
+  nameFa: string;
+  nameEn: string;
+  quantity: number;
+  /** Per-unit price (Toman). */
+  unitPrice: number;
+  notes?: string;
+}
+
+export interface PosOrderContract {
+  id: string;
+  code: string;
+  status: TicketStatus;
+  paymentStatus: PaymentStatus;
+  total: number;
+  createdAtISO: string;
+  lines: PosOrderLineContract[];
+  tableLabel?: string;
+  /**
+   * MELT GAP: the Order model has no payment-method column (README
+   * QUESTION) — the mock fills it; the backend must add method + RRN.
+   */
+  settlement?: PaymentSettlement;
+  /** Terminal tracking number — present after a successful card payment. */
+  rrn?: string;
+}
+
+export interface PosPaymentRequestContract {
+  orderId: string;
+  orderCode: string;
+  amount: number;
+}
+
+/**
+ * Soft-check terminal reply. Card data NEVER reaches this system —
+ * PIN and card contents stay inside the PCI device; we only learn the
+ * outcome it reports.
+ */
+export type PosPaymentResultContract =
+  | { success: true; rrn: string; traceNo: string; maskedPan?: string; atISO: string }
+  | { success: false; failedReason: string };
+
+export interface SeatedSessionContract {
+  id: string;
+  tableRef: TableRefContract;
+  customerName: string;
+  customerPhone: string;
+  checkedInAtISO: string;
+  closedAtISO?: string;
+  status: 'ACTIVE' | 'CLOSED';
+  /** The session's folio: every order placed from this table. */
+  orders: PosOrderContract[];
+  /**
+   * Computed at checkout: every STARTED hour past the free grace period
+   * × the shop's time rate. v2 DECISION: the rate is a per-shop SETTING
+   * editable by admin/cashier (or both) and AuditLogged on change —
+   * never a hard-coded value.
+   */
+  timeSurcharge: number;
+}
+
+export interface WalkInOrderDraftContract {
+  lines: PosOrderLineContract[];
+  /** Present when the order belongs to a seated session's table. */
+  tableRef?: TableRefContract;
 }

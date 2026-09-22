@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useElapsedTick, useLang } from '@ui';
-import styles from './shifts.module.css';
+import { useElapsedTick, useLang } from '../lib';
+import styles from './LiveClock.module.css';
 
 export interface FlipDigitProps {
   value: string;
@@ -10,8 +10,7 @@ export interface FlipDigitProps {
 
 /**
  * One split-flap cell: a keyed remount on value change replays the
- * page-turn entrance, so ONLY the digit that actually changed flips —
- * the flip-clock charm. Stateless by itself; the clock drives it.
+ * page-turn entrance, so ONLY the digit that actually changed flips.
  */
 function FlipDigit({ value }: FlipDigitProps) {
   return (
@@ -24,13 +23,12 @@ function FlipDigit({ value }: FlipDigitProps) {
 }
 
 /**
- * Ambient wall clock for the shift toolbar — 24h HH:MM, always Latin
- * digits (operational surfaces read digits, matching ORD/#ticket codes),
- * locked LTR so the RTL page can never mirror the face. Device time is
- * client-only knowledge: SSR renders an honest "--:--" and the face
- * flips to life right after mount — that mount guard is also the fix
- * for the Date.now() hydration mismatch. No aria-live by design: an
- * operational surface stays quiet.
+ * Ambient wall clock for operational toolbars — 24h HH:MM, always Latin
+ * digits (operational surfaces read digits), locked LTR so the RTL page
+ * can never mirror the face. Device time is client-only knowledge: SSR
+ * renders an honest "--:--" and the face flips to life right after
+ * mount — the mount guard is also the Date.now() hydration fix.
+ * No aria-live by design: an operational surface stays quiet.
  */
 export function LiveClock() {
   useElapsedTick(1_000);
@@ -50,7 +48,7 @@ export function LiveClock() {
         lang === 'fa' ? 'fa-IR' : 'en-GB',
         { weekday: 'long', day: 'numeric', month: 'long' },
       ).format(now)
-    : '\u00A0'; // hold the caption row height during SSR
+    : '\u00A0';
 
   return (
     <div className={styles.clock}>
