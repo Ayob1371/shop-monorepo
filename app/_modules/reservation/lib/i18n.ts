@@ -27,6 +27,8 @@ export interface ReserveStrings {
   depositNote: (amount: string) => string;
   holdUntilNote: (time: string) => string;
   contactRequired: string;
+  reservedBadge: string;
+  reservedUntil: (time: string) => string;
 }
 
 const STRINGS: Record<Lang, ReserveStrings> = {
@@ -54,6 +56,8 @@ const STRINGS: Record<Lang, ReserveStrings> = {
     depositNote: (amount) => `بیعانه ${amount} — پرداخت در محل هنگام حضور`,
     holdUntilNote: (time) => `تخت تا ساعت ${time} برای شما نگاه داشته می‌شود`,
     contactRequired: 'نام و شماره تماس برای ثبت رزرو الزامی است',
+    reservedBadge: 'رزرو شده',
+    reservedUntil: (time) => `برای ساعت ${time}`,
   },
   en: {
     title: 'Reserve a Bed',
@@ -79,6 +83,8 @@ const STRINGS: Record<Lang, ReserveStrings> = {
     depositNote: (amount) => `Deposit ${amount} — pay at arrival`,
     holdUntilNote: (time) => `Your table is held until ${time}`,
     contactRequired: 'Name and phone are required to reserve',
+    reservedBadge: 'Reserved',
+    reservedUntil: (time) => `until ${time}`,
   },
 };
 

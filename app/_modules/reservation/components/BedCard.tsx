@@ -25,26 +25,34 @@ interface BedCardProps {
   lang: Lang;
   zoneLabel: string;
   onSelect: () => void;
+  /** Present → the card greys out: this surface is held until then. */
+  reservedUntil?: string;
 }
 
-export function BedCard({ bed, t, lang, zoneLabel, onSelect }: BedCardProps) {
+export function BedCard({ bed, t, lang, zoneLabel, onSelect, reservedUntil }: BedCardProps) {
   const name = lang === 'fa' ? bed.nameFa : bed.nameEn;
+  const reserved = reservedUntil !== undefined;
 
   return (
-    <article className="flex h-full flex-col gap-2 rounded-2xl border border-line bg-card p-3 shadow-sm">
+    <article className={"flex h-full flex-col gap-2 rounded-2xl border border-line bg-card p-3 shadow-sm" + (reserved ? " opacity-60" : "")}>
       <button
         type="button"
         aria-label={name}
         onClick={onSelect}
-        className="h-20 w-full transition-transform active:scale-95"
+        className="h-20 w-full transition-transform active:scale-95" disabled={reserved}
       >
-        <BedArt imageUrl={bed.imageUrl} />
+        <BedArt imageUrl={reserved ? undefined : bed.imageUrl} />
       </button>
       <div className="flex items-center justify-between gap-1">
         <h3 className="truncate text-sm font-medium text-ink">{name}</h3>
         <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] text-brand">
           {zoneLabel}
         </span>
+        {reserved && (
+          <span className="shrink-0 rounded-full bg-ink/10 px-2 py-0.5 text-[10px] font-bold text-ink-muted" dir="auto">
+            {t.reservedBadge} · {t.reservedUntil(reservedUntil ?? '')}
+          </span>
+        )}
       </div>
       <p className="text-[11px] text-ink-muted">
         <span dir="ltr">{formatNumber(bed.capacity, 'en-US')}</span> {t.capacityUnit}

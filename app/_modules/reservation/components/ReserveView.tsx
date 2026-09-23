@@ -1,9 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Home as HomeIcon, Music4 } from 'lucide-react';
 import { cx, formatNumber, LanguageToggle, useLang } from '@ui';
+import {
+  seedDemoHolds,
+  subscribeHolds,
+  getHoldsState,
+  getServerHoldsState,
+} from '@dinein';
 import { BEDS, ZONES, type BedView, type ZoneId } from '../data/beds';
 import { getReserveStrings } from '../lib/i18n';
 import { BedCard } from './BedCard';
@@ -11,17 +17,35 @@ import { BedSheet } from './BedSheet';
 import styles from './reserve.module.css';
 
 /** Reservation scene — mobile: plan above swipeable beds.
- *  Desktop (≥1024px): plan and bed grid side by side. */
+ *  Desktop (≥1024px): plan and bed grid side by side.
+ *  Hold-aware: a bed with an unexpired hold renders greyed and
+ *  non-selectable (both on the floor plan and in the card list) —
+ *  the guest sees «reserved until HH:MM» before even tapping. */
 export function ReserveView() {
   const { lang, dir } = useLang();
   const t = getReserveStrings(lang);
   const router = useRouter();
   const [selected, setSelected] = useState<BedView | null>(null);
+  const holds = useSyncExternalStore(subscribeHolds, getHoldsState, getServerHoldsState);
+
+  useEffect(() => {
+    seedDemoHolds();
+  }, []);
 
   function zoneLabelOf(zoneId: ZoneId): string {
     const zone = ZONES.find((candidate) => candidate.id === zoneId);
     if (zone === undefined) return '';
     return lang === 'fa' ? zone.fa : zone.en;
+  }
+
+  function reservedUntilOf(bedId: string): string | undefined {
+    const hold = holds.holds.find(
+      (candidate) =>
+        candidate.tableRef.refId === bedId &&
+        new Date(candidate.untilISO).getTime() > Date.now(),
+    );
+    if (hold === undefined) return undefined;
+    return new Date(hold.untilISO).toTimeString().slice(0, 5);
   }
 
   return (
@@ -57,23 +81,29 @@ export function ReserveView() {
                   <span className="text-[11px] font-semibold">{t.stage}</span>
                 </div>
 
-                {BEDS.map((bed) => (
-                  <button
-                    key={bed.id}
-                    type="button"
-                    aria-label={`${lang === 'fa' ? bed.nameFa : bed.nameEn} · ${zoneLabelOf(bed.zone)} · ${bed.capacity} ${t.capacityUnit}`}
-                    onClick={() => setSelected(bed)}
-                    style={{ left: `${bed.x}%`, top: `${bed.y}%` }}
-                    className={cx(
-                      'absolute grid size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-xs font-bold transition-transform active:scale-90',
-                      selected?.id === bed.id
-                        ? 'border-brand bg-brand text-brand-contrast shadow-lg'
-                        : 'border-line bg-card text-ink',
-                    )}
-                  >
-                    <span dir="ltr">{formatNumber(bed.capacity, 'en-US')}</span>
-                  </button>
-                ))}
+                {BEDS.map((bed) => {
+                  const reservedUntil = reservedUntilOf(bed.id);
+                  return (
+                    <button
+                      key={bed.id}
+                      type="button"
+                      aria-label={`${lang === 'fa' ? bed.nameFa : bed.nameEn} · ${zoneLabelOf(bed.zone)} · ${bed.capacity} ${t.capacityUnit}${reservedUntil !== undefined ? ` · ${t.reservedBadge}` : ''}`}
+                      disabled={reservedUntil !== undefined}
+                      onClick={() => setSelected(bed)}
+                      style={{ left: `${bed.x}%`, top: `${bed.y}%` }}
+                      className={cx(
+                        'absolute grid size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-xs font-bold transition-transform active:scale-90',
+                        reservedUntil !== undefined
+                          ? 'border-line bg-ink/10 text-ink-muted'
+                          : selected?.id === bed.id
+                            ? 'border-brand bg-brand text-brand-contrast shadow-lg'
+                            : 'border-line bg-card text-ink',
+                      )}
+                    >
+                      <span dir="ltr">{formatNumber(bed.capacity, 'en-US')}</span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
@@ -91,6 +121,7 @@ export function ReserveView() {
                       t={t}
                       lang={lang}
                       zoneLabel={zoneLabelOf(bed.zone)}
+                      reservedUntil={reservedUntilOf(bed.id)}
                       onSelect={() => setSelected(bed)}
                     />
                   </li>
@@ -101,7 +132,7 @@ export function ReserveView() {
         </main>
       </div>
 
-      {selected !== null && (
+      {selected !== null && reservedUntilOf(selected.id) === undefined && (
         <BedSheet
           bed={selected}
           t={t}
