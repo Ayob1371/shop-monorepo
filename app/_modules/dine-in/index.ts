@@ -2,6 +2,7 @@
 export { TableBanner } from './components/TableBanner';
 export { clearTableContext, useTableContext } from './hooks/useTableContext';
 export { DINE_IN_TABLES } from './data/tables';
+export type { HoldRecord } from './data/holds';
 export {
   subscribeHolds,
   getHoldsState,

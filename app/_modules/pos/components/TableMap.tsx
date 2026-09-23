@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { cx, useElapsedTick, useLang } from '@ui';
 import {
-  getTables,
+  DINE_IN_TABLES,
   getHoldsState,
   getServerHoldsState,
   subscribeHolds,
@@ -50,7 +50,7 @@ export function TableMap({ onOpenSession, onCheckIn }: TableMapProps) {
   useElapsedTick(30_000);
   const { lang } = useLang();
   const strings = getPosStrings(lang);
-  const tables = getTables();
+  const tables = DINE_IN_TABLES;
 
   const rows = tables.map((table) => {
     const live = sessionsSnapshot.sessions.find(

@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Minus, Plus, Users, X } from 'lucide-react';
-import { cx, formatNumber, formatPrice, type Lang } from '@ui';
-import { DINE_IN_TABLES, SHOP_CONFIG, createHold, untilForSlot } from '@dinein';
+import { cx, formatNumber, formatPrice, SHOP_CONFIG, type Lang } from '@ui';
+import { DINE_IN_TABLES, createHold, untilForSlot } from '@dinein';
 import { TIME_SLOTS, type BedView } from '../data/beds';
 import type { ReserveStrings } from '../lib/i18n';
 import { BedArt } from './BedCard';

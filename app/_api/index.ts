@@ -33,4 +33,6 @@ export type {
   PosPaymentResultContract,
   SeatedSessionContract,
   WalkInOrderDraftContract,
+  HoldContract,
+  ShopConfigContract,
 } from './contracts';
