@@ -1,6 +1,9 @@
 /**
- * Bed/booking content contract — the admin panel will own these values
- * (photos, positions, capacities, schedule); the UI renders the SHAPE.
+ * Reservation-side display enrichment of the canonical dining surfaces.
+ * The ids here ARE the refIds of the dine-in registry (single source of
+ * the physical space) — capacity/zone/x-y are reservation display data
+ * keyed by that canonical id. The admin panel owns these values after
+ * the melt.
  */
 
 import type { BedContract, ZoneContract, ZoneId } from '@contracts';
@@ -18,12 +21,14 @@ export const ZONES: ZoneView[] = [
 export type BedView = BedContract;
 
 export const BEDS: BedView[] = [
-  { id: 'b1', capacity: 4, zone: 'stage', nameFa: 'تخت ۱', nameEn: 'Bed 1', x: 16, y: 50 },
-  { id: 'b2', capacity: 4, zone: 'stage', nameFa: 'تخت ۲', nameEn: 'Bed 2', x: 38, y: 50 },
-  { id: 'b3', capacity: 6, zone: 'window', nameFa: 'تخت ۳', nameEn: 'Bed 3', x: 62, y: 50 },
-  { id: 'b4', capacity: 6, zone: 'window', nameFa: 'تخت ۴', nameEn: 'Bed 4', x: 84, y: 50 },
-  { id: 'b5', capacity: 8, zone: 'garden', nameFa: 'تخت ۵', nameEn: 'Bed 5', x: 27, y: 80 },
-  { id: 'b6', capacity: 8, zone: 'garden', nameFa: 'تخت ۶', nameEn: 'Bed 6', x: 73, y: 80 },
+  { id: 'cabin-1', capacity: 2, zone: 'window', nameFa: 'کابین ۱', nameEn: 'Cabin 1', x: 30, y: 18 },
+  { id: 'cabin-2', capacity: 2, zone: 'window', nameFa: 'کابین ۲', nameEn: 'Cabin 2', x: 70, y: 18 },
+  { id: 'bed-1', capacity: 4, zone: 'stage', nameFa: 'تخت ۱', nameEn: 'Bed 1', x: 16, y: 50 },
+  { id: 'bed-2', capacity: 4, zone: 'stage', nameFa: 'تخت ۲', nameEn: 'Bed 2', x: 38, y: 50 },
+  { id: 'bed-3', capacity: 6, zone: 'window', nameFa: 'تخت ۳', nameEn: 'Bed 3', x: 62, y: 50 },
+  { id: 'bed-4', capacity: 6, zone: 'window', nameFa: 'تخت ۴', nameEn: 'Bed 4', x: 84, y: 50 },
+  { id: 'bed-5', capacity: 8, zone: 'garden', nameFa: 'تخت ۵', nameEn: 'Bed 5', x: 27, y: 80 },
+  { id: 'bed-6', capacity: 8, zone: 'garden', nameFa: 'تخت ۶', nameEn: 'Bed 6', x: 73, y: 80 },
 ];
 
 /** DEMO slots — the admin schedule replaces these after the melt. */

@@ -220,6 +220,43 @@ export interface ShiftClosePreviewContract {
   discrepancy: number;
 }
 
+/* ── Reservation holds (reservation) ─────────────────────── */
+
+/**
+ * A time-boxed lock on a dining surface: an online reservation, a
+ * walk-in check-in promise, or a QR 'staying longer' extension. One
+ * ACTIVE hold per tableRef — the UI treats the table as reserved
+ * while the hold lives. v1 DECISIONS: the deposit is mock (cash at
+ * check-in, 'pay at arrival' online) and a lapsed hold auto-frees
+ * the table, its deposit noted for the next bill — the backend
+ * re-owns both policies at backend-v2.
+ */
+export interface HoldContract {
+  tableRef: TableRefContract;
+  guestName: string;
+  guestPhone: string;
+  /** Hold lives until this instant (slot start + grace, or the guest's stated stay). */
+  untilISO: string;
+  /** Toman — 0 means no deposit taken. */
+  depositAmount: number;
+  depositSettled: boolean;
+  source: 'online-reservation' | 'walk-in' | 'qr-extend';
+}
+
+/**
+ * Per-shop settings — editable by admin/cashier and AuditLogged on
+ * change (v2 DECISION, same policy as the time-surcharge rate). Mock
+ * values live in shared/lib/shopConfig.ts until the admin panel lands.
+ */
+export interface ShopConfigContract {
+  /** Toman per STARTED hour past the free grace period. */
+  surchargeRate: number;
+  /** Toman deposit asked when a stay exceeds one hour. */
+  depositAmount: number;
+  /** Minutes a reserved table is held past its slot before auto-free. */
+  holdGraceMinutes: number;
+}
+
 /* ── POS (pos) ──────────────────────────────────────────────── */
 
 /**

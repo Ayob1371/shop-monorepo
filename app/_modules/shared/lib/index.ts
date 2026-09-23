@@ -18,3 +18,4 @@ export {
 } from './i18n';
 export { formatDate, formatNumber, formatPrice, type FormatLocale } from './format';
 export { useElapsedTick } from './useElapsedTick';
+export { SHOP_CONFIG } from './shopConfig';
