@@ -72,6 +72,15 @@ export interface PosStrings {
     free: string;
     occupied: string;
     printButton: string;
+    holdStatus: string;
+    holdUntil: (time: string) => string;
+    holdGuestLabel: string;
+    searchLabel: string;
+    searchPlaceholder: string;
+    searchFound: string;
+    searchNone: string;
+    expiredToast: (table: string) => string;
+    liveStatus: string;
   };
   rrn: string;
   /** Whole minutes since creation. */
@@ -169,6 +178,15 @@ const FA: PosStrings = {
     free: 'آزاد',
     occupied: 'اشغال',
     printButton: 'چاپ منوها',
+    holdStatus: 'رزرو شده',
+    holdUntil: (time) => `تا ساعت ${time}`,
+    holdGuestLabel: 'مهمان',
+    searchLabel: 'جستجوی مهمان',
+    searchPlaceholder: 'نام یا شماره…',
+    searchFound: 'پیدا شد',
+    searchNone: 'موردی یافت نشد',
+    expiredToast: (table) => `رزرو ${table} منقضی و آزاد شد`,
+    liveStatus: 'میزبانی',
     durationLabel: 'مدت نشست',
   },
   rrn: 'شماره پیگیری',
@@ -254,6 +272,15 @@ const EN: PosStrings = {
     free: 'Free',
     occupied: 'Occupied',
     printButton: 'Print menus',
+    holdStatus: 'Reserved',
+    holdUntil: (time) => `until ${time}`,
+    holdGuestLabel: 'Guest',
+    searchLabel: 'Guest search',
+    searchPlaceholder: 'name or phone…',
+    searchFound: 'Found',
+    searchNone: 'No match',
+    expiredToast: (table) => `${table} reservation expired and freed`,
+    liveStatus: 'Hosting',
     durationLabel: 'Stay duration',
   },
   rrn: 'Tracking no.',

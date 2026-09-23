@@ -2,6 +2,16 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  bindHoldsReader,
+  expireLapsed,
+  findByGuest,
+  getHoldsState,
+  getServerHoldsState,
+  seedDemoHolds,
+  subscribeHolds,
+  type HoldRecord,
+} from '@dinein';
 import { formatNumber, LanguageToggle, LiveClock, useLang } from '@ui';
 import {
   findActiveByRefId,
@@ -73,10 +83,15 @@ export function PosView() {
   const [checkinPrefill, setCheckinPrefill] = useState<string | undefined>(undefined);
   const [modalSessionId, setModalSessionId] = useState<string | undefined>(undefined);
   const [toast, setToast] = useState<{ key: number; message: string } | null>(null);
+  const holds = useSyncExternalStore(subscribeHolds, getHoldsState, getServerHoldsState);
+  const [guestQuery, setGuestQuery] = useState('');
+  const guestMatches: HoldRecord[] = findByGuest(holds, guestQuery);
 
   useEffect(() => {
     seedDemoPosOrders();
     seedDemoSessions();
+    seedDemoHolds();
+    bindHoldsReader(getHoldsState);
   }, []);
 
   const handleScan = (refId: string) => {
@@ -92,6 +107,16 @@ export function PosView() {
   const fireToast = (kind: 'settled' | 'paid') => {
     setToast({ key: Date.now(), message: kind === 'settled' ? strings.session.modalSettled : strings.session.modalPaid });
   };
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const lapsed = expireLapsed();
+      if (lapsed.length > 0) {
+        setToast({ key: Date.now(), message: lapsed.map((hold) => strings.session.expiredToast(hold.tableRef.displayName)).join(' — ') });
+      }
+    }, 30_000);
+    return () => clearInterval(id);
+  }, [strings]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -139,6 +164,25 @@ export function PosView() {
 
       <section className={styles.zone}>
         <Scanner onScan={handleScan} />
+        <div className={styles.scanRow}>
+          <span className={styles.scanLabel}>{strings.session.searchLabel}</span>
+          <input
+            className={styles.numberInput}
+            value={guestQuery}
+            placeholder={strings.session.searchPlaceholder}
+            autoComplete="off"
+            aria-label={strings.session.searchLabel}
+            onChange={(event) => setGuestQuery(event.target.value)}
+          />
+          {guestQuery.trim() !== '' && guestMatches.length === 0 && (
+            <span className={styles.scanHint} dir="auto">{strings.session.searchNone}</span>
+          )}
+        </div>
+        {guestMatches.map((hold) => (
+          <p key={hold.tableRef.refId} className={styles.scanFound} dir="auto">
+            {strings.session.searchFound}: {hold.guestName} · {hold.tableRef.displayName} · {hold.guestPhone}
+          </p>
+        ))}
 
         {checkinPrefill !== undefined && (
           <>

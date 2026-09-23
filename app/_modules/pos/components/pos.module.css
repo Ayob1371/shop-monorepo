@@ -617,6 +617,17 @@
   background: color-mix(in srgb, var(--color-success) 8%, var(--color-card));
 }
 
+.mapCardHold {
+  background: color-mix(in srgb, var(--color-warning) 10%, var(--color-card));
+  border-color: color-mix(in srgb, var(--color-warning) 40%, transparent);
+  cursor: default;
+}
+
+.mapStatusHold {
+  background: color-mix(in srgb, var(--color-warning) 20%, transparent);
+  color: var(--color-ink);
+}
+
 .mapCardBusy {
   background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card));
 }

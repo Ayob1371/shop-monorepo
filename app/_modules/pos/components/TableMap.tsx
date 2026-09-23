@@ -1,48 +1,49 @@
 'use client';
 
 import { cx, useElapsedTick, useLang } from '@ui';
-import { getTables } from '../data/sessions';
+import { getTables, type HoldRecord, type SessionsState } from '@dinein';
 import type { SessionsState } from '../data/sessions';
 import { getPosStrings } from '../lib/i18n';
 import styles from './pos.module.css';
 
 export interface TableMapProps {
-  state: SessionsState;
-  /** Occupied card → open its folio modal. */
+  sessions: SessionsState;
+  /** Lapsed holds removed by the pulse, for the expiry toast. */
+  onExpire: (tables: string[]) => void;
+  /** Occupied card → folio modal. */
   onOpenSession: (sessionId: string) => void;
-  /** Free card → prefill the check-in form with this table. */
+  /** Free card → prefill check-in. */
   onCheckIn: (refId: string) => void;
 }
 
 /**
- * The oversight map: every bed/cabin as one card, free or occupied.
- * Derived view only — getTables() is the inventory, the sessions store
- * says which refIds carry an ACTIVE folio; no new data lives here.
- * Status is never color-alone (text badge always present). Free card
- * click prefills check-in; occupied card click opens the folio modal —
- * exactly the two flows the desk already has. The shared 30s pulse
- * keeps occupied durations live.
+ * The oversight map, three card states from two registries:
+ * LIVE (an ACTIVE seated session — folio modal opens), HELD (an
+ * unexpired hold — guest name/phone + grace countdown, NOT openable as
+ * a session; the desk can call the guest), FREE (prefills check-in).
+ * Status is never color-alone; the shared 30s pulse keeps countdowns
+ * live and drives hold expiry.
  */
-export function TableMap({ state, onOpenSession, onCheckIn }: TableMapProps) {
+export function TableMap({ sessions, onExpire, onOpenSession, onCheckIn }: TableMapProps) {
   useElapsedTick(30_000);
   const { lang } = useLang();
   const strings = getPosStrings(lang);
   const tables = getTables();
 
   const rows = tables.map((table) => {
-    const active = state.sessions.find(
+    const live = sessions.sessions.find(
       (session) => session.status === 'ACTIVE' && session.tableRef.refId === table.refId,
     );
-    const minutes =
-      active === undefined
-        ? 0
-        : Math.max(
-            0,
-            Math.floor((Date.now() - new Date(active.checkedInAtISO).getTime()) / 60_000),
-          );
-    return { table, active, minutes };
+    if (live !== undefined) return { table, live };
+    const hold = holdsStateRef().holds.find(
+      (candidate) => candidate.tableRef.refId === table.refId,
+    );
+    if (hold !== undefined && new Date(hold.untilISO).getTime() > Date.now()) {
+      return { table, hold };
+    }
+    return { table };
   });
-  const freeCount = rows.filter((row) => row.active === undefined).length;
+  const freeCount = rows.filter((row) => row.live === undefined && row.hold === undefined).length;
 
   return (
     <section className={styles.zone}>
@@ -53,39 +54,78 @@ export function TableMap({ state, onOpenSession, onCheckIn }: TableMapProps) {
         </span>
       </div>
       <div className={styles.mapGrid}>
-        {rows.map(({ table, active, minutes }) =>
-          active === undefined ? (
+        {rows.map((row) => {
+          const label = row.table.displayName;
+          if (row.live !== undefined) {
+            const minutes = Math.max(
+              0,
+              Math.floor((Date.now() - new Date(row.live.checkedInAtISO).getTime()) / 60_000),
+            );
+            return (
+              <button
+                key={row.table.refId}
+                type="button"
+                className={cx(styles.mapCard, styles.mapCardBusy)}
+                aria-label={`${label} — ${strings.session.liveStatus}: ${row.live.customerName}`}
+                onClick={() => onOpenSession(row.live?.id ?? '')}
+              >
+                <span className={styles.mapName} dir="auto">{label}</span>
+                <span className={cx(styles.mapStatus, styles.mapStatusBusy)}>
+                  {strings.session.liveStatus}
+                </span>
+                <span className={styles.mapGuest} dir="auto">
+                  {row.live.customerName} · {strings.duration(minutes)}
+                </span>
+              </button>
+            );
+          }
+          if (row.hold !== undefined) {
+            const untilTime = new Date(row.hold.untilISO).toTimeString().slice(0, 5);
+            return (
+              <div
+                key={row.table.refId}
+                className={cx(styles.mapCard, styles.mapCardHold)}
+                role="status"
+                aria-label={`${label} — ${strings.session.holdStatus} ${strings.session.holdUntil(untilTime)}`}
+              >
+                <span className={styles.mapName} dir="auto">{label}</span>
+                <span className={cx(styles.mapStatus, styles.mapStatusHold)}>
+                  {strings.session.holdStatus}
+                </span>
+                <span className={styles.mapGuest} dir="auto">
+                  {row.hold.guestName} · {row.hold.guestPhone}
+                </span>
+                <span className={styles.mapGuest} dir="auto">
+                  {strings.session.holdUntil(untilTime)}
+                </span>
+              </div>
+            );
+          }
+          return (
             <button
-              key={table.refId}
+              key={row.table.refId}
               type="button"
               className={cx(styles.mapCard, styles.mapCardFree)}
-              aria-label={`${table.displayName} — ${strings.session.free}`}
-              onClick={() => onCheckIn(table.refId)}
+              aria-label={`${label} — ${strings.session.free}`}
+              onClick={() => onCheckIn(row.table.refId)}
             >
-              <span className={styles.mapName} dir="auto">{table.displayName}</span>
+              <span className={styles.mapName} dir="auto">{label}</span>
               <span className={cx(styles.mapStatus, styles.mapStatusFree)}>
                 {strings.session.free}
               </span>
             </button>
-          ) : (
-            <button
-              key={table.refId}
-              type="button"
-              className={cx(styles.mapCard, styles.mapCardBusy)}
-              aria-label={`${table.displayName} — ${active.customerName}`}
-              onClick={() => onOpenSession(active.id)}
-            >
-              <span className={styles.mapName} dir="auto">{table.displayName}</span>
-              <span className={cx(styles.mapStatus, styles.mapStatusBusy)}>
-                {strings.session.occupied}
-              </span>
-              <span className={styles.mapGuest} dir="auto">
-                {active.customerName} · {strings.duration(minutes)}
-              </span>
-            </button>
-          ),
-        )}
+          );
+        })}
       </div>
     </section>
   );
+}
+
+/** The hold registry read — wired by PosView (module-door consumer). */
+let holdsReader: () => { holds: HoldRecord[] } = () => ({ holds: [] });
+export function bindHoldsReader(reader: () => { holds: HoldRecord[] }): void {
+  holdsReader = reader;
+}
+function holdsStateRef() {
+  return holdsReader();
 }
