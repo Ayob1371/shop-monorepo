@@ -87,7 +87,7 @@ const STRINGS: Record<Lang, HomeStrings> = {
       directions: 'مسیریابی',
       top: 'بازگشت به بالا',
       orders: 'سفارش‌های من',
-      mapQuery: 'رستوران آرام، خیابان ولیعصر، تهران',
+      mapQuery: 'رستوران آرام، بلوار خلیج فارس، شبانکاره',
     },
     status: {
       lunchFrom: (t) => `سرویس ناهار از ساعت ${t}`,
@@ -97,8 +97,8 @@ const STRINGS: Record<Lang, HomeStrings> = {
       afterLast: 'امشب بسته شد · فردا منتظرتان هستیم',
     },
     footer: {
-      address: 'تهران، خیابان ولیعصر، نرسیده به پارک‌وی، پلاک ۱۲',
-      phone: '021 2233 4455',
+      address: 'شبانکاره، بلوار خلیج فارس، روبروی بوستان آزادی',
+      phone: '090 4507 9825',
       hours: 'همه‌روز ۱۲:۰۰ تا ۲۳:۳۰',
     },
   },
@@ -135,7 +135,7 @@ const STRINGS: Record<Lang, HomeStrings> = {
       directions: 'Directions',
       top: 'Back to top',
       orders: 'My orders',
-      mapQuery: 'Aram Restaurant, Valiasr St, Tehran',
+      mapQuery: 'Aram Restaurant, Khalij Fars Blvd, Shabankareh',
     },
     status: {
       lunchFrom: (t) => `Lunch service from ${t}`,
@@ -145,8 +145,8 @@ const STRINGS: Record<Lang, HomeStrings> = {
       afterLast: 'Closed for tonight · see you tomorrow',
     },
     footer: {
-      address: 'No. 12, Valiasr St, near Park-way, Tehran',
-      phone: '021 2233 4455',
+      address: 'Shabankareh, Khalij Fars Blvd, facing Azadi Park',
+      phone: '090 4507 9825',
       hours: 'Daily 12:00 – 23:30',
     },
   },
