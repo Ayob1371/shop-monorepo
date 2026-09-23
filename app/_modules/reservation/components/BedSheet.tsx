@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Minus, Plus, Users, X } from 'lucide-react';
-import { cx, formatNumber, type Lang } from '@ui';
+import { cx, formatNumber, formatPrice, type Lang } from '@ui';
+import { DINE_IN_TABLES, SHOP_CONFIG, createHold, untilForSlot } from '@dinein';
 import { TIME_SLOTS, type BedView } from '../data/beds';
 import type { ReserveStrings } from '../lib/i18n';
 import { BedArt } from './BedCard';
@@ -16,10 +17,22 @@ interface BedSheetProps {
   onClose: () => void;
 }
 
-/** Glass booking sheet: bed spotlight, time slot, guests (≤ capacity). */
+/**
+ * Glass booking sheet — now a REAL reservation: contact info, the
+ * stay question, and a hold created through the dine-in registry
+ * (source: online-reservation). The deposit (shop-configurable) is
+ * asked only for stays beyond the first hour and is mock-marked
+ * «pay at arrival» — backend-v2 owns the real charge. bed.id IS the
+ * canonical refId since the registry alignment.
+ */
 export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
   const [slot, setSlot] = useState<string>(TIME_SLOTS[0]);
   const [guests, setGuests] = useState(2);
+  const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [stayingLong, setStayingLong] = useState<boolean | null>(null);
+  const [depositAmount, setDepositAmount] = useState(0);
+  const [untilISO, setUntilISO] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const name = lang === 'fa' ? bed.nameFa : bed.nameEn;
 
@@ -32,6 +45,29 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose]);
+
+  const contactValid = guestName.trim() !== '' && guestPhone.trim() !== '';
+  const canConfirm = contactValid && stayingLong !== null;
+
+  function confirmReservation(): void {
+    const tableRef = DINE_IN_TABLES.find((table) => table.refId === bed.id);
+    if (tableRef === undefined || canConfirm === false) return;
+    const until = untilForSlot(slot);
+    createHold({
+      tableRef,
+      guestName: guestName.trim(),
+      guestPhone: guestPhone.trim(),
+      untilISO: until,
+      depositAmount: stayingLong === true ? SHOP_CONFIG.depositAmount : 0,
+      depositSettled: false,
+      source: 'online-reservation',
+    });
+    setDepositAmount(stayingLong === true ? SHOP_CONFIG.depositAmount : 0);
+    setUntilISO(until);
+    setConfirmed(true);
+  }
+
+  const untilTime = confirmed ? new Date(untilISO).toTimeString().slice(0, 5) : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
@@ -71,6 +107,14 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
               {name} · <span dir="ltr">{slot}</span> ·{' '}
               <span dir="ltr">{formatNumber(guests, 'en-US')}</span> {t.guestsUnit}
             </p>
+            <p className="text-sm font-semibold text-ink" dir="auto">
+              {t.holdUntilNote(untilTime)}
+            </p>
+            {depositAmount > 0 && (
+              <p className="rounded-2xl bg-brand-soft px-3 py-2 text-xs font-semibold text-brand" dir="auto">
+                {t.depositLabel}: {t.depositNote(formatPrice(depositAmount))}
+              </p>
+            )}
             <p className="text-xs text-ink-muted">{t.successNote}</p>
             <button
               type="button"
@@ -145,10 +189,68 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
               </div>
             </div>
 
+            <p className="mt-4 text-xs text-ink-muted">{t.guestNameLabel}</p>
+            <input
+              className="mt-1 h-10 w-full rounded-2xl border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors focus:border-brand"
+              autoComplete="off"
+              value={guestName}
+              onChange={(event) => setGuestName(event.target.value)}
+            />
+
+            <p className="mt-3 text-xs text-ink-muted">{t.guestPhoneLabel}</p>
+            <input
+              className="mt-1 h-10 w-full rounded-2xl border border-line bg-surface px-3 text-sm text-ink outline-none transition-colors focus:border-brand"
+              inputMode="tel"
+              dir="ltr"
+              autoComplete="off"
+              value={guestPhone}
+              onChange={(event) => setGuestPhone(event.target.value)}
+            />
+
+            <p className="mt-4 text-xs text-ink-muted">{t.stayQuestion}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={stayingLong === true}
+                onClick={() => setStayingLong(true)}
+                className={cx(
+                  'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-transform active:scale-95',
+                  stayingLong === true
+                    ? 'border-brand bg-brand text-brand-contrast'
+                    : 'border-line bg-surface text-ink',
+                )}
+              >
+                {t.yesLonger}
+              </button>
+              <button
+                type="button"
+                aria-pressed={stayingLong === false}
+                onClick={() => setStayingLong(false)}
+                className={cx(
+                  'rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-transform active:scale-95',
+                  stayingLong === false
+                    ? 'border-brand bg-brand text-brand-contrast'
+                    : 'border-line bg-surface text-ink',
+                )}
+              >
+                {t.noShort}
+              </button>
+            </div>
+
+            {stayingLong === true && (
+              <p className="mt-3 rounded-2xl bg-brand-soft px-3 py-2 text-xs font-semibold text-brand" dir="auto">
+                {t.depositLabel}: {t.depositNote(formatPrice(SHOP_CONFIG.depositAmount))}
+              </p>
+            )}
+            {!contactValid && (
+              <p className="mt-2 text-[11px] text-ink-muted">{t.contactRequired}</p>
+            )}
+
             <button
               type="button"
-              onClick={() => setConfirmed(true)}
-              className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98]"
+              disabled={!canConfirm}
+              onClick={confirmReservation}
+              className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-bold text-brand-contrast transition-transform active:scale-[0.98] disabled:opacity-40"
             >
               {t.confirm}
             </button>

@@ -3,8 +3,9 @@ import { DINE_IN_TABLES } from '@dinein';
 import { SHOP_CONFIG } from '@ui';
 
 /**
- * The hold registry — time-boxed locks on dining surfaces, the mock of
- * the future reservation holds procedure. House store pattern
+ * The hold registry — time-boxed locks on dining surfaces (dine-in owns
+ * the table domain; reservation, POS and the QR flow create holds
+ * here through module doors), the mock of the future holds procedure. House store pattern
  * (useSyncExternalStore + stable server snapshot), no persist: holds
  * are server truth; a reload is a re-sync.
  *
@@ -54,8 +55,13 @@ function lookupTable(refId: string): TableRefContract | undefined {
   return DINE_IN_TABLES.find((table) => table.refId === refId);
 }
 
+/** Public lookup — components resolve a bed id to its canonical ref. */
+export function tableByRefId(refId: string): TableRefContract | undefined {
+  return lookupTable(refId);
+}
+
 /** "20:30" → today at that time (+1 day if already past), + grace. */
-function untilForSlot(slotLabel: string): string {
+export function untilForSlot(slotLabel: string): string {
   const [hh, mm] = slotLabel.split(':').map((part) => Number(part));
   const at = new Date();
   at.setHours(hh ?? 0, mm ?? 0, 0, 0);
@@ -65,7 +71,7 @@ function untilForSlot(slotLabel: string): string {
 }
 
 /** Stated-stay hold: now + hours. */
-function untilForHours(hours: number): string {
+export function untilForHours(hours: number): string {
   return new Date(Date.now() + hours * 60 * 60_000).toISOString();
 }
 
@@ -155,8 +161,3 @@ export function expireLapsed(): HoldRecord[] {
   return lapsed;
 }
 
-/** Called after a successful walk-in check-in frees nothing — kept for
- *  symmetry with the melt-day procedure names. */
-export function activeHoldCount(): number {
-  return state.holds.filter((hold) => new Date(hold.untilISO).getTime() > Date.now()).length;
-}

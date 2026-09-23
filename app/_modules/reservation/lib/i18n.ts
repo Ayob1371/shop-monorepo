@@ -18,6 +18,15 @@ export interface ReserveStrings {
   successTitle: string;
   successNote: string;
   backHome: string;
+  guestNameLabel: string;
+  guestPhoneLabel: string;
+  stayQuestion: string;
+  yesLonger: string;
+  noShort: string;
+  depositLabel: string;
+  depositNote: (amount: string) => string;
+  holdUntilNote: (time: string) => string;
+  contactRequired: string;
 }
 
 const STRINGS: Record<Lang, ReserveStrings> = {
@@ -36,6 +45,15 @@ const STRINGS: Record<Lang, ReserveStrings> = {
     successTitle: 'رزرو ثبت شد',
     successNote: 'منتظرتان هستیم',
     backHome: 'بازگشت به فروشگاه',
+    guestNameLabel: 'نام مهمان',
+    guestPhoneLabel: 'شماره تماس',
+    stayQuestion: 'بیشتر از یک ساعت می‌مانید؟',
+    yesLonger: 'بله، بیشتر می‌مانم',
+    noShort: 'نه، حدود یک ساعت',
+    depositLabel: 'بیعانه',
+    depositNote: (amount) => `بیعانه ${amount} — پرداخت در محل هنگام حضور`,
+    holdUntilNote: (time) => `تخت تا ساعت ${time} برای شما نگاه داشته می‌شود`,
+    contactRequired: 'نام و شماره تماس برای ثبت رزرو الزامی است',
   },
   en: {
     title: 'Reserve a Bed',
@@ -52,6 +70,15 @@ const STRINGS: Record<Lang, ReserveStrings> = {
     successTitle: 'Reservation confirmed',
     successNote: 'We are looking forward to hosting you',
     backHome: 'Back to storefront',
+    guestNameLabel: 'Guest name',
+    guestPhoneLabel: 'Phone number',
+    stayQuestion: 'Staying longer than an hour?',
+    yesLonger: 'Yes, staying longer',
+    noShort: 'No, about an hour',
+    depositLabel: 'Deposit',
+    depositNote: (amount) => `Deposit ${amount} — pay at arrival`,
+    holdUntilNote: (time) => `Your table is held until ${time}`,
+    contactRequired: 'Name and phone are required to reserve',
   },
 };
 

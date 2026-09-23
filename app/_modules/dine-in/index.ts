@@ -2,3 +2,16 @@
 export { TableBanner } from './components/TableBanner';
 export { clearTableContext, useTableContext } from './hooks/useTableContext';
 export { DINE_IN_TABLES } from './data/tables';
+export {
+  subscribeHolds,
+  getHoldsState,
+  getServerHoldsState,
+  seedDemoHolds,
+  createHold,
+  findActiveByRefId,
+  findByGuest,
+  expireLapsed,
+  untilForSlot,
+  untilForHours,
+  tableByRefId,
+} from './data/holds';
