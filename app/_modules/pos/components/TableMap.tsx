@@ -1,15 +1,22 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
 import { cx, useElapsedTick, useLang } from '@ui';
-import { getTables, type HoldRecord, type SessionsState } from '@dinein';
-import type { SessionsState } from '../data/sessions';
+import {
+  getTables,
+  getHoldsState,
+  getServerHoldsState,
+  subscribeHolds,
+} from '@dinein';
+import {
+  subscribeSessions,
+  getSessionsState,
+  getServerSessionsState,
+} from '../data/sessions';
 import { getPosStrings } from '../lib/i18n';
 import styles from './pos.module.css';
 
 export interface TableMapProps {
-  sessions: SessionsState;
-  /** Lapsed holds removed by the pulse, for the expiry toast. */
-  onExpire: (tables: string[]) => void;
   /** Occupied card → folio modal. */
   onOpenSession: (sessionId: string) => void;
   /** Free card → prefill check-in. */
@@ -17,25 +24,40 @@ export interface TableMapProps {
 }
 
 /**
- * The oversight map, three card states from two registries:
- * LIVE (an ACTIVE seated session — folio modal opens), HELD (an
- * unexpired hold — guest name/phone + grace countdown, NOT openable as
- * a session; the desk can call the guest), FREE (prefills check-in).
- * Status is never color-alone; the shared 30s pulse keeps countdowns
- * live and drives hold expiry.
+ * The oversight map, three card states from two registries — both
+ * consumed directly with the house store pattern (no props, no
+ * injected readers):
+ * - sessions (../data/sessions) → LIVE cards: an ACTIVE seated guest,
+ *   folio modal opens on tap.
+ * - holds (@dinein door) → HELD cards: an unexpired reservation with
+ *   guest name/phone + until-time, NOT openable as a session — the
+ *   desk can call the guest.
+ * Everything else is FREE and prefills check-in. Status is never
+ * color-alone; the shared 30s pulse keeps durations live (hold expiry
+ * itself is driven by PosView's pulse → expireLapsed).
  */
-export function TableMap({ sessions, onExpire, onOpenSession, onCheckIn }: TableMapProps) {
+export function TableMap({ onOpenSession, onCheckIn }: TableMapProps) {
+  const sessionsSnapshot = useSyncExternalStore(
+    subscribeSessions,
+    getSessionsState,
+    getServerSessionsState,
+  );
+  const holdsSnapshot = useSyncExternalStore(
+    subscribeHolds,
+    getHoldsState,
+    getServerHoldsState,
+  );
   useElapsedTick(30_000);
   const { lang } = useLang();
   const strings = getPosStrings(lang);
   const tables = getTables();
 
   const rows = tables.map((table) => {
-    const live = sessions.sessions.find(
+    const live = sessionsSnapshot.sessions.find(
       (session) => session.status === 'ACTIVE' && session.tableRef.refId === table.refId,
     );
     if (live !== undefined) return { table, live };
-    const hold = holdsStateRef().holds.find(
+    const hold = holdsSnapshot.holds.find(
       (candidate) => candidate.tableRef.refId === table.refId,
     );
     if (hold !== undefined && new Date(hold.untilISO).getTime() > Date.now()) {
@@ -119,13 +141,4 @@ export function TableMap({ sessions, onExpire, onOpenSession, onCheckIn }: Table
       </div>
     </section>
   );
-}
-
-/** The hold registry read — wired by PosView (module-door consumer). */
-let holdsReader: () => { holds: HoldRecord[] } = () => ({ holds: [] });
-export function bindHoldsReader(reader: () => { holds: HoldRecord[] }): void {
-  holdsReader = reader;
-}
-function holdsStateRef() {
-  return holdsReader();
 }

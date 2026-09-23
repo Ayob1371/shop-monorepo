@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  bindHoldsReader,
   expireLapsed,
   findByGuest,
   getHoldsState,
@@ -91,7 +90,6 @@ export function PosView() {
     seedDemoPosOrders();
     seedDemoSessions();
     seedDemoHolds();
-    bindHoldsReader(getHoldsState);
   }, []);
 
   const handleScan = (refId: string) => {
@@ -151,7 +149,6 @@ export function PosView() {
       </div>
 
       <TableMap
-        state={sessions}
         onOpenSession={(sessionId) => {
           setModalSessionId(sessionId);
           setCheckinPrefill(undefined);
