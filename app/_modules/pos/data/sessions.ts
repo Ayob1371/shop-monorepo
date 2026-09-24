@@ -4,6 +4,7 @@ import type {
   SeatedSessionContract,
   TableRefContract,
 } from '@contracts';
+import { getShopConfig } from '@ui';
 import { DINE_IN_TABLES } from '@dinein';
 
 /** Module-side alias per the README map — components consume this name. */
@@ -17,8 +18,9 @@ export type SeatedSessionRecord = SeatedSessionContract;
  *
  * Domain rules mirrored in the mock:
  * - checkIn refuses a table that already has an ACTIVE session.
- * - checkOut: the first GRACE_MINUTES are free; every STARTED hour past
- *   the grace costs HOUR_RATE. Remaining UNPAID folio orders are settled
+ * - checkOut: the first grace window (shop config) is free; every
+ *   STARTED hour past the grace costs the configured rate. Remaining
+ *   UNPAID folio orders are settled
  *   in one charge with the chosen settlement path, then the session
  *   closes (status CLOSED + closedAtISO). Data is NEVER deleted — the
  *   freed table simply has no ACTIVE session anymore, so the next guest
@@ -46,12 +48,18 @@ export function getTables(): readonly TableRefContract[] {
   return DINE_IN_TABLES;
 }
 
-const GRACE_MINUTES = 60;
-const HOUR_RATE = 50_000;
+function graceMinutes(): number {
+  return getShopConfig().surchargeGraceMinutes;
+}
+
+function hourRate(): number {
+  return getShopConfig().surchargeRate;
+}
 
 function surchargeForMinutes(minutes: number): number {
-  if (minutes <= GRACE_MINUTES) return 0;
-  return Math.ceil((minutes - GRACE_MINUTES) / 60) * HOUR_RATE;
+  const grace = graceMinutes();
+  if (minutes <= grace) return 0;
+  return Math.ceil((minutes - grace) / 60) * hourRate();
 }
 
 const EMPTY: SessionsState = { sessions: [] };
@@ -327,8 +335,8 @@ export function previewCheckout(sessionId: string): CheckoutPreview | null {
     Math.floor((Date.now() - new Date(session.checkedInAtISO).getTime()) / 60_000),
   );
   const startedHoursPastGrace =
-    durationMinutes > GRACE_MINUTES ? Math.ceil((durationMinutes - GRACE_MINUTES) / 60) : 0;
-  const surcharge = startedHoursPastGrace * HOUR_RATE;
+    durationMinutes > graceMinutes() ? Math.ceil((durationMinutes - graceMinutes()) / 60) : 0;
+  const surcharge = startedHoursPastGrace * hourRate();
   const paidTotal = session.orders
     .filter((order) => order.paymentStatus === 'PAID')
     .reduce((sum, order) => sum + order.total, 0);

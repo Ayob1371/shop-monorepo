@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Minus, Plus, Users, X } from 'lucide-react';
-import { cx, formatNumber, formatPrice, SHOP_CONFIG, type Lang } from '@ui';
+import { cx, formatNumber, formatPrice, getShopConfig, type Lang } from '@ui';
 import { DINE_IN_TABLES, createHold, untilForSlot } from '@dinein';
 import { TIME_SLOTS, type BedView } from '../data/beds';
 import type { ReserveStrings } from '../lib/i18n';
@@ -58,11 +58,11 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
       guestName: guestName.trim(),
       guestPhone: guestPhone.trim(),
       untilISO: until,
-      depositAmount: stayingLong === true ? SHOP_CONFIG.depositAmount : 0,
+      depositAmount: stayingLong === true ? getShopConfig().depositAmount : 0,
       depositSettled: false,
       source: 'online-reservation',
     });
-    setDepositAmount(stayingLong === true ? SHOP_CONFIG.depositAmount : 0);
+    setDepositAmount(stayingLong === true ? getShopConfig().depositAmount : 0);
     setUntilISO(until);
     setConfirmed(true);
   }
@@ -239,7 +239,7 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
 
             {stayingLong === true && (
               <p className="mt-3 rounded-2xl bg-brand-soft px-3 py-2 text-xs font-semibold text-brand" dir="auto">
-                {t.depositLabel}: {t.depositNote(formatPrice(SHOP_CONFIG.depositAmount))}
+                {t.depositLabel}: {t.depositNote(formatPrice(getShopConfig().depositAmount))}
               </p>
             )}
             {!contactValid && (

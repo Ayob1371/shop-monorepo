@@ -1,6 +1,6 @@
 import type { HoldContract, TableRefContract } from '@contracts';
 import { DINE_IN_TABLES } from '@dinein';
-import { SHOP_CONFIG } from '@ui';
+import { getShopConfig } from '@ui';
 
 /**
  * The hold registry — time-boxed locks on dining surfaces (dine-in owns
@@ -66,7 +66,7 @@ export function untilForSlot(slotLabel: string): string {
   const at = new Date();
   at.setHours(hh ?? 0, mm ?? 0, 0, 0);
   if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1);
-  at.setMinutes(at.getMinutes() + SHOP_CONFIG.holdGraceMinutes);
+  at.setMinutes(at.getMinutes() + getShopConfig().holdGraceMinutes);
   return at.toISOString();
 }
 
@@ -89,7 +89,7 @@ export function seedDemoHolds(): void {
         guestName: 'مریم صادقی',
         guestPhone: '0912***4471',
         untilISO: untilForSlot('20:30'),
-        depositAmount: SHOP_CONFIG.depositAmount,
+        depositAmount: getShopConfig().depositAmount,
         depositSettled: false,
         source: 'online-reservation',
       },
@@ -98,7 +98,7 @@ export function seedDemoHolds(): void {
         guestName: 'حسین رحیمی',
         guestPhone: '0935***1120',
         untilISO: untilForHours(2),
-        depositAmount: SHOP_CONFIG.depositAmount,
+        depositAmount: getShopConfig().depositAmount,
         depositSettled: true,
         source: 'qr-extend',
       },

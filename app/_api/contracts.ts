@@ -255,6 +255,8 @@ export interface ShopConfigContract {
   depositAmount: number;
   /** Minutes a reserved table is held past its slot before auto-free. */
   holdGraceMinutes: number;
+  /** Free first-hour window for seated sessions, in minutes. */
+  surchargeGraceMinutes: number;
 }
 
 /* ── POS (pos) ──────────────────────────────────────────────── */

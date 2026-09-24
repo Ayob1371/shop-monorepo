@@ -258,3 +258,19 @@ export function spawnSimulatedOrder(): void {
   state = { discounts: state.discounts, orders: [order, ...state.orders] };
   emit();
 }
+
+/** Admin-side cancellation: the order leaves the active list and is
+ *  kept here for the analytics counters (revenue excludes it). */
+let cancelledOrders: PosOrderRecord[] = [];
+
+export function adminCancelOrder(id: string): void {
+  const order = state.orders.find((entry) => entry.id === id);
+  if (order === undefined) return;
+  cancelledOrders = [order, ...cancelledOrders];
+  state = { discounts: state.discounts, orders: state.orders.filter((entry) => entry.id !== id) };
+  emit();
+}
+
+export function getCancelledOrders(): PosOrderRecord[] {
+  return cancelledOrders;
+}
