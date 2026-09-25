@@ -1,0 +1,100 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { cx, formatNumber, formatPrice, LanguageToggle, useLang } from '@ui';
+import { usePosOrders } from '@pos';
+import { getHoldsState, getServerHoldsState, seedDemoHolds, subscribeHolds } from '@dinein';
+import {
+  computeAdminStats,
+  getPurchases,
+  seedAdminDemo,
+} from '../data/analytics';
+import { ManageOrders } from './ManageOrders';
+import { SettingsForm } from './SettingsForm';
+import { getAdminStrings } from '../lib/i18n';
+import styles from './admin.module.css';
+
+/**
+ * The admin desk, three zones of the v1 contract: performance stats
+ * (derived from the live registries through module doors), shop
+ * settings (the live config store with its audit trail), and
+ * operations control (admin-side cancellation). No nav link on guest
+ * surfaces — like /kitchen, it is a staff route.
+ */
+export function AdminView() {
+  const { lang } = useLang();
+  const strings = getAdminStrings(lang);
+  const state = usePosOrders();
+  const holds = useMemo(() => getHoldsState(), []);
+  const [holdsTick, setHoldsTick] = useState(0);
+
+  useEffect(() => {
+    seedAdminDemo();
+    const id = setInterval(() => setHoldsTick((value) => value + 1), 10_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const stats = computeAdminStats(state.orders);
+  void holds; void holdsTick; // holds read via computeAdminStats (module door)
+
+  const cards: readonly { label: string; value: string; accent?: boolean }[] = [
+    { label: strings.stats.totalRevenue, value: formatPrice(stats.totalRevenue), accent: true },
+    { label: strings.stats.onlineRevenue, value: formatPrice(stats.onlineRevenue) },
+    { label: strings.stats.counterRevenue, value: formatPrice(stats.counterRevenue) },
+    { label: strings.stats.orderCount, value: formatNumber(stats.orderCount) },
+    { label: strings.stats.cancelledCount, value: formatNumber(stats.cancelledCount) },
+    { label: strings.stats.avgTicket, value: formatPrice(stats.avgTicket) },
+    { label: strings.stats.biggestTicket, value: formatPrice(stats.biggestTicket) },
+    { label: strings.stats.sessionsActive, value: formatNumber(stats.sessionsActive) },
+    { label: strings.stats.holdsActive, value: formatNumber(stats.holdsActive) },
+    { label: strings.stats.depositsTaken, value: formatPrice(stats.depositsTotal) },
+    { label: strings.stats.purchases, value: formatPrice(stats.purchasesTotal) },
+    { label: strings.stats.grossMargin, value: `${formatNumber(stats.grossMargin)}%`, accent: true },
+  ];
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.toolbar}>
+        <div>
+          <h1 className={styles.title}>{strings.title}</h1>
+          <p className={styles.subtitle}>{strings.subtitle}</p>
+        </div>
+        <LanguageToggle />
+      </div>
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{strings.stats.heading}</h2>
+        <div className={styles.statsGrid}>
+          {cards.map((card) => (
+            <div key={card.label} className={cx(styles.statCard, card.accent === true && styles.statAccent)}>
+              <span className={styles.statLabel}>{card.label}</span>
+              <span className={styles.statValue}>{card.value}</span>
+            </div>
+          ))}
+        </div>
+        <p className={styles.note}>{strings.stats.note}</p>
+      </section>
+
+      <SettingsForm />
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{strings.manage.heading}</h2>
+        <ManageOrders />
+      </section>
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{strings.manage.ordersHeading}</h2>
+        {getPurchases().length === 0 ? null : (
+          <ul className={styles.purchaseList}>
+            {getPurchases().map((purchase) => (
+              <li key={purchase.id} className={styles.purchaseRow}>
+                <span dir="auto">{purchase.supplier}</span>
+                <span className={styles.purchaseTotal}>{formatPrice(purchase.total)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </main>
+  );
+}
