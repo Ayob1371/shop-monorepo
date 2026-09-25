@@ -1,15 +1,8 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
-import {
-  formatNumber,
-  useLang,
-  getConfigAudit,
-  getServerShopConfig,
-  getShopConfig,
-  subscribeConfig,
-  updateShopConfig,
-} from '@ui';
+import { getConfigAudit, getServerShopConfig, getShopConfig, subscribeConfig, updateShopConfig } from '@contracts';
+import { formatNumber, useLang } from '@ui';
 import { getAdminStrings } from '../lib/i18n';
 import styles from './admin.module.css';
 

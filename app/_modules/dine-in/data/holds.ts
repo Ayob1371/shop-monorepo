@@ -1,6 +1,6 @@
 import type { HoldContract, TableRefContract } from '@contracts';
-import { DINE_IN_TABLES } from '@dinein';
-import { getShopConfig } from '@ui';
+import { DINE_IN_TABLES } from './tables';
+import { getShopConfig } from '@contracts';
 
 /**
  * The hold registry — time-boxed locks on dining surfaces (dine-in owns

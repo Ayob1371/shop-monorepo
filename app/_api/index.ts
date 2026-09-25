@@ -1,4 +1,4 @@
-// Public door of the API layer — modules import TYPES from here ONLY.
+// Public door of the API layer — types + the server-safe config store.
 // Values (mock now, fetch later) stay in each module's own data/ files.
 export type {
   CategoryId,
@@ -36,3 +36,11 @@ export type {
   HoldContract,
   ShopConfigContract,
 } from './contracts';
+export {
+  getShopConfig,
+  getServerShopConfig,
+  subscribeConfig,
+  updateShopConfig,
+  getConfigAudit,
+} from './shopConfig';
+export type { ConfigChangeRecord } from './shopConfig';

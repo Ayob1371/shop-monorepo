@@ -1,12 +1,15 @@
-import type { ShopConfigContract } from '@contracts';
+import type { ShopConfigContract } from './contracts';
 
 /**
  * Shop-wide operational settings — the mock of the future
- * shop.getConfig / admin.updateShopConfig procedures. Lives in shared
- * because BOTH operational modules consume it (POS: surcharge rate +
- * grace; reservation: deposit + hold grace) and the admin panel edits
- * it. House store pattern; every change lands in the local audit trail
- * (backend-v2 writes the real AuditLog — v2 DECISION on file).
+ * shop.getConfig / admin.updateShopConfig procedures. Lives in @api as
+ * a SERVER-SAFE vanilla store (no React) because the data layers of
+ * pos/dine-in consume it inside server-evaluated graphs — the @ui door
+ * is client-heavy and must never be pulled into those graphs. Consumed
+ * by POS (surcharge rate + grace), reservation (deposit + hold grace)
+ * and the admin panel (editor + audit trail). Every change lands in
+ * the local audit trail (backend-v2 writes the real AuditLog — v2
+ * DECISION on file).
  */
 export interface ConfigChangeRecord {
   field: keyof ShopConfigContract;

@@ -4,7 +4,7 @@ import type {
   SeatedSessionContract,
   TableRefContract,
 } from '@contracts';
-import { getShopConfig } from '@ui';
+import { getShopConfig } from '@contracts';
 import { DINE_IN_TABLES } from '@dinein';
 
 /** Module-side alias per the README map — components consume this name. */
