@@ -1,3 +1,5 @@
+'use client';
+
 import type { HoldContract, TableRefContract } from '@contracts';
 import { DINE_IN_TABLES } from './tables';
 import { getShopConfig } from '@contracts';
@@ -160,4 +162,3 @@ export function expireLapsed(): HoldRecord[] {
   emit();
   return lapsed;
 }
-

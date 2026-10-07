@@ -1,3 +1,5 @@
+'use client';
+
 import { useSyncExternalStore } from 'react';
 import { getPosState, getServerPosState, subscribePosOrders } from '../data/orders';
 import type { PosState } from '../data/orders';

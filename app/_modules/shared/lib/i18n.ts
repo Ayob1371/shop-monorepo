@@ -1,3 +1,5 @@
+'use client';
+
 /**
  * Language primitive for the whole app: a tiny external store plus a
  * React hook. Feature modules keep their own per-language strings;
