@@ -3,7 +3,9 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, Mail } from 'lucide-react';
 import { normalizeError, useLang } from '@ui';
+import type { SessionUser } from '../data/authApi';
 import { login } from '../hooks/useSession';
+import { fetchSessionUser } from '../data/authApi';
 import { getAuthStrings } from '../i18n';
 import styles from './LoginForm.module.css';
 
@@ -11,8 +13,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN_LENGTH = 8; // mirrors the backend zod contract
 
 interface LoginFormProps {
-  /** Fired exactly once after a successful login (before any redirect). */
-  onSuccess?: () => void;
+  /** Fired exactly once after a successful login, carrying the hydrated
+   *  session user (role included) — the parent lands the user by role. */
+  onSuccess?: (user: SessionUser) => void;
 }
 
 /** Client-side first line of defense — localized Persian/English copy.
@@ -63,7 +66,8 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
 
     try {
       await login(email.trim(), password);
-      onSuccess?.();
+      const user = await fetchSessionUser();
+      if (user !== null) onSuccess?.(user);
     } catch (error) {
       const normalized = normalizeError(error, {
         codeOverrides: { UNAUTHORIZED: t.errors.wrongCredentials },

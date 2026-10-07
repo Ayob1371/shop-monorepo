@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LanguageToggle, Spinner, useLang } from '@ui';
 import { logout as logoutAction, useSession } from '../hooks/useSession';
@@ -24,19 +24,6 @@ export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
   const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  /**
-   * Role-based landing: the owner's request — after a successful login
-   * the user lands on their OWN surface. Runs when the session flips to
-   * authenticated (the store emits on login), so session.user.role is
-   * type-safe here — inside the authenticated branch of the union.
-   * An explicit redirectAfterLogin prop always wins instead.
-   */
-  useEffect(() => {
-    if (redirectAfterLogin !== undefined) return;
-    if (session.status === 'authenticated') {
-      router.replace(roleLanding(session.user.role));
-    }
-  }, [session, redirectAfterLogin, router]);
 
   async function handleLogout(): Promise<void> {
     setIsLoggingOut(true);
@@ -57,8 +44,12 @@ export function AuthPanel({ redirectAfterLogin }: AuthPanelProps) {
   } else if (session.status === 'guest') {
     content = (
       <LoginForm
-        onSuccess={() => {
-          if (redirectAfterLogin !== undefined) router.replace(redirectAfterLogin);
+        onSuccess={(user) => {
+          if (redirectAfterLogin !== undefined) {
+            router.replace(redirectAfterLogin);
+            return;
+          }
+          router.replace(roleLanding(user.role));
         }}
       />
     );
