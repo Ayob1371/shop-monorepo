@@ -35,6 +35,8 @@ export interface CartStrings {
   payOnlineNote: string;
   payPos: string;
   payPosNote: string;
+  payPosDelivery: string;
+  payPosNoteDelivery: string;
   payWallet: string;
   payWalletSoon: string;
 }
@@ -72,6 +74,8 @@ const STRINGS: Record<Lang, CartStrings> = {
     payOnlineNote: 'پس از پرداختِ موفق در درگاه، سفارش به آشپزخانه می‌رود.',
     payPos: 'با دستگاه POS (گارسون)',
     payPosNote: 'گارسون همراه فاکتور، دستگاه را به میز شما می‌آورد.',
+    payPosDelivery: 'پرداخت به پیک (کارت‌خوان سیار)',
+    payPosNoteDelivery: 'پیک دستگاه کارت‌خوان را همراه سفارش می‌آورد.',
     payWallet: 'کیف پول',
     payWalletSoon: 'به‌زودی — با ساخت حساب کاربری فعال می‌شود.',
   },
@@ -107,6 +111,8 @@ const STRINGS: Record<Lang, CartStrings> = {
     payOnlineNote: 'After a successful gateway payment, the order goes to the kitchen.',
     payPos: 'POS device (staff)',
     payPosNote: 'Our staff brings the POS device to your table with the bill.',
+    payPosDelivery: 'Pay the courier (mobile POS)',
+    payPosNoteDelivery: 'The courier brings a card reader with your order.',
     payWallet: 'Wallet',
     payWalletSoon: 'Coming soon — unlocks with an account.',
   },

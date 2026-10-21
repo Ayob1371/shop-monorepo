@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ShoppingBag } from 'lucide-react';
-import { formatNumber, LanguageToggle, useLang } from '@ui';
+import { formatNumber, LanguageToggle, ThemeToggle, useLang } from '@ui';
 import { CartDrawer, useCart } from '@cart';
 import { DesktopNav } from './DesktopNav';
 import { getHomeStrings } from '../lib/i18n';
@@ -25,8 +25,9 @@ export function HomeHeader() {
           <DesktopNav />
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="lg:hidden">
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 lg:hidden">
+            <ThemeToggle />
             <LanguageToggle />
           </div>
 

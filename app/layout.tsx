@@ -27,6 +27,13 @@ export default function RootLayout({
   return (
     <html lang="fa" dir="rtl" className={vazir.variable}>
       <body className="font-[family-name:var(--font-vazir)]">
+        {/* Pre-hydration theme restore — applies the stored theme BEFORE
+            first paint so a saved choice never flashes the default. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{var t=localStorage.getItem('shop_theme');if(t==='bagh'){document.documentElement.dataset.theme='bagh'}}catch(e){}`,
+          }}
+        />
         <TRPCProvider>{children}</TRPCProvider>
       </body>
     </html>

@@ -2,11 +2,21 @@
 @import "tailwindcss";
 
 /*
- * "Modern Sea-Breeze" — the platform default theme (light, airy, coastal).
- * Components NEVER reference palette colors — only these semantic roles.
- * Re-theming a tenant = swapping values here, nothing else.
+ * ── Dual-theme token system ────────────────────────────────────────────
+ *  'sea'  = "Modern Sea-Breeze" — the original platform default (coastal).
+ *  'bagh' = "باغ ایرانی" — warm Persian-courtyard theme: cream walls,
+ *           brick/copper accents and turquoise-tile highlights.
+ *
+ *  Components NEVER reference palette colors — only these semantic roles.
+ *  The active theme lives on <html data-theme="…"> (see shared/lib/theme);
+ *  switching a tenant = flipping that attribute, nothing else.
+ *
+ *  Scene tokens (--scene-*, --glow-*, --surface-glass) drive the purely
+ *  decorative layers (home sky, shadows, glass) so ambient art re-themes
+ *  together with the palette.
  */
 @theme {
+  /* ── 'sea' (default) ─────────────────────────────────────────────── */
   --color-surface: #f0f9ff;          /* page background — pale sky        */
   --color-surface-2: #e0f2fe;        /* alternating sections              */
   --color-card: #ffffff;             /* raised surfaces                   */
@@ -22,11 +32,73 @@
   --color-warning: #f59e0b;
   --color-danger: #ef4444;
   --color-danger-contrast: #ffffff;   /* text on danger surfaces */
+
+  /* ── decorative scene tokens (shared by every theme) ─────────────── */
+  --scene-sky-from: #e8f6ff;         /* page-top ambient gradient         */
+  --scene-sky-mid: #f4fbff;
+  --scene-sky-to: #ffffff;
+  --scene-blob-1: #7dd3fc;           /* living-sky liquid blobs           */
+  --scene-blob-2: #5eead4;
+  --scene-blob-3: #bae6fd;
+  --glow-brand: rgba(2, 132, 199, 0.35);   /* primary glow (FAB, knob)    */
+  --glow-soft: rgba(2, 132, 199, 0.18);    /* resting shadows             */
+  --surface-glass: rgba(255, 255, 255, 0.85);
+  --surface-glass-hover: #ffffff;
+}
+
+/*
+ * ── 'bagh' — باغ ایرانی ────────────────────────────────────────────────
+ * Cream stucco, walnut ink, brick-copper brand, turquoise-tile accent.
+ */
+[data-theme="bagh"] {
+  --color-surface: #faf3e6;          /* warm stucco cream                 */
+  --color-surface-2: #f1e5cd;        /* sand sections                     */
+  --color-card: #fffdf6;             /* ivory raised surfaces             */
+  --color-line: rgba(146, 64, 14, 0.18);
+  --color-ink: #42301d;              /* walnut                            */
+  --color-ink-muted: #8a7156;
+  --color-brand: #b45309;            /* brick copper                      */
+  --color-brand-strong: #92400e;
+  --color-brand-soft: rgba(180, 83, 9, 0.12);
+  --color-brand-contrast: #fffaf2;
+  --color-accent: #0d9488;           /* turquoise tile                    */
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-danger-contrast: #fff7ed;
+
+  --scene-sky-from: #fdf1dd;         /* warm dawn over the courtyard      */
+  --scene-sky-mid: #fbeed6;
+  --scene-sky-to: #fffdf6;
+  --scene-blob-1: #f3c988;           /* lantern gold                      */
+  --scene-blob-2: #93d4c6;           /* turquoise haze                    */
+  --scene-blob-3: #ecc394;           /* apricot brick                     */
+  --glow-brand: rgba(146, 64, 14, 0.35);
+  --glow-soft: rgba(146, 64, 14, 0.16);
+  --surface-glass: rgba(255, 251, 243, 0.85);
+  --surface-glass-hover: #fffdf6;
 }
 
 @layer base {
   body {
     background-color: var(--color-surface);
     color: var(--color-ink);
+    transition: background-color 0.45s ease, color 0.45s ease;
+  }
+}
+
+/* Gentle cross-fade when the theme flips — depth without motion sickness. */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-swap *,
+  html.theme-swap *::before,
+  html.theme-swap *::after {
+    transition:
+      background-color 0.45s ease,
+      border-color 0.45s ease,
+      color 0.35s ease,
+      box-shadow 0.45s ease,
+      fill 0.35s ease,
+      stroke 0.35s ease !important;
+    transition-delay: 0s !important;
   }
 }

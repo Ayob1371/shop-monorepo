@@ -8,6 +8,7 @@ import type { MenuItemView } from '../data/menu';
 import { HomeHeader } from './HomeHeader';
 import { StatusBar } from './StatusBar';
 import { LiveMusicBanner } from './LiveMusicBanner';
+import { CourtyardBanner } from './CourtyardBanner';
 import { MenuList } from './MenuList';
 import { SiteFooter } from './SiteFooter';
 import { RadialDock } from './RadialDock';
@@ -53,10 +54,17 @@ export function HomeView() {
           <div className={cx('mt-4', styles.grid)}>
             <div className="min-w-0">
               <MenuList t={t} lang={lang} onSelect={setSelected} />
+              {/* Courtyard ambience — inline above the footer on mobile. */}
+              <div className="mt-7 lg:hidden">
+                <CourtyardBanner />
+              </div>
             </div>
 
             <aside className={cx('contents lg:flex lg:flex-col', styles.rail)}>
               <LiveMusicBanner />
+              <div className="hidden lg:block">
+                <CourtyardBanner />
+              </div>
             </aside>
           </div>
         </div>

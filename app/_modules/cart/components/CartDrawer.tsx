@@ -114,11 +114,13 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
 
   function handlePay(method: PayChoice): void {
     if (addressConfirmed === null) return;
-    const order = placeOrder(
-      lines.map((line) => ({ ...line })),
-      addressConfirmed,
-      method,
-    );
+    const order = placeOrder({
+      lines: lines.map((line) => ({ ...line })),
+      address: addressConfirmed,
+      paymentMethod: method,
+      channel: dining ? 'dine-in' : 'delivery',
+      tableLabel: dining && table !== null ? table.displayName : undefined,
+    });
     setPlacedId(order.id);
     clearCart();
     setStep('done');
@@ -241,8 +243,12 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
                   <Smartphone size={18} aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-ink">{t.payPos}</span>
-                  <span className="mt-0.5 block text-xs text-ink-muted">{t.payPosNote}</span>
+                  <span className="block text-sm font-semibold text-ink">
+                    {dining ? t.payPos : t.payPosDelivery}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-ink-muted">
+                    {dining ? t.payPosNote : t.payPosNoteDelivery}
+                  </span>
                 </span>
                 {payChoice === 'pos' && (
                   <CheckCircle2 size={18} aria-hidden className="shrink-0 text-brand" />

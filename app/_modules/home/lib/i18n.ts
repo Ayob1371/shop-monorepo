@@ -3,6 +3,7 @@
  * The shared i18n store owns WHICH language; this file owns WHAT we say.
  */
 import type { Lang } from '@ui';
+import type { MenuItemTag } from '@contracts';
 
 export interface HomeStrings {
   shopName: string;
@@ -18,6 +19,7 @@ export interface HomeStrings {
   favorite: string;
   close: string;
   cart: string;
+  tagLabels: Record<MenuItemTag, string>;
   sheet: {
     quantity: string;
     total: string;
@@ -30,6 +32,11 @@ export interface HomeStrings {
     minutes: string;
     seconds: string;
     cta: string;
+  };
+  courtyard: {
+    title: string;
+    sub: string;
+    alt: string;
   };
   dock: {
     label: string;
@@ -68,6 +75,13 @@ const STRINGS: Record<Lang, HomeStrings> = {
     favorite: 'افزودن به علاقه‌مندی‌ها',
     close: 'بستن',
     cart: 'سبد خرید',
+    tagLabels: {
+      spicy: 'تند',
+      vegan: 'گیاهی',
+      popular: 'محبوب',
+      new: 'جدید',
+      seafood: 'دریایی',
+    },
     sheet: {
       quantity: 'تعداد',
       total: 'مجموع',
@@ -80,6 +94,11 @@ const STRINGS: Record<Lang, HomeStrings> = {
       minutes: 'دقیقه',
       seconds: 'ثانیه',
       cta: 'رزرو تخت',
+    },
+    courtyard: {
+      title: 'حیاط ما، جایی که شام معنا می‌گیرد',
+      sub: 'تخت‌های سنتی، آلاچیق‌های دنج و چای آتشی — منتظرتیم',
+      alt: 'حیاط سنتی رستوران آرام هنگام غروب',
     },
     dock: {
       label: 'دسترسی سریع',
@@ -116,6 +135,13 @@ const STRINGS: Record<Lang, HomeStrings> = {
     favorite: 'Add to favorites',
     close: 'Close',
     cart: 'Cart',
+    tagLabels: {
+      spicy: 'Spicy',
+      vegan: 'Vegan',
+      popular: 'Popular',
+      new: 'New',
+      seafood: 'Seafood',
+    },
     sheet: {
       quantity: 'Quantity',
       total: 'Total',
@@ -128,6 +154,11 @@ const STRINGS: Record<Lang, HomeStrings> = {
       minutes: 'min',
       seconds: 'sec',
       cta: 'Reserve a bed',
+    },
+    courtyard: {
+      title: 'Our courtyard, where dinner means more',
+      sub: 'Traditional daybeds, cozy gazebos and fire-brewed tea',
+      alt: 'Aram Restaurant traditional courtyard at dusk',
     },
     dock: {
       label: 'Quick actions',

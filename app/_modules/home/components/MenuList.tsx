@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { cx, type Lang } from '@ui';
 import { CATEGORIES, MENU_ITEMS, type CategoryId, type MenuItemView } from '../data/menu';
@@ -17,12 +17,18 @@ interface MenuListProps {
   onSelect: (item: MenuItemView) => void;
 }
 
-/** Menu with live search + favorites filter. Sections: one ad banner
- *  on top, the rest in a swipeable row (mobile) / grid (desktop). */
+/**
+ * Menu with live search + favorites filter.
+ * Category rail: horizontal, snap-scrolled, with edge fades and an
+ * auto-centered active chip — one row on EVERY breakpoint. Item rows
+ * stay swipeable horizontally on mobile and become carousels on
+ * desktop too (the owner's ask: sub-menus scroll left/right).
+ */
 export function MenuList({ t, lang, onSelect }: MenuListProps) {
   const { favoriteIds, isFavorite } = useFavorites();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const railRef = useRef<HTMLDivElement>(null);
 
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -37,11 +43,23 @@ export function MenuList({ t, lang, onSelect }: MenuListProps) {
     });
   }, [query, filter, favoriteIds]);
 
-  const chips: { key: Filter; label: string }[] = [
-    { key: 'all', label: t.filterAll },
-    { key: 'favorites', label: `⭐ ${t.filterFavorites}` },
-    ...CATEGORIES.map((c) => ({ key: c.id as Filter, label: lang === 'fa' ? c.fa : c.en })),
+  const chips: { key: Filter; label: string; count: number }[] = [
+    { key: 'all', label: t.filterAll, count: MENU_ITEMS.length },
+    { key: 'favorites', label: t.filterFavorites, count: favoriteIds.length },
+    ...CATEGORIES.map((c) => ({
+      key: c.id as Filter,
+      label: lang === 'fa' ? c.fa : c.en,
+      count: MENU_ITEMS.filter((i) => i.category === c.id).length,
+    })),
   ];
+
+  // Keep the active chip visible — centers itself in the rail.
+  useEffect(() => {
+    const rail = railRef.current;
+    if (rail === null) return;
+    const active = rail.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    active?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  }, [filter]);
 
   return (
     <div>
@@ -63,24 +81,46 @@ export function MenuList({ t, lang, onSelect }: MenuListProps) {
         />
       </div>
 
-      {/* Filter chips — horizontal scroll on mobile, wrap on desktop */}
-      <div className={cx('mt-3 flex gap-2 overflow-x-auto pb-1', styles.noScrollbar, 'lg:flex-wrap lg:overflow-visible')}>
-        {chips.map((chip) => (
-          <button
-            key={chip.key}
-            type="button"
-            aria-pressed={filter === chip.key}
-            onClick={() => setFilter(chip.key)}
-            className={cx(
-              'shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-transform active:scale-95',
-              filter === chip.key
-                ? 'border-brand bg-brand text-brand-contrast'
-                : 'border-line bg-card text-ink-muted',
-            )}
-          >
-            {chip.label}
-          </button>
-        ))}
+      {/* Category rail — always horizontal, snap + soft edge fades */}
+      <div className={cx('railMask relative mt-3')}>
+        <div
+          ref={railRef}
+          className={cx(
+            'flex gap-2 overflow-x-auto pb-1.5 [scroll-padding-inline:25%]',
+            styles.noScrollbar,
+          )}
+          style={{ scrollSnapType: 'x proximity' }}
+        >
+          {chips.map((chip) => {
+            const active = filter === chip.key;
+            return (
+              <button
+                key={chip.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(chip.key)}
+                className={cx(
+                  'flex shrink-0 items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-all active:scale-95',
+                  active
+                    ? 'border-brand bg-brand text-brand-contrast shadow-md'
+                    : 'border-line bg-card text-ink-muted hover:border-brand/40 hover:text-ink',
+                )}
+                style={{ scrollSnapAlign: 'center' }}
+              >
+                <span>{chip.label}</span>
+                <span
+                  className={cx(
+                    'grid min-w-4.5 place-items-center rounded-full px-1 text-[10px] font-bold leading-4',
+                    active ? 'bg-white/25 text-brand-contrast' : 'bg-brand-soft text-brand',
+                  )}
+                  dir="ltr"
+                >
+                  {chip.count > 0 ? chip.count : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {visibleItems.length === 0 ? (
@@ -93,7 +133,7 @@ export function MenuList({ t, lang, onSelect }: MenuListProps) {
           const [banner, ...rest] = items;
 
           return (
-            <section key={category.id} className="mt-6">
+            <section key={category.id} className="mt-7">
               <h2 className="mb-3 flex items-baseline gap-2">
                 <span aria-hidden className="text-[10px] font-bold tracking-widest text-brand">
                   {String(index + 1).padStart(2, '0')}
@@ -101,6 +141,7 @@ export function MenuList({ t, lang, onSelect }: MenuListProps) {
                 <span className="text-sm font-semibold text-ink">
                   {lang === 'fa' ? category.fa : category.en}
                 </span>
+                <span aria-hidden className="ms-2 h-px flex-1 bg-line" />
               </h2>
 
               <FeaturedBanner
@@ -115,13 +156,13 @@ export function MenuList({ t, lang, onSelect }: MenuListProps) {
               {rest.length > 0 && (
                 <ul
                   className={cx(
-                    '-mx-4 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1',
-                    'lg:mx-0 lg:grid lg:grid-cols-3 lg:gap-4 lg:overflow-visible lg:px-0',
+                    '-mx-4 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1.5 lg:mx-0 lg:px-0',
                     styles.noScrollbar,
                   )}
+                  style={{ scrollPaddingInline: '1rem' }}
                 >
                   {rest.map((item) => (
-                    <li key={item.id} className="w-40 shrink-0 snap-start lg:w-auto">
+                    <li key={item.id} className="w-44 shrink-0 snap-start sm:w-52">
                       <ProductCard
                         item={item}
                         t={t}

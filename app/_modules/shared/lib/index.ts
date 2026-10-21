@@ -18,3 +18,13 @@ export {
 } from './i18n';
 export { formatDate, formatNumber, formatPrice, type FormatLocale } from './format';
 export { useElapsedTick } from './useElapsedTick';
+export {
+  getTheme,
+  hydrateTheme,
+  setTheme,
+  subscribeTheme,
+  toggleTheme,
+  useTheme,
+  type ThemeId,
+  type ThemeState,
+} from './theme';

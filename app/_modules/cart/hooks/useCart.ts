@@ -13,6 +13,10 @@ export interface CartLine {
   nameEn: string;
   price: number;
   quantity: number;
+  /** Menu photo — rides into the order for live tracker thumbnails. */
+  imageUrl?: string;
+  /** Recipe prep minutes — feeds the ETA planner after placement. */
+  prepMinutes?: number;
 }
 
 let lines: CartLine[] = [];

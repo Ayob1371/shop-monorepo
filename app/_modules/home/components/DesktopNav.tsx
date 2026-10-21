@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { Navigation, Phone, ReceiptText } from 'lucide-react';
-import { useLang } from '@ui';
+import { useLang, ThemeToggle } from '@ui';
 import { getHomeStrings } from '../lib/i18n';
 
 /** Desktop-only header navigation — dock's actions as inline links. */
@@ -53,6 +53,7 @@ export function DesktopNav() {
           {label}
         </button>
       ))}
+      <ThemeToggle className="ms-2" />
     </nav>
   );
 }

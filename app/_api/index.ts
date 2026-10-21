@@ -4,6 +4,7 @@ export type {
   CategoryId,
   CategoryContract,
   MenuItemContract,
+  MenuItemTag,
   DeliveryAddressContract,
   OrderLineContract,
   OrderContract,

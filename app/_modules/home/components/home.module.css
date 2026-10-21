@@ -2,13 +2,19 @@
    Mobile-first: the base styles ARE the mobile design; every desktop rule
    is an additive @media layer. Nothing is ever subtracted from mobile. */
 
-/* ---- Living sky (soft liquid background) ---- */
+/* ---- Living sky (soft liquid background) — scene-token driven ---- */
 .sky {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
-  background: linear-gradient(180deg, #e8f6ff 0%, #f4fbff 55%, #ffffff 100%);
+  background: linear-gradient(
+    180deg,
+    var(--scene-sky-from) 0%,
+    var(--scene-sky-mid) 55%,
+    var(--scene-sky-to) 100%
+  );
+  transition: background 0.45s ease;
 }
 
 .blob {
@@ -20,19 +26,19 @@
 
 .blobA {
   width: 340px; height: 340px; top: -80px; left: -90px;
-  background: #7dd3fc;
+  background: var(--scene-blob-1);
   animation: floatA 16s ease-in-out infinite alternate;
 }
 
 .blobB {
   width: 280px; height: 280px; top: 32%; right: -90px;
-  background: #5eead4;
+  background: var(--scene-blob-2);
   animation: floatB 20s ease-in-out infinite alternate;
 }
 
 .blobC {
   width: 260px; height: 260px; bottom: -60px; left: 18%;
-  background: #bae6fd;
+  background: var(--scene-blob-3);
   animation: floatA 22s ease-in-out infinite alternate;
 }
 
@@ -49,6 +55,34 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(105deg, var(--color-brand-soft) 0%, var(--color-surface-2) 45%, transparent 100%);
+}
+
+/* ---- Horizontal rails (category chips + item carousels) ---- */
+.noScrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.noScrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Soft physical edge fades — reads correctly in both fa/en directions. */
+.railMask {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 14px,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 14px,
+    #000 calc(100% - 14px),
+    transparent 100%
+  );
 }
 
 /* ---- Cart badge: energetic jump + subtle glow (key-remounted) ---- */
@@ -114,7 +148,7 @@
   border-radius: 9999px;
   background: linear-gradient(135deg, var(--color-brand), var(--color-accent));
   color: var(--color-brand-contrast);
-  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.35);
+  box-shadow: 0 10px 24px var(--glow-brand);
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -140,11 +174,11 @@
   height: 44px;
   border: 1px solid var(--color-line);
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--surface-glass);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: var(--color-ink);
-  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.18);
+  box-shadow: 0 6px 18px var(--glow-soft);
   opacity: 0;
   transform: translate(-50%, -50%) scale(0.4);
   transition:
@@ -160,7 +194,7 @@
 
 @media (hover: hover) {
   .item:hover {
-    background: #ffffff;
+    background: var(--surface-glass-hover);
     transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.08);
   }
 }

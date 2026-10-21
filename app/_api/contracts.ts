@@ -21,6 +21,13 @@ export interface CategoryContract {
   en: string;
 }
 
+/**
+ * Admin-facing tags — rendered as small badges on cards/sheets.
+ * The admin panel owns this list after the melt (v2); the UI only
+ * knows how to PRESENT each tag, never hard-codes items.
+ */
+export type MenuItemTag = 'spicy' | 'vegan' | 'popular' | 'new' | 'seafood';
+
 export interface MenuItemContract {
   id: string;
   category: CategoryId;
@@ -32,6 +39,11 @@ export interface MenuItemContract {
   msrp?: number;
   /** Minutes — a REAL field from the recipe system. */
   prepMinutes: number;
+  /** Admin-managed photo (public/menu/<id> for now) — swap freely. */
+  imageUrl?: string;
+  descFa?: string;
+  descEn?: string;
+  tags?: MenuItemTag[];
 }
 
 /* ── Cart & delivery (cart) ─────────────────────────────────── */
@@ -55,6 +67,10 @@ export interface OrderLineContract {
   nameEn: string;
   price: number;
   quantity: number;
+  /** Menu photo — rides with the line so trackers can show thumbnails. */
+  imageUrl?: string;
+  /** Recipe preparation minutes — feeds the live ETA planner. */
+  prepMinutes?: number;
 }
 
 export interface OrderContract {

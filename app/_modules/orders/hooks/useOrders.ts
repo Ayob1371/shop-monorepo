@@ -5,9 +5,14 @@
  * external-store pattern as cart/session. Server snapshot returns a STABLE
  * empty reference (lesson: unstable snapshots cause infinite re-renders).
  * v2: swaps to @api after the melt.
+ *
+ * Live tracking: each record may carry a TrackingPlan (pure timestamps).
+ * The current stage is always DERIVED from the wall clock (lib/tracking) —
+ * refreshing, killing the tab or coming back later shows the right state.
  */
 import { useSyncExternalStore } from 'react';
 import type { DeliveryAddress } from '@cart';
+import { planTracking, type TrackChannel, type TrackingPlan } from '../lib/tracking';
 
 export interface OrderLine {
   id: string;
@@ -15,6 +20,8 @@ export interface OrderLine {
   nameEn: string;
   price: number;
   quantity: number;
+  imageUrl?: string;
+  prepMinutes?: number;
 }
 
 export interface OrderRecord {
@@ -25,6 +32,10 @@ export interface OrderRecord {
   lines: OrderLine[];
   total: number;
   address: DeliveryAddress;
+  /** Journey channel — dine-in (QR table) or home delivery. */
+  channel?: TrackChannel;
+  /** Timestamp-based live journey; legacy records have none. */
+  tracking?: TrackingPlan;
 }
 
 const STORAGE_KEY = 'shop_orders';
@@ -77,21 +88,37 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export interface PlaceOrderInput {
+  lines: OrderLine[];
+  address: DeliveryAddress;
+  paymentMethod?: 'online' | 'pos' | 'wallet';
+  channel?: TrackChannel;
+  tableLabel?: string;
+}
+
 /** Places an order into history (newest first) and returns it. */
-export function placeOrder(
-  lines: OrderLine[],
-  address: DeliveryAddress,
-  paymentMethod: 'online' | 'pos' | 'wallet' = 'pos',
-): OrderRecord {
+export function placeOrder(input: PlaceOrderInput): OrderRecord {
+  const { lines, address } = input;
+  const paymentMethod = input.paymentMethod ?? 'pos';
+  const channel: TrackChannel = input.channel ?? (input.tableLabel !== undefined ? 'dine-in' : 'delivery');
   const total = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+  const now = new Date();
+  const tracking = planTracking({
+    channel,
+    placedAt: now,
+    lines,
+    tableLabel: input.tableLabel,
+  });
   const order: OrderRecord = {
-    id: `ORD-${Date.now().toString(36).toUpperCase()}`,
-    createdAtISO: new Date().toISOString(),
+    id: `ORD-${now.getTime().toString(36).toUpperCase()}`,
+    createdAtISO: now.toISOString(),
     lines: lines.map((line) => ({ ...line })),
     total,
     paymentMethod,
     paymentPending: paymentMethod !== 'pos',
     address: { ...address },
+    channel,
+    tracking,
   };
   const all = [order, ...getAll()];
   persist(all);
