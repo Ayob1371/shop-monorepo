@@ -12,6 +12,6 @@
     }
   },
   "remoteUser": "codespace",
-  "postCreateCommand": "sudo npm i -g pnpm@9 && pnpm install",
+  "postCreateCommand": "npm i -g pnpm@9 && pnpm install",
   "postStartCommand": "bash scripts/mobile/aram-start.sh"
 }
