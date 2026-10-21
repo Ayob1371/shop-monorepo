@@ -25,7 +25,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fa" dir="rtl" className={vazir.variable}>
+    <html lang="fa" dir="rtl" className={vazir.variable} suppressHydrationWarning>
       <body className="font-[family-name:var(--font-vazir)]">
         {/* Pre-hydration theme restore — applies the stored theme BEFORE
             first paint so a saved choice never flashes the default. */}

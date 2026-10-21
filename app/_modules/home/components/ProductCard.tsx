@@ -167,7 +167,8 @@ function PhotoWell({
         src={item.imageUrl}
         alt={name}
         fill
-        sizes="(max-width: 640px) 60vw, 320px"
+        priority
+        sizes="(max-width: 640px) 100vw, 620px"
         className="object-cover transition-transform duration-500 group-hover:scale-[1.04]"
       />
     );
