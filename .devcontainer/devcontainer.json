@@ -1,0 +1,17 @@
+{
+  "name": "Aram Restaurant",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": {
+      "label": "Aram Web",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "remoteUser": "codespace",
+  "postCreateCommand": "sudo npm i -g pnpm@9 && pnpm install",
+  "postStartCommand": "bash scripts/mobile/aram-start.sh"
+}
