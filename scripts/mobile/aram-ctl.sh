@@ -77,6 +77,7 @@ case "${1:-status}" in
   stop)    do_stop ;;
   status)  do_status ;;
   restart) do_stop; sleep 1; do_start ;;
+  watchdog) do_watchdog ;;
   update)
     git pull --rebase --autostash -q origin main 2>/dev/null || true
     do_stop; sleep 1; do_start
