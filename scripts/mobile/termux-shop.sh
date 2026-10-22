@@ -217,11 +217,15 @@ SHOPRC
 chmod +x "$HOME/.config/shop/shop.sh"
 
 # اعتبارسنجی فایل تولیدی — اگر سینتکس خراب باشد نصب «ناموفق» اعلام می‌شود
-if ! bash -n "$HOME/.config/shop/shop.sh" 2>/tmp/shop-syntax-err; then
+# (توجه: Termux پوشه /tmp ندارد — از HOME استفاده می‌کنیم)
+SHOP_SYNTAX_ERR="$HOME/.shop-syntax-err"
+if ! bash -n "$HOME/.config/shop/shop.sh" 2>"$SHOP_SYNTAX_ERR"; then
   echo "❌ فایل تولیدی سینتکس خراب دارد:"
-  cat /tmp/shop-syntax-err
+  cat "$SHOP_SYNTAX_ERR"
+  rm -f "$SHOP_SYNTAX_ERR"
   exit 1
 fi
+rm -f "$SHOP_SYNTAX_ERR"
 echo "• اعتبارسنجی سینتکس: OK"
 
 # پاکسازی تعریف‌های قدیمی aram از .bashrc (خط‌های تک‌خطی alias/function قدیمی)
