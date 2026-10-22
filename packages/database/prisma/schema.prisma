@@ -280,6 +280,8 @@ enum SystemRole {
   MANAGER
   CASHIER
   WAITER
+  KITCHEN
+  SUPPORT
   SUPER_ADMIN
   CUSTOMER
 }
@@ -452,6 +454,7 @@ model Customer {
   orders    Order[]
   loyaltyTx LoyaltyTransaction[]
   reviews   Review[]
+  subscriptions VipSubscription[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -573,4 +576,152 @@ enum ShopStatus {
   ACTIVE
   SUSPENDED
   PENDING
+}
+
+// ==========================================
+// رستوران آرام — افزوده‌های شب قدرت (Module Wave 2)
+// نقش‌های آشپزخانه و پشتیبانی + نظرات + باشگاه VIP + تیکت + لاگ ورود
+// ==========================================
+
+model Rating {
+  id         String          @id @default(uuid())
+  targetType RatingTargetType
+  targetId   String
+  stars      Int
+  comment    String?
+  name       String?
+  phone      String?
+  orderId    String?
+  status     ReviewStatus    @default(APPROVED)
+
+  createdAt DateTime @default(now())
+
+  @@index([targetType, targetId])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+enum RatingTargetType {
+  MENU_ITEM
+  ORDER
+  DELIVERY
+  SUPPORT
+  SERVICE
+}
+
+model VipSubscription {
+  id            String      @id @default(uuid())
+  customerId    String
+  customer      Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  plan          CustomerTier
+  // شماره اشتراک انسانی و قابل خواندن: ARAM-1403-XXXXXX
+  subscriptionNo String     @unique
+  pricePaid     Decimal     @default(0)
+  startedAt     DateTime    @default(now())
+  expiresAt     DateTime
+  active        Boolean     @default(true)
+
+  @@index([customerId])
+}
+
+model Coupon {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  title       String
+  percentOff  Int       @default(10)
+  maxDiscount Decimal?
+  minOrder    Decimal   @default(0)
+  vipOnly     Boolean   @default(false)
+  expiresAt   DateTime
+  usageLimit  Int       @default(100)
+  usedCount   Int       @default(0)
+  active      Boolean   @default(true)
+
+  redemptions CouponRedemption[]
+
+  createdAt DateTime @default(now())
+}
+
+model CouponRedemption {
+  id       String @id @default(uuid())
+  couponId String
+  coupon   Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  phone    String
+  orderId  String?
+  discount Decimal @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([couponId])
+  @@index([phone])
+}
+
+model ContestEntry {
+  id        String   @id @default(uuid())
+  phone     String
+  name      String?
+  weekKey   String // مثل 2026-W43 — قرعه‌کشی هفتگی
+  prize     String?
+  won       Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@unique([phone, weekKey])
+  @@index([weekKey])
+}
+
+model SupportTicket {
+  id         String          @id @default(uuid())
+  name       String?
+  phone      String?
+  subject    String
+  message    String
+  channel    String          @default("WEB") // WEB | PHONE | STORE
+  orderRef   String?
+  status     TicketState     @default(OPEN)
+  rating     Int?
+  ratingNote String?
+
+  replies   TicketReply[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([phone])
+  @@index([status])
+}
+
+enum TicketState {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model TicketReply {
+  id       String        @id @default(uuid())
+  ticketId String
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author   String        @default("STAFF") // STAFF | CUSTOMER
+  body     String
+
+  createdAt DateTime @default(now())
+
+  @@index([ticketId])
+}
+
+// لاگ ورود — هر تلاش لاگین (موفق/ناموفق) با IP و مرورگر ثبت می‌شود
+model LoginAudit {
+  id        String   @id @default(uuid())
+  email     String
+  userId    String?
+  role      String?
+  ok        Boolean
+  reason    String?
+  ip        String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([createdAt])
 }

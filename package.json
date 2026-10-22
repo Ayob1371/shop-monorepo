@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"next dev\" \"tsx watch modules/inventory/worker.ts\"",
+    "dev": "concurrently \"next dev -H 0.0.0.0\" \"tsx watch modules/inventory/worker.ts\"",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
@@ -47,5 +47,10 @@
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
     "vitest": "^2.1.9"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "modules/*"
+  ]
 }

@@ -1,0 +1,604 @@
+// ==========================================================
+// ARAM ROUTER — افزونه‌های رستوران آرام (Wave 2)
+// نظرات ستاره‌دار · باشگاه مشتریان VIP · قرعه‌کشی هفتگی · کوپن
+// پشتیبانی (تیکت) · مدیریت پرسنل + لاگ ورود · انبار · فاکتور چاپ
+// فرانت با fallback محلی کار می‌کند؛ این روتر منبع حقیقت ماندگار است.
+// ==========================================================
+import { z } from 'zod';
+import { TRPCError } from '@trpc/server';
+import { randomBytes } from 'node:crypto';
+import { hash } from '@node-rs/argon2';
+import { Permission, SystemRole, CustomerTier, RatingTargetType, TicketState } from '@prisma/client';
+import { router, publicProcedure, authedProcedure, getRolePermissions } from '@shop/core';
+import { prisma } from '@shop/database';
+
+// ── هلپرها ──────────────────────────────────────────────────
+
+const PHONE = z.string().regex(/^09\d{9}$/, 'شماره موبایل معتبر نیست (مثل 0913...)');
+
+/** procedure احراز‌شده + چک پرمیشن از ماتریس واحد هسته */
+function requirePermission(permission: Permission) {
+  return authedProcedure.use(({ ctx, next }) => {
+    const role = (ctx.user?.role ?? 'CUSTOMER') as SystemRole;
+    const perms = getRolePermissions(role);
+    if (!perms.has(Permission.ALL_PERMISSIONS) && !perms.has(permission)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'برای این عملیات دسترسی ندارید' });
+    }
+    return next({ ctx: { ...ctx, user: ctx.user! } });
+  });
+}
+
+const MANAGE_USERS = requirePermission(Permission.MANAGE_USERS);
+const READ_PERM = requirePermission(Permission.READ);
+const WRITE_PERM = requirePermission(Permission.WRITE);
+const INVENTORY_READ = requirePermission(Permission.INVENTORY_READ);
+const INVENTORY_ADJUST = requirePermission(Permission.INVENTORY_ADJUST);
+
+function randomCode(len: number): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const bytes = randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+/** کلید هفته برای قرعه‌کشی هفتگی — مثل 2026-W43 */
+function weekKey(d = new Date()): string {
+  const start = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const days = Math.floor((d.getTime() - start.getTime()) / 86_400_000);
+  return `${d.getUTCFullYear()}-W${String(Math.floor(days / 7) + 1).padStart(2, '0')}`;
+}
+
+function nextYear(): Date {
+  return new Date(Date.now() + 365 * 86_400_000);
+}
+
+async function awardPoints(phone: string, points: number, type: 'EARN' | 'REVIEW_BONUS', orderId?: string, description?: string) {
+  const customer = await prisma.customer.findFirst({ where: { phone } });
+  if (!customer) return null;
+  const [tx] = await prisma.$transaction([
+    prisma.loyaltyTransaction.create({
+      data: { customerId: customer.id, points, type, orderId, description },
+    }),
+    prisma.customer.update({ where: { id: customer.id }, data: { loyaltyPoints: { increment: points } } }),
+  ]);
+  return tx;
+}
+
+/** وضعیت کامل باشگاه — توسط register و status استفاده می‌شود */
+async function clubStatus(phone: string) {
+  const customer = await prisma.customer.findFirst({ where: { phone } });
+  if (!customer) return null;
+  const [subscription, txs, ordersCount] = await Promise.all([
+    prisma.vipSubscription.findFirst({
+      where: { customerId: customer.id, active: true, expiresAt: { gt: new Date() } },
+      orderBy: { startedAt: 'desc' },
+    }),
+    prisma.loyaltyTransaction.findMany({ where: { customerId: customer.id }, orderBy: { createdAt: 'desc' }, take: 8 }),
+    prisma.order.count({ where: { customerId: customer.id } }),
+  ]);
+  return {
+    name: customer.name,
+    phone: customer.phone,
+    points: customer.loyaltyPoints,
+    tier: customer.tier,
+    referralCode: customer.referralCode,
+    ordersCount,
+    subscription: subscription
+      ? {
+          subscriptionNo: subscription.subscriptionNo,
+          plan: subscription.plan,
+          startedAt: subscription.startedAt,
+          expiresAt: subscription.expiresAt,
+        }
+      : null,
+    recentTxs: txs.map((t) => ({ points: t.points, type: t.type, description: t.description, createdAt: t.createdAt })),
+  };
+}
+
+// ── روتر ────────────────────────────────────────────────────
+
+export const aramRouter = router({
+  // ═══════════ نظرات و امتیازها (غذا · سفارش · ارسال · پشتیبانی) ═══════════
+  ratings: router({
+    submit: publicProcedure
+      .input(
+        z.object({
+          targetType: z.nativeEnum(RatingTargetType),
+          targetId: z.string().min(1),
+          stars: z.number().int().min(1).max(5),
+          comment: z.string().max(600).optional(),
+          name: z.string().max(80).optional(),
+          phone: PHONE.optional(),
+          orderId: z.string().optional(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        // ضد اسپم: همان شماره + همان هدف → ویرایش نظر قبلی
+        const existing = input.phone
+          ? await prisma.rating.findFirst({
+              where: { targetType: input.targetType, targetId: input.targetId, phone: input.phone },
+            })
+          : null;
+        const row = existing
+          ? await prisma.rating.update({
+              where: { id: existing.id },
+              data: { stars: input.stars, comment: input.comment ?? null, name: input.name ?? null },
+            })
+          : await prisma.rating.create({ data: { ...input, comment: input.comment ?? null } });
+
+        // هدیه امتیاز به اعضای باشگاه برای نظر درباره غذا
+        let bonus = 0;
+        if (input.phone && input.targetType === 'MENU_ITEM' && !existing) {
+          bonus = 5;
+          await awardPoints(input.phone, bonus, 'REVIEW_BONUS', undefined, 'هدیه ثبت نظر').catch(() => null);
+        }
+        return { ok: true as const, id: row.id, bonusPoints: bonus };
+      }),
+
+    /** میانگین و تعداد برای یک دسته از اهداف — کارت‌های منو و صفحه فروشگاه */
+    summary: publicProcedure
+      .input(z.object({ targetType: z.nativeEnum(RatingTargetType), targetIds: z.array(z.string()).max(200) }))
+      .query(async ({ input }) => {
+        if (input.targetIds.length === 0) return [];
+        const rows = await prisma.rating.groupBy({
+          by: ['targetId'],
+          where: { targetType: input.targetType, targetId: { in: input.targetIds }, status: 'APPROVED' },
+          _avg: { stars: true },
+          _count: { _all: true },
+        });
+        return rows.map((r) => ({
+          targetId: r.targetId,
+          avg: Math.round((r._avg.stars ?? 0) * 10) / 10,
+          count: r._count._all,
+        }));
+      }),
+
+    /** دیوار نظرات — آخرین نظرهای ثبت‌شده */
+    latest: publicProcedure
+      .input(z.object({ targetType: z.nativeEnum(RatingTargetType).optional(), limit: z.number().int().min(1).max(30).default(12) }))
+      .query(async ({ input }) => {
+        const rows = await prisma.rating.findMany({
+          where: input.targetType ? { targetType: input.targetType, status: 'APPROVED' as const } : { status: 'APPROVED' as const },
+          orderBy: { createdAt: 'desc' },
+          take: input.limit,
+        });
+        return rows;
+      }),
+  }),
+
+  // ═══════════ باشگاه مشتریان ویژه آرام ═══════════
+  club: router({
+    /** ثبت‌نام → شماره اشتراک + کارت عضویت */
+    register: publicProcedure
+      .input(z.object({ name: z.string().min(2).max(60), phone: PHONE }))
+      .mutation(async ({ input }) => {
+        let customer = await prisma.customer.findFirst({ where: { phone: input.phone } });
+        if (!customer) {
+          customer = await prisma.customer.create({
+            data: {
+              name: input.name,
+              phone: input.phone,
+              referralCode: `ARAM-${randomCode(6)}`,
+            },
+          });
+        }
+        const active = await prisma.vipSubscription.findFirst({
+          where: { customerId: customer.id, active: true, expiresAt: { gt: new Date() } },
+        });
+        if (!active) {
+          await prisma.vipSubscription.create({
+            data: {
+              customerId: customer.id,
+              plan: 'GOLD' as CustomerTier,
+              subscriptionNo: `ARAM-1405-${randomCode(6)}`,
+              pricePaid: 0,
+              expiresAt: nextYear(),
+            },
+          });
+        }
+        return clubStatus(input.phone);
+      }),
+
+    /** وضعیت کارت عضویت: امتیاز، سطح، اشتراک، تراکنش‌ها */
+    status: publicProcedure.input(z.object({ phone: PHONE })).query(({ input }) => clubStatus(input.phone)),
+
+    /** ثبت سفارش → امتیاز وفاداری (۱ امتیاز به ازای هر ۱۰ هزار تومان) */
+    earn: publicProcedure
+      .input(z.object({ phone: PHONE, orderId: z.string(), amount: z.number().min(0) }))
+      .mutation(async ({ input }) => {
+        const dup = await prisma.loyaltyTransaction.findFirst({ where: { orderId: input.orderId, type: 'EARN' } });
+        if (dup) return { ok: true as const, points: 0, duplicate: true };
+        const points = Math.floor(input.amount / 10_000);
+        if (points <= 0) return { ok: true as const, points: 0 };
+        await awardPoints(input.phone, points, 'EARN', input.orderId, 'امتیاز سفارش آنلاین');
+        return { ok: true as const, points };
+      }),
+
+    /** گردونه شانس هفتگی — هر شماره، هر هفته یک چرخش */
+    spin: publicProcedure
+      .input(z.object({ phone: PHONE, name: z.string().max(60).optional() }))
+      .mutation(async ({ input }) => {
+        const wk = weekKey();
+        const already = await prisma.contestEntry.findUnique({
+          where: { phone_weekKey: { phone: input.phone, weekKey: wk } },
+        });
+        if (already) {
+          return { ok: true as const, alreadySpun: true as const, prize: already.prize ?? 'امتیاز ۱۰', won: already.won };
+        }
+
+        // جدول جوایز وزن‌دار
+        const wheel = Math.random() * 100;
+        let prize: string;
+        let points = 0;
+        let won = false;
+        if (wheel < 40) { prize = '۱۰ امتیاز وفاداری'; points = 10; }
+        else if (wheel < 70) { prize = '۲۵ امتیاز وفاداری'; points = 25; }
+        else if (wheel < 85) { prize = '۵۰ امتیاز وفاداری'; points = 50; }
+        else if (wheel < 95) {
+          prize = 'کد تخفیف ۱۵٪ هفتگی';
+          won = true;
+          const code = `ARAM-LUCK-${randomCode(4)}`;
+          await prisma.coupon.create({
+            data: {
+              code,
+              title: 'جایزه گردونه هفتگی',
+              percentOff: 15,
+              maxDiscount: 80_000,
+              minOrder: 150_000,
+              vipOnly: false,
+              expiresAt: new Date(Date.now() + 7 * 86_400_000),
+              usageLimit: 1,
+            },
+          }).catch(() => null);
+        } else {
+          prize = 'جایزه بزرگ: شام دو نفره رایگان';
+          points = 100;
+          won = true;
+        }
+
+        await prisma.contestEntry.create({
+          data: { phone: input.phone, name: input.name ?? null, weekKey: wk, prize, won },
+        });
+        if (points > 0) await awardPoints(input.phone, points, 'EARN', undefined, `قرعه‌کشی ${wk}`).catch(() => null);
+        return { ok: true as const, alreadySpun: false as const, prize, won, points };
+      }),
+
+    /** کوپن‌های فعال برای ویترین باشگاه */
+    coupons: publicProcedure.query(async () => {
+      return prisma.coupon.findMany({
+        where: { active: true, expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: 'desc' },
+        take: 12,
+      });
+    }),
+
+    /** اعتبارسنجی + مصرف کوپن در سبد خرید */
+    applyCoupon: publicProcedure
+      .input(z.object({ code: z.string().min(3).max(40), phone: PHONE.optional(), subtotal: z.number().min(0) }))
+      .mutation(async ({ input }) => {
+        const code = input.code.trim().toUpperCase();
+        const coupon = await prisma.coupon.findUnique({ where: { code } });
+        if (!coupon || !coupon.active) throw new TRPCError({ code: 'NOT_FOUND', message: 'کد تخفیف یافت نشد' });
+        if (coupon.expiresAt < new Date()) throw new TRPCError({ code: 'BAD_REQUEST', message: 'این کد منقضی شده است' });
+        if (coupon.usedCount >= coupon.usageLimit) throw new TRPCError({ code: 'BAD_REQUEST', message: 'ظرفیت این کد پر شده است' });
+        if (input.subtotal < Number(coupon.minOrder)) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: `حداقل سفارش برای این کد ${Number(coupon.minOrder).toLocaleString('fa-IR')} تومان است` });
+        }
+        if (coupon.vipOnly) {
+          if (!input.phone) throw new TRPCError({ code: 'FORBIDDEN', message: 'این کد مخصوص اعضای باشگاه آرام است' });
+          const member = await prisma.vipSubscription.findFirst({
+            where: { active: true, expiresAt: { gt: new Date() }, customer: { phone: input.phone } },
+          });
+          if (!member) throw new TRPCError({ code: 'FORBIDDEN', message: 'این کد مخصوص اعضای باشگاه آرام است' });
+        }
+        const raw = (input.subtotal * coupon.percentOff) / 100;
+        const discount = coupon.maxDiscount ? Math.min(raw, Number(coupon.maxDiscount)) : raw;
+        await prisma.coupon.update({ where: { id: coupon.id }, data: { usedCount: { increment: 1 } } });
+        if (input.phone) {
+          await prisma.couponRedemption.create({
+            data: { couponId: coupon.id, phone: input.phone, discount },
+          }).catch(() => null);
+        }
+        return { ok: true as const, code: coupon.code, title: coupon.title, percentOff: coupon.percentOff, discount };
+      }),
+  }),
+
+  // ═══════════ پشتیبانی مشتریان ═══════════
+  support: router({
+    create: publicProcedure
+      .input(
+        z.object({
+          name: z.string().max(60).optional(),
+          phone: PHONE.optional(),
+          subject: z.string().min(2).max(120),
+          message: z.string().min(3).max(2000),
+          orderRef: z.string().max(60).optional(),
+          channel: z.enum(['WEB', 'PHONE', 'STORE']).default('WEB'),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const ticket = await prisma.supportTicket.create({ data: input });
+        return { ok: true as const, id: ticket.id };
+      }),
+
+    myTickets: publicProcedure.input(z.object({ phone: PHONE })).query(async ({ input }) => {
+      return prisma.supportTicket.findMany({
+        where: { phone: input.phone },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        include: { replies: { orderBy: { createdAt: 'asc' } } },
+      });
+    }),
+
+    reply: publicProcedure
+      .input(z.object({ ticketId: z.string(), body: z.string().min(1).max(1000), author: z.enum(['STAFF', 'CUSTOMER']).default('CUSTOMER') }))
+      .mutation(async ({ input }) => {
+        await prisma.ticketReply.create({
+          data: { ticketId: input.ticketId, body: input.body, author: input.author },
+        });
+        if (input.author === 'CUSTOMER') {
+          await prisma.supportTicket.update({ where: { id: input.ticketId }, data: { status: 'OPEN' } }).catch(() => null);
+        }
+        return { ok: true as const };
+      }),
+
+    rate: publicProcedure
+      .input(z.object({ ticketId: z.string(), stars: z.number().int().min(1).max(5), note: z.string().max(300).optional() }))
+      .mutation(async ({ input }) => {
+        const ticket = await prisma.supportTicket.findUnique({ where: { id: input.ticketId } });
+        if (!ticket) throw new TRPCError({ code: 'NOT_FOUND', message: 'تیکت یافت نشد' });
+        if (ticket.status !== 'RESOLVED') throw new TRPCError({ code: 'BAD_REQUEST', message: 'ابتدا باید تیکت حل شود' });
+        await prisma.supportTicket.update({
+          where: { id: input.ticketId },
+          data: { rating: input.stars, ratingNote: input.note ?? null },
+        });
+        await prisma.rating.create({
+          data: {
+            targetType: 'SUPPORT' as RatingTargetType,
+            targetId: input.ticketId,
+            stars: input.stars,
+            comment: input.note ?? null,
+            phone: ticket.phone,
+            name: ticket.name,
+          },
+        }).catch(() => null);
+        return { ok: true as const };
+      }),
+
+    // ── سمت کارکنان ──
+    inbox: READ_PERM.query(async () => {
+      return prisma.supportTicket.findMany({
+        orderBy: { updatedAt: 'desc' },
+        take: 50,
+        include: { replies: { orderBy: { createdAt: 'asc' } } },
+      });
+    }),
+
+    staffReply: WRITE_PERM
+      .input(z.object({ ticketId: z.string(), body: z.string().min(1).max(1000) }))
+      .mutation(async ({ input }) => {
+        await prisma.ticketReply.create({ data: { ticketId: input.ticketId, body: input.body, author: 'STAFF' } });
+        await prisma.supportTicket.update({ where: { id: input.ticketId }, data: { status: 'IN_PROGRESS' } });
+        return { ok: true as const };
+      }),
+
+    resolve: WRITE_PERM.input(z.object({ ticketId: z.string() })).mutation(async ({ input }) => {
+      await prisma.supportTicket.update({ where: { id: input.ticketId }, data: { status: 'RESOLVED' as TicketState } });
+      return { ok: true as const };
+    }),
+  }),
+
+  // ═══════════ مدیریت پرسنل + لاگ ورود ═══════════
+  staff: router({
+    list: MANAGE_USERS.query(async () => {
+      const users = await prisma.user.findMany({
+        where: { role: { not: 'CUSTOMER' } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, email: true, name: true, role: true, createdAt: true, warehouseIds: true },
+      });
+      const lastLogins = await prisma.loginAudit.findMany({
+        where: { ok: true },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['email'],
+        take: 100,
+        select: { email: true, createdAt: true, ip: true },
+      });
+      const lastMap = new Map(lastLogins.map((l) => [l.email, l.createdAt]));
+      return users.map((u) => ({ ...u, lastLoginAt: lastMap.get(u.email) ?? null }));
+    }),
+
+    create: MANAGE_USERS
+      .input(
+        z.object({
+          email: z.string().email(),
+          name: z.string().min(2).max(60),
+          password: z.string().min(8, 'رمز حداقل ۸ کاراکتر'),
+          role: z.enum(['CASHIER', 'WAITER', 'KITCHEN', 'SUPPORT', 'INVENTORY_MANAGER', 'MANAGER']),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const exists = await prisma.user.findUnique({ where: { email: input.email } });
+        if (exists) throw new TRPCError({ code: 'CONFLICT', message: 'این ایمیل قبلاً ثبت شده است' });
+        const user = await prisma.user.create({
+          data: {
+            email: input.email,
+            name: input.name,
+            role: input.role,
+            passwordHash: await hash(input.password),
+          },
+        });
+        await prisma.auditLog.create({
+          data: { entityType: 'USER', entityId: user.id, userId: input.email, reason: 'STAFF_CREATED', severity: 'INFO' },
+        }).catch(() => null);
+        return { ok: true as const, id: user.id };
+      }),
+
+    resetPassword: MANAGE_USERS
+      .input(z.object({ userId: z.string(), newPassword: z.string().min(8) }))
+      .mutation(async ({ input }) => {
+        await prisma.user.update({
+          where: { id: input.userId },
+          data: { passwordHash: await hash(input.newPassword), tokenVersion: { increment: 1 } },
+        });
+        await prisma.auditLog.create({
+          data: { entityType: 'USER', entityId: input.userId, reason: 'STAFF_PASSWORD_RESET', severity: 'NOTICE' },
+        }).catch(() => null);
+        return { ok: true as const };
+      }),
+
+    /** لاگ ورود — هر تلاش موفق/ناموفق با IP و مرورگر */
+    loginAudit: MANAGE_USERS
+      .input(z.object({ onlyFailed: z.boolean().default(false), limit: z.number().int().min(1).max(200).default(80) }))
+      .query(async ({ input }) => {
+        return prisma.loginAudit.findMany({
+          where: input.onlyFailed ? { ok: false } : {},
+          orderBy: { createdAt: 'desc' },
+          take: input.limit,
+        });
+      }),
+  }),
+
+  // ═══════════ انبار (نمای عملیاتی روی inventory واقعی) ═══════════
+  warehouse: router({
+    overview: INVENTORY_READ.query(async () => {
+      const [stocks, movements, warehouses] = await Promise.all([
+        prisma.stock.findMany({
+          include: { ingredient: { include: { unitOfMeasure: true } }, warehouse: true },
+          take: 200,
+        }),
+        prisma.stockMovementLog.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
+        prisma.warehouse.findMany({ take: 10 }),
+      ]);
+      return {
+        warehouses,
+        stocks: stocks.map((s) => ({
+          id: s.id,
+          ingredient: s.ingredient.name,
+          uom: s.ingredient.unitOfMeasure?.symbol ?? '-',
+          warehouse: s.warehouse.name,
+          quantity: Number(s.quantity),
+          minAlert: Number(s.ingredient.minStockAlert ?? 0),
+          avgCost: Number(s.avgCost),
+          low: Number(s.quantity) <= Number(s.ingredient.minStockAlert ?? 0),
+        })),
+        movements: movements.map((m) => ({
+          id: m.id,
+          ingredientId: m.ingredientId,
+          quantity: Number(m.quantity),
+          type: m.type,
+          referenceId: m.referenceId,
+          createdAt: m.createdAt,
+        })),
+      };
+    }),
+
+    move: INVENTORY_ADJUST
+      .input(
+        z.object({
+          ingredientId: z.string(),
+          warehouseId: z.string(),
+          quantity: z.number().positive(),
+          type: z.enum(['IN', 'OUT', 'WASTE', 'TRANSFER']),
+          note: z.string().max(200).optional(),
+        })
+      )
+      .mutation(async ({ input, ctx }) => {
+        const sign = input.type === 'IN' ? 1 : -1;
+        const stock = await prisma.stock.findFirst({
+          where: { ingredientId: input.ingredientId, warehouseId: input.warehouseId },
+        });
+        if (stock) {
+          await prisma.stock.update({
+            where: { id: stock.id },
+            data: { quantity: { increment: sign * input.quantity } },
+          });
+        } else if (input.type === 'IN') {
+          await prisma.stock.create({
+            data: {
+              shopId: ctx.user.shopId ?? 'aram-main',
+              ingredientId: input.ingredientId,
+              warehouseId: input.warehouseId,
+              quantity: input.quantity,
+            },
+          });
+        } else {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'موجودی این ماده در این انبار صفر است' });
+        }
+        await prisma.stockMovementLog.create({
+          data: {
+            shopId: ctx.user.shopId ?? 'aram-main',
+            ingredientId: input.ingredientId,
+            warehouseId: input.warehouseId,
+            quantity: sign * input.quantity,
+            type: input.type,
+            referenceId: input.note ?? null,
+          },
+        });
+        return { ok: true as const };
+      }),
+
+    /** فهرست مواد و انبارها برای فرم ورود/خروج */
+    ingredients: INVENTORY_READ.query(async () => {
+      const rows = await prisma.ingredient.findMany({
+        include: { unitOfMeasure: true },
+        take: 200,
+        orderBy: { name: 'asc' },
+      });
+      const warehouses = await prisma.warehouse.findMany({ take: 10 });
+      return {
+        ingredients: rows.map((r) => ({ id: r.id, name: r.name, uom: r.unitOfMeasure?.symbol ?? '-' })),
+        warehouses: warehouses.map((w) => ({ id: w.id, name: w.name })),
+      };
+    }),
+  }),
+
+  // ═══════════ فاکتور چاپ ═══════════
+  receipt: router({
+    byOrder: publicProcedure.input(z.object({ orderId: z.string().min(4) })).query(async ({ input }) => {
+      const order = await prisma.order.findUnique({
+        where: { id: input.orderId },
+        include: { items: true, customer: true },
+      });
+      if (!order) return null;
+      return {
+        id: order.id,
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        tableId: order.tableId,
+        deliveryAddress: order.deliveryAddress,
+        subtotal: Number(order.subtotal),
+        tax: Number(order.tax),
+        total: Number(order.total),
+        createdAt: order.createdAt,
+        customerName: order.customer?.name ?? null,
+        customerPhone: order.customer?.phone ?? null,
+        items: order.items.map((i) => ({
+          name: i.productId,
+          quantity: i.quantity,
+          unitPrice: Number(i.unitPrice),
+          notes: i.notes,
+        })),
+      };
+    }),
+  }),
+
+  // ═══════════ داشبورد نقش‌محور (خلاصه زنده برای هر پرسنل) ═══════════
+  pulse: authedProcedure.query(async ({ ctx }) => {
+    const [openTickets, pendingOrders, todayOrders] = await Promise.all([
+      prisma.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+      prisma.order.count({ where: { status: { in: ['PENDING', 'PREPARING'] } } }),
+      prisma.order.count({ where: { createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) } } }),
+    ]).catch(() => [0, 0, 0] as [number, number, number]);
+    const lowStock = await prisma
+      .$queryRaw<{ c: number }[]>`
+        SELECT COUNT(*)::int AS c FROM "Stock" s
+        JOIN "Ingredient" i ON i.id = s."ingredientId"
+        WHERE s.quantity <= i."minStockAlert"
+      `
+      .catch(() => [{ c: 0 }]);
+    return { role: ctx.user.role, openTickets, pendingOrders, todayOrders, lowStock: Number(lowStock[0]?.c ?? 0) };
+  }),
+});
+
+export type AramRouter = typeof aramRouter;

@@ -34,6 +34,8 @@
       "@kitchen": ["./app/_modules/kitchen"],
       "@shifts": ["./app/_modules/shifts"],
       "@pos": ["./app/_modules/pos"],
+      "@home": ["./app/_modules/home"],
+      "@club": ["./app/_modules/club"],
       "@contracts": ["./app/_api"],
       "@api": ["./app/_trpc"]
     }

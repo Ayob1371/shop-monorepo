@@ -27,6 +27,8 @@ export interface Context {
     id: string;
     domain: string;
   } | null;
+  /** اطلاعات خام درخواست — برای لاگ ورود (IP / مرورگر) */
+  reqInfo: { ip: string | null; userAgent: string | null };
 }
 
 // Helpers
@@ -74,6 +76,13 @@ function normalizeWarehouseIds(raw: unknown): string[] {
 
 // Main Logic Implementation
 export const createContext = async (opts?: { req?: Request }): Promise<Context> => {
+  // ── ۰. اطلاعات خام درخواست برای لاگ‌ها (IP / UA) ──
+  const fwd = opts?.req?.headers.get('x-forwarded-for') || null;
+  const reqInfo = {
+    ip: fwd ? fwd.split(',')[0].trim() : (opts?.req?.headers.get('x-real-ip') || null),
+    userAgent: opts?.req?.headers.get('user-agent') || null,
+  };
+
   // ── ۱. حل مستأجر از دامنه (domain-based tenancy) ──
   const host = opts?.req?.headers.get('host') || 'localhost:3000';
   const domain = host.split(':')[0];
@@ -89,7 +98,7 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
 
   // ── ۲. احراز هویت از Bearer token ──
   const token = extractBearerToken(opts?.req);
-  if (!token) return { user: null, shop };
+  if (!token) return { user: null, shop, reqInfo };
 
   try {
     const payload = await verifyToken(token);
@@ -100,7 +109,7 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
       select: { id: true, expiresAt: true, revokedAt: true },
     });
     if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
-      return { user: null, shop };
+      return { user: null, shop, reqInfo };
     }
 
     // ۲.۲ کاربر باید موجود و هم‌نسخه با توکن باشد (tokenVersion → ابطال جهانی)
@@ -118,7 +127,7 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
       },
     });
     if (!user || user.tokenVersion !== payload.tokenVersion) {
-      return { user: null, shop };
+      return { user: null, shop, reqInfo };
     }
 
     return {
@@ -135,9 +144,10 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
         actorId: payload.actorId,
       },
       shop,
+      reqInfo,
     };
   } catch {
     // توکن نامعتبر/منقضی/خراب → مهمان (نه خطا — الگوی درست برای publicProcedure ها)
-    return { user: null, shop };
+    return { user: null, shop, reqInfo };
   }
 };

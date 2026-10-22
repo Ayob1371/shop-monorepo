@@ -11,6 +11,8 @@ const ROLE_HIERARCHY: Record<SystemRole, number> = {
   MANAGER: 50,
   CASHIER: 10,
   WAITER: 10,
+  KITCHEN: 10,
+  SUPPORT: 10,
   SUPER_ADMIN: 1000,
   CUSTOMER: 0,
 };

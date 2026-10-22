@@ -17,7 +17,22 @@ import { parseWarehouseIds } from '../domain/warehouseScope';
 export const authRouter = {
   login: publicProcedure                                  
     .input(z.object({ email: z.string().email(), password: z.string().min(8) }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      // لاگ ورود — هر تلاش (موفق/ناموفق) ثبت می‌شود؛ خطای لاگ هرگز login را نمی‌شکند
+      const audit = (ok: boolean, userId?: string, role?: string, reason?: string) =>
+        prisma.loginAudit
+          .create({
+            data: {
+              email: input.email,
+              userId,
+              role,
+              ok,
+              reason,
+              ip: ctx.reqInfo?.ip ?? null,
+              userAgent: ctx.reqInfo?.userAgent ?? null,
+            },
+          })
+          .catch(() => null);
       try {
         const user = await AuthService.validateUser(input.email, input.password);
         const expiresAt = new Date(Date.now() + SESSION_EXPIRY_MS);
@@ -29,8 +44,12 @@ export const authRouter = {
           warehouseIds: parseWarehouseIds(user.warehouseIds),
           tokenVersion: user.tokenVersion
         }, expiresAt);
+        audit(true, user.id, user.role);
         return { token: jwt, user: { id: user.id, email: user.email, role: user.role, warehouseIds: parseWarehouseIds(user.warehouseIds) } };
-      } catch (e) { throw mapAuthErrorToTRPC(e); }
+      } catch (e) {
+        audit(false, undefined, undefined, e instanceof Error ? e.message.slice(0, 120) : 'UNKNOWN');
+        throw mapAuthErrorToTRPC(e);
+      }
     }),
 
   // Fix: از authedProcedure (فقط نیاز به لاگین) استفاده می‌کند، نه
