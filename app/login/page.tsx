@@ -6,5 +6,7 @@ export const metadata: Metadata = {
 };
 
 export default function LoginPage() {
-  return <AuthPanel redirectAfterLogin="/" />;
+  // No forced redirect: roleLanding sends each staff role to their own
+  // surface (pos/kitchen/admin/…) and customers to the storefront.
+  return <AuthPanel />;
 }

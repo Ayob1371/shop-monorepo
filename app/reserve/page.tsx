@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { SiteNav } from '@ui';
 import { ReserveView } from '@/app/_modules/reservation';
 
 export const metadata: Metadata = {
@@ -6,5 +7,10 @@ export const metadata: Metadata = {
 };
 
 export default function ReservePage() {
-  return <ReserveView />;
+  return (
+    <>
+      <SiteNav />
+      <ReserveView />
+    </>
+  );
 }

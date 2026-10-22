@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { StaffGate } from '@/app/_modules/auth';
 import { AdminView } from '@/app/_modules/admin';
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminView />;
+  return (
+    <StaffGate>
+      <AdminView />
+    </StaffGate>
+  );
 }

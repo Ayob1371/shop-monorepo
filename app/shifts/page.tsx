@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { StaffGate } from '@/app/_modules/auth';
 import { ShiftsView } from '@/app/_modules/shifts';
 
 export const metadata: Metadata = {
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function ShiftsPage() {
-  return <ShiftsView />;
+  return (
+    <StaffGate>
+      <ShiftsView />
+    </StaffGate>
+  );
 }

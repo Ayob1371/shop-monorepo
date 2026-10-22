@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { SiteNav } from '@ui';
 import { SupportView } from '@/app/_modules/support';
 
 export const metadata: Metadata = {
@@ -7,5 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default function SupportPage() {
-  return <SupportView />;
+  return (
+    <>
+      <SiteNav />
+      <SupportView />
+    </>
+  );
 }

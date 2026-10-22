@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { SiteNav } from '@ui';
 import { ClubView } from '@/app/_modules/club';
 
 export const metadata: Metadata = {
@@ -7,5 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default function ClubPage() {
-  return <ClubView />;
+  return (
+    <>
+      <SiteNav />
+      <ClubView />
+    </>
+  );
 }

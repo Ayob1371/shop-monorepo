@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { SiteNav } from '@ui';
 import { OrdersView } from '@/app/_modules/orders';
 
 export const metadata: Metadata = {
@@ -6,5 +7,10 @@ export const metadata: Metadata = {
 };
 
 export default function OrdersPage() {
-  return <OrdersView />;
+  return (
+    <>
+      <SiteNav />
+      <OrdersView />
+    </>
+  );
 }

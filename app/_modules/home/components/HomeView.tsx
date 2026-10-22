@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { cx, dirOf, useLang } from '@ui';
+import { cx, dirOf, SiteNav, useLang } from '@ui';
 import { TableBanner } from '@dinein';
 import { getHomeStrings } from '../lib/i18n';
 import type { MenuItemView } from '../data/menu';
@@ -38,6 +38,8 @@ export function HomeView() {
 
       <div className="relative z-10">
         <HomeHeader />
+        {/* Quick links strip — every public surface one tap away. */}
+        <SiteNav sticky={false} />
         <TableBanner />
 
         <div className={cx('mx-auto w-full max-w-md px-4 lg:max-w-5xl', styles.contentPad ?? '')}>

@@ -1,0 +1,72 @@
+/* SiteNav — slim quick-nav strip. Theme-aware: only CSS variables, so the
+   sea (default) and bagh themes both style it correctly with zero JS. */
+
+.bar {
+  z-index: 40;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.sticky {
+  position: sticky;
+  top: 0;
+}
+
+.inline {
+  position: relative;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 12px;
+  scrollbar-width: none;
+}
+
+.row::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-ink);
+  white-space: nowrap;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.chip:hover {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.chipActive {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--color-brand-contrast);
+  box-shadow: 0 4px 12px var(--glow-soft);
+}
+
+.chipActive:hover {
+  background: var(--color-brand-strong);
+  color: var(--color-brand-contrast);
+}

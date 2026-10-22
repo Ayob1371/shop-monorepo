@@ -28,7 +28,24 @@ const listeners = new Set<() => void>();
 
 function setState(next: SessionState): void {
   state = next;
+  syncRoleCookie(next);
   for (const listener of listeners) listener();
+}
+
+/**
+ * Keeps the lightweight `aram_role` cookie in lockstep with the session.
+ * The token itself lives in localStorage, invisible to the edge — this
+ * cookie is what middleware.ts reads to keep staff surfaces closed to the
+ * general public. Cleared on guest, refreshed on every authenticated
+ * state change (bootstrap, login, role change).
+ */
+function syncRoleCookie(next: SessionState): void {
+  if (typeof document === 'undefined') return;
+  if (next.status === 'authenticated') {
+    document.cookie = `aram_role=${encodeURIComponent(next.user.role)}; path=/; max-age=604800; samesite=lax`;
+  } else {
+    document.cookie = 'aram_role=; path=/; max-age=0; samesite=lax';
+  }
 }
 
 function subscribe(listener: () => void): () => void {
