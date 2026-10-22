@@ -8,6 +8,7 @@ import { useOrders, type OrderRecord } from '../hooks/useOrders';
 import { getOrdersStrings } from '../lib/i18n';
 import { trackingStage } from '../lib/tracking';
 import { OrderTracker } from './OrderTracker';
+import { DeliveryRating } from './DeliveryRating';
 
 /** Order hub — live tracker on top, history below. Bilingual, RTL-aware. */
 export function OrdersView() {
@@ -194,6 +195,9 @@ function HistoryCard({ order, lang }: { order: OrderRecord; lang: Lang }) {
           <span className="text-xs text-ink-muted">{t.currency}</span>
         </p>
       </div>
+
+      {/* امتیاز به ارسال — سفارش‌های پیک‌دارِ تمام‌شده (درخواست مالک) */}
+      {order.channel === 'delivery' && <DeliveryRating order={order} t={t} />}
     </li>
   );
 }

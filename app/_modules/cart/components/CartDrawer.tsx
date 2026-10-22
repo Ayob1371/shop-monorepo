@@ -27,6 +27,7 @@ import {
   type GeoStatus,
 } from '../data/address';
 import { placeOrder } from '@orders';
+import { earnOrderPoints, getCachedMember } from '@club';
 import { useTableContext } from '@dinein';
 import { getCartStrings } from '../lib/i18n';
 import styles from './cart.module.css';
@@ -124,6 +125,11 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
     setPlacedId(order.id);
     clearCart();
     setStep('done');
+    // باشگاه آرام: امتیاز سفارش برای اعضا — بی‌صدا و بدون وقفه
+    const member = getCachedMember();
+    if (member) {
+      earnOrderPoints(member.phone, order.id, order.total).catch(() => undefined);
+    }
   }
 
   return (
@@ -176,6 +182,13 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
               </p>
             )}
             <p className="text-xs text-ink-muted">{t.orderNote}</p>
+            <button
+              type="button"
+              onClick={() => router.push(`/receipt/${encodeURIComponent(placedId ?? '')}?auto=1`)}
+              className="mt-2 h-10 w-full rounded-2xl border border-line bg-surface text-sm font-bold text-ink transition-transform active:scale-[0.98]"
+            >
+              🖨️ چاپ فاکتور
+            </button>
             <button
               type="button"
               onClick={() => {

@@ -1,0 +1,200 @@
+/* مدیریت پرسنل آرام — میز مدیریتی تمیز و جدی */
+
+.page {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 16px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.subtitle {
+  color: var(--color-ink-muted);
+  font-size: 0.85rem;
+  margin-top: 2px;
+}
+
+.tabs {
+  display: inline-flex;
+  gap: 6px;
+  background: var(--color-surface-2);
+  padding: 5px;
+  border-radius: 14px;
+  width: fit-content;
+}
+
+.tab, .tabActive {
+  border: none;
+  background: transparent;
+  padding: 8px 18px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tabActive {
+  background: var(--color-card);
+  color: var(--color-ink);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.notice {
+  padding: 18px;
+  text-align: center;
+}
+
+.notice strong { color: var(--color-ink); }
+.notice p { color: var(--color-ink-muted); font-size: 0.88rem; margin: 6px 0 0; }
+.notice a { color: var(--color-brand-strong); }
+
+.formCard {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.formCard h2 {
+  font-size: 1rem;
+  color: var(--color-ink);
+  margin: 0;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.selectLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--color-ink-muted);
+}
+
+.select {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.okMsg { color: var(--color-success); font-size: 0.84rem; margin: 0; }
+.errMsg { color: var(--color-danger); font-size: 0.84rem; margin: 0; }
+
+.peopleList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.peopleRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+}
+
+.peopleMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+}
+
+.peopleMain strong { color: var(--color-ink); font-size: 0.92rem; }
+
+.peopleEmail {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+  font-family: ui-monospace, monospace;
+}
+
+.peopleMeta {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+  margin-inline-start: auto;
+}
+
+.filterRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+  width: fit-content;
+  cursor: pointer;
+}
+
+.auditList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auditRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.auditFail {
+  background: color-mix(in srgb, var(--color-danger) 6%, var(--color-card));
+  border-color: color-mix(in srgb, var(--color-danger) 30%, var(--color-line));
+}
+
+.auditEmail {
+  font-family: ui-monospace, monospace;
+  color: var(--color-ink);
+  min-width: 140px;
+}
+
+.auditMeta {
+  color: var(--color-ink-muted);
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+}
+
+.auditReason {
+  font-size: 0.72rem;
+  color: var(--color-danger);
+}
+
+.note {
+  color: var(--color-ink-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}

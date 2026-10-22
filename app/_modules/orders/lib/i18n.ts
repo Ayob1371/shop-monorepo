@@ -33,6 +33,12 @@ export interface OrdersStrings {
   etaDone: string;
   etaToReady: string;
   thumbAlt: (name: string) => string;
+  /* delivery rating (owner request: rate the courier like the food) */
+  rateTitle: string;
+  rateSub: string;
+  rateComment: string;
+  rateSubmit: string;
+  rateDone: string;
 }
 
 const STRINGS: Record<Lang, OrdersStrings> = {
@@ -113,6 +119,11 @@ const STRINGS: Record<Lang, OrdersStrings> = {
     etaDone: 'سفارش کامل شد',
     etaToReady: 'تا آماده شدن',
     thumbAlt: (name) => `عکس ${name}`,
+    rateTitle: 'پیک آرام چطور بود؟',
+    rateSub: 'به ارسال این سفارش ستاره بدهید — مثل غذاهای منو',
+    rateComment: 'اگر دوست دارید، چند کلمه هم درباره ارسال بنویسید…',
+    rateSubmit: 'ثبت امتیاز ارسال',
+    rateDone: 'ممنون از همراهی‌تان! نظرتان ثبت شد',
   },
   en: {
     title: 'My Orders',
@@ -191,6 +202,11 @@ const STRINGS: Record<Lang, OrdersStrings> = {
     etaDone: 'Order complete',
     etaToReady: 'until ready',
     thumbAlt: (name) => `${name} photo`,
+    rateTitle: 'How was our courier?',
+    rateSub: 'Rate this delivery — just like the menu dishes',
+    rateComment: 'Optional — a few words about the delivery…',
+    rateSubmit: 'Submit delivery rating',
+    rateDone: 'Thanks! Your feedback is recorded',
   },
 };
 

@@ -1,0 +1,194 @@
+/* پشتیبانی آرام — آرام و قابل‌اعتماد */
+
+.page {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 24px 16px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.subtitle {
+  color: var(--color-ink-muted);
+  font-size: 0.85rem;
+  margin-top: 2px;
+}
+
+.formCard {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.formCard h2 { font-size: 1.05rem; color: var(--color-ink); margin: 0; }
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.textarea {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink);
+  padding: 12px;
+  font: inherit;
+  resize: vertical;
+}
+
+.formMsg {
+  color: var(--color-success);
+  font-size: 0.84rem;
+  margin: 0;
+}
+
+.sectionTitle {
+  font-size: 1.05rem;
+  color: var(--color-ink);
+  margin-bottom: 12px;
+}
+
+.trackBar {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.trackBar > :first-child { min-width: 240px; }
+
+.empty {
+  color: var(--color-ink-muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+.ticketList {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ticket {
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.ticketHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ticketHead strong { color: var(--color-ink); }
+
+.ticketTime {
+  margin-inline-start: auto;
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+}
+
+.ticketMsg {
+  color: var(--color-ink);
+  font-size: 0.88rem;
+  line-height: 1.8;
+  margin: 10px 0;
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.replyStaff, .replyCustomer {
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.84rem;
+  max-width: 85%;
+}
+
+.replyStaff {
+  background: var(--color-brand-soft);
+  border: 1px solid var(--color-line);
+  margin-inline-start: auto;
+}
+
+.replyCustomer {
+  background: var(--color-surface-2);
+}
+
+.replyAuthor {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--color-ink-muted);
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.replyStaff p, .replyCustomer p {
+  margin: 0;
+  color: var(--color-ink);
+  line-height: 1.7;
+}
+
+.replyStaff time, .replyCustomer time {
+  display: block;
+  font-size: 0.66rem;
+  color: var(--color-ink-muted);
+  margin-top: 4px;
+}
+
+.replyBar {
+  display: flex;
+  gap: 8px;
+}
+
+.replyInput {
+  flex: 1;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink);
+  padding: 10px 12px;
+  font: inherit;
+}
+
+.rateZone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  color: var(--color-ink-muted);
+  padding-top: 8px;
+}
+
+.rated {
+  color: var(--color-success);
+  font-weight: 700;
+}

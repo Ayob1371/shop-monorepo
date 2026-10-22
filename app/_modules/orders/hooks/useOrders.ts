@@ -127,6 +127,11 @@ export function placeOrder(input: PlaceOrderInput): OrderRecord {
   return order;
 }
 
+/** Looks up one placed order by id — used by the receipt/track surfaces. */
+export function getOrderById(id: string): OrderRecord | null {
+  return getAll().find((order) => order.id === id) ?? null;
+}
+
 export function useOrders(): { orders: OrderRecord[]; count: number } {
   const orders = useSyncExternalStore(subscribe, getAll, () => EMPTY);
   return { orders, count: orders.length };

@@ -12,6 +12,8 @@ export type StaffRole =
   | 'MANAGER'
   | 'CASHIER'
   | 'WAITER'
+  | 'KITCHEN'
+  | 'SUPPORT'
   | 'INVENTORY_MANAGER';
 
 const ROLE_LANDING: Record<StaffRole, string> = {
@@ -20,6 +22,8 @@ const ROLE_LANDING: Record<StaffRole, string> = {
   MANAGER: '/admin',
   CASHIER: '/pos',
   WAITER: '/kitchen',
+  KITCHEN: '/kitchen',
+  SUPPORT: '/support',
   INVENTORY_MANAGER: '/inventory',
 };
 

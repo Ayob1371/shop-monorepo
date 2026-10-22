@@ -12,4 +12,5 @@ export { Input, type InputProps } from './Input';
 export { LanguageToggle, type LanguageToggleProps } from './LanguageToggle';
 export { LiveClock } from './LiveClock';
 export { Spinner, type SpinnerProps, type SpinnerSize } from './Spinner';
+export { StarRating, type StarRatingProps } from './StarRating';
 export { ThemeToggle } from './ThemeToggle';

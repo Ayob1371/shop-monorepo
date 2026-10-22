@@ -1,0 +1,11 @@
+import type { Metadata } from 'next';
+import { ClubView } from '@/app/_modules/club';
+
+export const metadata: Metadata = {
+  title: 'باشگاه مشتریان آرام',
+  description: 'عضویت ویژه رستوران سنتی آرام — امتیاز، گردونه شانس، کوپن و پیشنهادهای اختصاصی',
+};
+
+export default function ClubPage() {
+  return <ClubView />;
+}

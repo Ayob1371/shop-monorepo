@@ -1,0 +1,41 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  direction: ltr;
+}
+
+.star {
+  position: relative;
+  color: var(--color-line);
+  line-height: 1;
+  user-select: none;
+}
+
+/* پرشوی گرادیانی با متغیر --fill (۰ تا ۱) */
+.star::before {
+  content: '★';
+  position: absolute;
+  inset: 0;
+  color: var(--color-warning);
+  clip-path: inset(0 calc((1 - var(--fill, 0)) * 100%) 0 0);
+}
+
+.interactive .star {
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.interactive .star:hover {
+  transform: scale(1.18);
+}
+
+.count {
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+  margin-inline-start: 4px;
+}
+
+.sm .star { font-size: 0.85rem; }
+.md .star { font-size: 1.15rem; }
+.lg .star { font-size: 1.7rem; }
