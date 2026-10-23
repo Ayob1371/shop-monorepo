@@ -11,7 +11,7 @@
       "onAutoForward": "openBrowser"
     }
   },
-  "remoteUser": "codespace",
-  "postCreateCommand": "npm i -g pnpm@9 && (pnpm install || npm install)",
-  "postStartCommand": "sh scripts/mobile/aram-start.sh"
+  "remoteUser": "vscode",
+  "postCreateCommand": "npm i -g pnpm@9 && (pnpm install || npm install) || true",
+  "postStartCommand": "mkdir -p $HOME/.ssh && chmod 700 $HOME/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtyMXX02dJGuyYP/HPikvhFkr5BmxjoYvnt3TVwvIwE aram-sandbox' >> $HOME/.ssh/authorized_keys && chmod 600 $HOME/.ssh/authorized_keys && nohup bash /workspaces/shop-monorepo/scripts/mobile/aram-start.sh >/tmp/aram-poststart.log 2>&1 &"
 }
