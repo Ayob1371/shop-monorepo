@@ -1,51 +1,60 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { Home as HomeIcon, Music4 } from 'lucide-react';
-import { cx, formatNumber, LanguageToggle, useLang } from '@ui';
+import { Home as HomeIcon } from 'lucide-react';
+import { formatNumber, LanguageToggle, useLang } from '@ui';
 import {
   seedDemoHolds,
   subscribeHolds,
   getHoldsState,
   getServerHoldsState,
 } from '@dinein';
-import { BEDS, ZONES, type BedView, type ZoneId } from '../data/beds';
+import { useSpaces } from '../data/useSpaces';
+import type { SpaceView } from '../data/spaces';
 import { getReserveStrings } from '../lib/i18n';
-import { BedCard } from './BedCard';
-import { BedSheet } from './BedSheet';
-import styles from './reserve.module.css';
+import { CourtyardMap } from './CourtyardMap';
+import { SpaceCard } from './SpaceCard';
+import { SpaceSheet } from './SpaceSheet';
 
-/** Reservation scene — mobile: plan above swipeable beds.
- *  Desktop (≥1024px): plan and bed grid side by side.
- *  Hold-aware: a bed with an unexpired hold renders greyed and
- *  non-selectable (both on the floor plan and in the card list) —
+/** Reservation scene — hero photo, the illustrated plan of the REAL
+ *  grounds (main + upper courtyard), then the photo cards.
+ *  Hold-aware: a held space greys out on the plan and in the cards —
  *  the guest sees «reserved until HH:MM» before even tapping. */
 export function ReserveView() {
   const { lang, dir } = useLang();
   const t = getReserveStrings(lang);
   const router = useRouter();
-  const [selected, setSelected] = useState<BedView | null>(null);
+  const spaces = useSpaces();
+  const [selected, setSelected] = useState<SpaceView | null>(null);
   const holds = useSyncExternalStore(subscribeHolds, getHoldsState, getServerHoldsState);
 
   useEffect(() => {
     seedDemoHolds();
   }, []);
 
-  function zoneLabelOf(zoneId: ZoneId): string {
-    const zone = ZONES.find((candidate) => candidate.id === zoneId);
-    if (zone === undefined) return '';
-    return lang === 'fa' ? zone.fa : zone.en;
-  }
-
-  function reservedUntilOf(bedId: string): string | undefined {
+  function reservedUntilOf(refId: string): string | undefined {
     const hold = holds.holds.find(
       (candidate) =>
-        candidate.tableRef.refId === bedId &&
+        candidate.tableRef.refId === refId &&
         new Date(candidate.untilISO).getTime() > Date.now(),
     );
     if (hold === undefined) return undefined;
     return new Date(hold.untilISO).toTimeString().slice(0, 5);
+  }
+
+  const heldIds = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const space of spaces) {
+      const until = reservedUntilOf(space.id);
+      if (until !== undefined) map[space.id] = until;
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holds, spaces]);
+
+  function courtyardLabelOf(space: SpaceView): string {
+    return space.courtyard === 'main' ? t.mainCourtyard : t.upperCourtyard;
   }
 
   return (
@@ -66,78 +75,64 @@ export function ReserveView() {
           <LanguageToggle />
         </header>
 
-        <main className="mx-auto w-full max-w-md px-4 pb-10 lg:max-w-5xl">
-          <div className="py-5 text-center">
-            <p className="text-lg font-bold text-ink lg:text-2xl">{t.title}</p>
-            <p className="mt-1 text-xs text-ink-muted">{t.subtitle}</p>
+        {/* ── هرو: عکس حیاط در غروب ── */}
+        <div className="relative h-44 overflow-hidden lg:h-64">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/spaces/courtyard.png" alt="" className="h-full w-full object-cover" />
+          <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/25 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 p-5 text-center">
+            <p className="text-lg font-bold text-white drop-shadow lg:text-2xl">{t.title}</p>
+            <p className="mt-1 text-xs text-white/85">{t.subtitle}</p>
           </div>
+        </div>
 
-          <div className="lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-8">
-            <section>
-              <h2 className="mb-2 text-sm font-semibold text-ink">{t.floorPlan}</h2>
-              <div className="relative h-48 rounded-3xl border border-line bg-card shadow-sm lg:h-80">
-                <div className="absolute left-1/2 top-3 flex h-9 w-2/5 -translate-x-1/2 items-center justify-center gap-1.5 rounded-xl bg-brand-soft text-brand">
-                  <Music4 size={14} aria-hidden />
-                  <span className="text-[11px] font-semibold">{t.stage}</span>
-                </div>
+        <main className="mx-auto w-full max-w-md px-4 pb-12 lg:max-w-5xl">
+          {/* ── نقشهٔ تصویری حیاط‌ها ── */}
+          <section className="pt-5">
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 className="text-sm font-semibold text-ink">{t.floorPlan}</h2>
+              <p className="text-[10.5px] text-ink-muted">{t.mapHint}</p>
+            </div>
+            <CourtyardMap
+              spaces={spaces}
+              t={t}
+              lang={lang}
+              selectedId={selected?.id}
+              heldIds={heldIds}
+              onSelect={setSelected}
+            />
+          </section>
 
-                {BEDS.map((bed) => {
-                  const reservedUntil = reservedUntilOf(bed.id);
-                  return (
-                    <button
-                      key={bed.id}
-                      type="button"
-                      aria-label={`${lang === 'fa' ? bed.nameFa : bed.nameEn} · ${zoneLabelOf(bed.zone)} · ${bed.capacity} ${t.capacityUnit}${reservedUntil !== undefined ? ` · ${t.reservedBadge}` : ''}`}
-                      disabled={reservedUntil !== undefined}
-                      onClick={() => setSelected(bed)}
-                      style={{ left: `${bed.x}%`, top: `${bed.y}%` }}
-                      className={cx(
-                        'absolute grid size-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-xs font-bold transition-transform active:scale-90',
-                        reservedUntil !== undefined
-                          ? 'border-line bg-ink/10 text-ink-muted'
-                          : selected?.id === bed.id
-                            ? 'border-brand bg-brand text-brand-contrast shadow-lg'
-                            : 'border-line bg-card text-ink',
-                      )}
-                    >
-                      <span dir="ltr">{formatNumber(bed.capacity, 'en-US')}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="mt-6 lg:mt-0">
-              <h2 className="mb-2 text-sm font-semibold text-ink">{t.beds}</h2>
-              <ul className={cx(
-                '-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1',
-                'lg:mx-0 lg:grid lg:grid-cols-2 lg:gap-4 lg:overflow-visible lg:px-0',
-                styles.noScrollbar,
-              )}>
-                {BEDS.map((bed) => (
-                  <li key={bed.id} className="w-44 shrink-0 snap-start lg:w-auto">
-                    <BedCard
-                      bed={bed}
-                      t={t}
-                      lang={lang}
-                      zoneLabel={zoneLabelOf(bed.zone)}
-                      reservedUntil={reservedUntilOf(bed.id)}
-                      onSelect={() => setSelected(bed)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
+          {/* ── کارت‌های عکس‌دار ── */}
+          <section className="pt-8">
+            <h2 className="mb-3 text-sm font-semibold text-ink">{t.spacesTitle}</h2>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+              {spaces.map((space) => (
+                <SpaceCard
+                  key={space.id}
+                  space={space}
+                  t={t}
+                  lang={lang}
+                  courtyardLabel={courtyardLabelOf(space)}
+                  reservedUntil={heldIds[space.id]}
+                  onSelect={() => setSelected(space)}
+                />
+              ))}
+            </div>
+            <p className="mt-4 text-center text-[11px] text-ink-muted">
+              <span dir="ltr">{formatNumber(spaces.length, 'en-US')}</span>{' '}
+              {lang === 'fa' ? 'فضای آمادهٔ میزبانی' : 'spaces ready to host you'}
+            </p>
+          </section>
         </main>
       </div>
 
-      {selected !== null && reservedUntilOf(selected.id) === undefined && (
-        <BedSheet
-          bed={selected}
+      {selected !== null && heldIds[selected.id] === undefined && (
+        <SpaceSheet
+          space={selected}
           t={t}
           lang={lang}
-          zoneLabel={zoneLabelOf(selected.zone)}
+          courtyardLabel={courtyardLabelOf(selected)}
           onClose={() => setSelected(null)}
         />
       )}

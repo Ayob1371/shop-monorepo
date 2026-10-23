@@ -725,3 +725,19 @@ model LoginAudit {
   @@index([email])
   @@index([createdAt])
 }
+
+// فضاهای رزروپذیر آرام (آلاچیق‌ها، کابین‌های شیشه‌ای، تخت‌ها) —
+// عکس/توضیح/ظرفیت توسط مدیریت از پنل ویرایش می‌شود؛ id همان refId
+// رجیستری dine-in است (g1, gg6, bed-1, open-2 …)
+model CourtyardSpace {
+  id        String   @id
+  kind      String
+  nameFa    String
+  nameEn    String
+  descFa    String   @default("")
+  descEn    String   @default("")
+  capacity  Int      @default(4)
+  photos    Json     @default("[]")
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}

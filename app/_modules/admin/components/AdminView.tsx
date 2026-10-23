@@ -10,6 +10,7 @@ import {
   seedAdminDemo,
 } from '../data/analytics';
 import { ManageOrders } from './ManageOrders';
+import { ManageSpaces } from './ManageSpaces';
 import { SettingsForm } from './SettingsForm';
 import { getAdminStrings } from '../lib/i18n';
 import styles from './admin.module.css';
@@ -76,6 +77,16 @@ export function AdminView() {
       </section>
 
       <SettingsForm />
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{lang === 'fa' ? 'فضاهای رزرو — عکس و توضیح' : 'Reservation spaces — photos & copy'}</h2>
+        <p className={styles.note}>
+          {lang === 'fa'
+            ? 'عکس واقعی هر آلاچیق/تخت را آپلود کنید؛ توضیح و ظرفیت را تنظیم کنید. تغییرات بلافاصله در صفحه رزرو می‌آید.'
+            : 'Upload real photos per gazebo/bed, tune the copy and capacity. Changes appear on the reservation page instantly.'}
+        </p>
+        <ManageSpaces />
+      </section>
 
       <section className={styles.zone}>
         <h2 className={styles.heading}>{strings.manage.heading}</h2>

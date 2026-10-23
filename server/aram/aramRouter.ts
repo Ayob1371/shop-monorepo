@@ -7,10 +7,13 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { randomBytes } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import * as path from 'node:path';
 import { hash } from '@node-rs/argon2';
 import { Permission, SystemRole, CustomerTier, RatingTargetType, TicketState } from '@prisma/client';
 import { router, publicProcedure, authedProcedure, getRolePermissions } from '@shop/core';
 import { prisma } from '@shop/database';
+import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
 
 // ── هلپرها ──────────────────────────────────────────────────
 
@@ -599,6 +602,134 @@ export const aramRouter = router({
       .catch(() => [{ c: 0 }]);
     return { role: ctx.user.role, openTickets, pendingOrders, todayOrders, lowStock: Number(lowStock[0]?.c ?? 0) };
   }),
+
+  // ═══════════ فضاهای رزروپذیر (آلاچیق/تخت) — عکس و توضیح مدیریت ═══════════
+  spaces: router({
+    /** لیست عمومی — اگر جدول خالی بود از پیش‌فرض‌های ماژول رزرو بذر می‌شود */
+    list: publicProcedure.query(async () => {
+      const rows = await prisma.courtyardSpace.findMany({ orderBy: { id: 'asc' } });
+      if (rows.length > 0) return rows;
+      await prisma.courtyardSpace
+        .createMany({
+          data: SPACES_DEFAULTS.map((space) => ({
+            id: space.id,
+            kind: space.kind,
+            nameFa: space.nameFa,
+            nameEn: space.nameEn,
+            descFa: space.descFa,
+            descEn: space.descEn,
+            capacity: space.capacity,
+            photos: space.photos,
+            active: true,
+          })),
+        })
+        .catch(() => null);
+      return prisma.courtyardSpace.findMany({ orderBy: { id: 'asc' } });
+    }),
+
+    /** ذخیرهٔ ویرایش‌های مدیریت (نام/توضیح/ظرفیت/فعال) */
+    save: MANAGE_USERS
+      .input(
+        z.object({
+          id: z.string().min(1),
+          nameFa: z.string().min(1).max(80).optional(),
+          nameEn: z.string().min(1).max(80).optional(),
+          descFa: z.string().max(1200).optional(),
+          descEn: z.string().max(1200).optional(),
+          capacity: z.number().int().min(1).max(40).optional(),
+          active: z.boolean().optional(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const { id, ...data } = input;
+        const existing = await prisma.courtyardSpace.findUnique({ where: { id } });
+        if (existing === null) {
+          const base = SPACES_DEFAULTS.find((space) => space.id === id);
+          if (base === undefined) {
+            throw new TRPCError({ code: 'NOT_FOUND', message: 'فضایی با این شناسه نیست' });
+          }
+          return prisma.courtyardSpace.create({
+            data: {
+              id,
+              kind: base.kind,
+              nameFa: data.nameFa ?? base.nameFa,
+              nameEn: data.nameEn ?? base.nameEn,
+              descFa: data.descFa ?? base.descFa,
+              descEn: data.descEn ?? base.descEn,
+              capacity: data.capacity ?? base.capacity,
+              photos: base.photos,
+              active: data.active ?? true,
+            },
+          });
+        }
+        return prisma.courtyardSpace.update({ where: { id }, data });
+      }),
+
+    /** آپلود عکس — dataUrl (base64) از فرانت؛ فایل روی public/uploads/spaces */
+    addPhoto: MANAGE_USERS
+      .input(
+        z.object({
+          id: z.string().min(1),
+          dataUrl: z
+            .string()
+            .startsWith('data:image/')
+            .max(4_500_000, 'عکس بیش از حد بزرگ است (حداکثر ~۳ مگابایت)'),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const space = await prisma.courtyardSpace.findUnique({ where: { id: input.id } });
+        const base = space ?? SPACES_DEFAULTS.find((candidate) => candidate.id === input.id);
+        if (base === null || base === undefined) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'فضایی با این شناسه نیست' });
+        }
+        const commaAt = input.dataUrl.indexOf(',');
+        const mime = input.dataUrl.slice(5, input.dataUrl.indexOf(';')) || 'image/jpeg';
+        const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+        const fileName = `${input.id.replace(/[^a-z0-9-]/gi, '')}-${Date.now()}.${ext}`;
+        const dir = path.join(process.cwd(), 'public', 'uploads', 'spaces');
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, fileName), Buffer.from(input.dataUrl.slice(commaAt + 1), 'base64'));
+        const url = `/uploads/spaces/${fileName}`;
+        const photos = [...photoList(space?.photos), url];
+        const saved = await prisma.courtyardSpace.upsert({
+          where: { id: input.id },
+          create: {
+            id: input.id,
+            kind: base.kind,
+            nameFa: base.nameFa,
+            nameEn: base.nameEn,
+            descFa: base.descFa,
+            descEn: base.descEn,
+            capacity: base.capacity,
+            photos,
+            active: true,
+          },
+          update: { photos },
+        });
+        return { url, photos: photoList(saved.photos) };
+      }),
+
+    /** حذف یک عکس از گالری فضا */
+    removePhoto: MANAGE_USERS
+      .input(z.object({ id: z.string().min(1), url: z.string().min(1) }))
+      .mutation(async ({ input }) => {
+        const space = await prisma.courtyardSpace.findUnique({ where: { id: input.id } });
+        if (space === null) {
+          throw new TRPCError({ code: 'NOT_FOUND', message: 'فضایی با این شناسه نیست' });
+        }
+        const photos = photoList(space.photos).filter((candidate) => candidate !== input.url);
+        const saved = await prisma.courtyardSpace.update({ where: { id: input.id }, data: { photos } });
+        if (input.url.startsWith('/uploads/spaces/')) {
+          await fs.rm(path.join(process.cwd(), 'public', input.url)).catch(() => null);
+        }
+        return { photos: photoList(saved.photos) };
+      }),
+  }),
 });
+
+/** Prisma Json → string[] (safe). */
+function photoList(value: unknown): string[] {
+  return Array.isArray(value) ? (value as string[]) : [];
+}
 
 export type AramRouter = typeof aramRouter;

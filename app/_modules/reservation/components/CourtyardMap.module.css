@@ -1,0 +1,281 @@
+/* CourtyardMap — the illustrated plan of آرام's real grounds.
+   Fixed illustration palette on purpose: adobe/straw/wood/glass colours
+   describe the PHYSICAL architecture, so they stay warm in both themes. */
+
+.panel {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #d9c39a;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(circle at 18% 30%, rgba(180, 141, 90, 0.16), transparent 42%),
+    radial-gradient(circle at 80% 72%, rgba(180, 141, 90, 0.14), transparent 46%),
+    linear-gradient(160deg, #f4ead7 0%, #efe2c8 52%, #e9dabb 100%);
+  box-shadow: inset 0 0 0 6px #e3d0ab, inset 0 0 24px rgba(120, 84, 40, 0.14);
+}
+
+.panelUpper {
+  box-shadow:
+    inset 0 0 0 6px #dfe7ea,
+    inset 0 0 24px rgba(60, 110, 130, 0.14),
+    0 14px 30px rgba(30, 60, 90, 0.14);
+}
+
+.canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 10 / 9;
+}
+
+.canvasUpper {
+  aspect-ratio: 10 / 5.2;
+}
+
+/* ---- landmarks ---- */
+.landmark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  border-radius: 0.9rem;
+  text-align: center;
+}
+
+.lmWc {
+  background: repeating-linear-gradient(45deg, #cbd5e1 0 6px, #b8c4d4 6px 12px);
+  border: 1px solid #94a3b8;
+  color: #334155;
+}
+
+.lmEntrance {
+  background: linear-gradient(180deg, #b45309 0%, #92400e 100%);
+  border: 1px solid #78350f;
+  color: #fef3c7;
+  box-shadow: 0 6px 16px rgba(120, 53, 15, 0.35);
+}
+
+.lmStage {
+  background: linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%);
+  border: 1px solid #4c1d95;
+  color: #ede9fe;
+  box-shadow: 0 6px 18px rgba(91, 33, 182, 0.35);
+}
+
+.lmLabel {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 0 2px;
+}
+
+/* ---- bookable units ---- */
+.unit {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 0.8rem;
+  padding: 2px;
+  cursor: pointer;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.unit:active {
+  transform: scale(0.93);
+}
+
+.unit:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 8px 18px rgba(80, 50, 15, 0.25);
+}
+
+.unitSelected {
+  outline: 3px solid var(--color-brand);
+  outline-offset: 2px;
+  box-shadow: 0 10px 24px var(--glow-brand) !important;
+}
+
+.unitHeld {
+  filter: grayscale(0.9) opacity(0.55);
+  cursor: not-allowed;
+}
+
+.unitHeld:hover {
+  box-shadow: none;
+  filter: grayscale(0.9) opacity(0.55);
+}
+
+/* Adobe gazebo — کاه‌گلی + سقف چوبی تخت */
+.uGazebo {
+  background:
+    linear-gradient(180deg, rgba(146, 94, 42, 0.28) 0%, rgba(146, 94, 42, 0.05) 26%, transparent 30%),
+    repeating-linear-gradient(90deg, #ecd9b4 0 14px, #e4cd9f 14px 28px);
+  border: 1.5px solid #a97c3f;
+  color: #5b3d16;
+  box-shadow: inset 0 -8px 14px rgba(146, 94, 42, 0.16), 0 4px 10px rgba(120, 84, 40, 0.18);
+}
+
+/* Open pergola gazebo — باز */
+.uOpen {
+  background:
+    repeating-linear-gradient(90deg, rgba(146, 94, 42, 0.34) 0 4px, transparent 4px 12px),
+    #f6efdf;
+  border: 1.5px dashed #a97c3f;
+  color: #6b4a1d;
+}
+
+/* Glass cabin — شیشه‌ای */
+.uGlass {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.08) 38%, rgba(255, 255, 255, 0.35) 42%, rgba(255, 255, 255, 0.05) 100%),
+    rgba(14, 165, 233, 0.14);
+  border: 1.5px solid #0e7490;
+  color: #155e75;
+  backdrop-filter: blur(2px);
+  box-shadow: 0 6px 16px rgba(14, 116, 144, 0.22);
+}
+
+/* Traditional bed — جلیم سرخ */
+.uBed {
+  background:
+    repeating-linear-gradient(45deg, #b3402f 0 7px, #c86a4a 7px 12px, #e8d8b8 12px 15px);
+  border: 1.5px solid #7c2d12;
+  color: #fff7ed;
+  text-shadow: 0 1px 2px rgba(60, 20, 5, 0.55);
+  box-shadow: 0 5px 12px rgba(124, 45, 18, 0.28);
+}
+
+.unitNum {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.unitCap {
+  font-size: 8.5px;
+  font-weight: 600;
+  opacity: 0.85;
+  line-height: 1;
+}
+
+.lBadge {
+  position: absolute;
+  top: -7px;
+  inset-inline-end: -5px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #7c3aed;
+  color: #ede9fe;
+  font-size: 9px;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(76, 29, 149, 0.4);
+}
+
+.starBadge {
+  position: absolute;
+  top: -7px;
+  inset-inline-end: -5px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #f59e0b;
+  color: #78350f;
+  box-shadow: 0 2px 6px rgba(120, 53, 15, 0.4);
+}
+
+.heldBadge {
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 3px;
+  display: grid;
+  place-items: center;
+}
+
+/* ---- decoration ---- */
+.tree {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 32%, #86c38a, #5d9c63 62%, #4c8453);
+  box-shadow: 0 4px 10px rgba(60, 100, 60, 0.3), inset -4px -6px 10px rgba(30, 70, 35, 0.25);
+}
+
+.string {
+  position: absolute;
+  border-top: 2px dotted rgba(146, 94, 42, 0.5);
+  border-radius: 50%;
+}
+
+/* ---- steps connector ---- */
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  color: #8a6a3a;
+}
+
+.stepBox {
+  display: flex;
+  gap: 3px;
+}
+
+.stepTread {
+  width: 26px;
+  height: 7px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #d9c39a, #c3a877);
+  border: 1px solid #a97c3f;
+}
+
+/* ---- legend ---- */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.legendChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.legendSwatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+.swGazebo {
+  background: repeating-linear-gradient(90deg, #ecd9b4 0 4px, #e4cd9f 4px 8px);
+  border: 1px solid #a97c3f;
+}
+
+.swOpen {
+  background: repeating-linear-gradient(90deg, rgba(146, 94, 42, 0.4) 0 2px, #f6efdf 2px 6px);
+  border: 1px dashed #a97c3f;
+}
+
+.swGlass {
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid #0e7490;
+}
+
+.swBed {
+  background: repeating-linear-gradient(45deg, #b3402f 0 4px, #e8d8b8 4px 6px);
+  border: 1px solid #7c2d12;
+}

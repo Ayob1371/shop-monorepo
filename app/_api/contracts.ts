@@ -132,7 +132,7 @@ export type PaymentMethod = 'online' | 'pos' | 'wallet';
 
 /* ── Dine-in context (dine-in) ─────────────────────────────── */
 
-export type TableKind = 'bed' | 'cabin';
+export type TableKind = 'bed' | 'cabin' | 'gazebo' | 'gazebo-open' | 'glass';
 
 export interface TableRefContract {
   kind: TableKind;

@@ -29,6 +29,18 @@ export interface ReserveStrings {
   contactRequired: string;
   reservedBadge: string;
   reservedUntil: (time: string) => string;
+  mainCourtyard: string;
+  upperCourtyard: string;
+  stepsBadge: string;
+  entrance: string;
+  restroom: string;
+  spacesTitle: string;
+  mapHint: string;
+  legendRoofed: string;
+  legendOpen: string;
+  legendGlass: string;
+  legendBed: string;
+  amenitiesLabel: string;
 }
 
 const STRINGS: Record<Lang, ReserveStrings> = {
@@ -58,6 +70,18 @@ const STRINGS: Record<Lang, ReserveStrings> = {
     contactRequired: 'نام و شماره تماس برای ثبت رزرو الزامی است',
     reservedBadge: 'رزرو شده',
     reservedUntil: (time) => `برای ساعت ${time}`,
+    mainCourtyard: 'حیاط اصلی',
+    upperCourtyard: 'حیاط دوم',
+    stepsBadge: 'دو پله بالاتر',
+    entrance: 'درب ورودی',
+    restroom: 'سرویس بهداشتی',
+    spacesTitle: 'آلاچیق‌ها و تخت‌ها',
+    mapHint: 'روی هر فضا بزنید تا عکس‌هایش را ببینید و رزرو کنید',
+    legendRoofed: 'مسقف کاه‌گلی',
+    legendOpen: 'باز رو به حیاط',
+    legendGlass: 'شیشه‌ای',
+    legendBed: 'تخت سنتی',
+    amenitiesLabel: 'ویژگی‌ها',
   },
   en: {
     title: 'Reserve a Bed',
@@ -85,6 +109,18 @@ const STRINGS: Record<Lang, ReserveStrings> = {
     contactRequired: 'Name and phone are required to reserve',
     reservedBadge: 'Reserved',
     reservedUntil: (time) => `until ${time}`,
+    mainCourtyard: 'Main Courtyard',
+    upperCourtyard: 'Upper Courtyard',
+    stepsBadge: 'Two steps up',
+    entrance: 'Entrance',
+    restroom: 'Restroom',
+    spacesTitle: 'Gazebos & Beds',
+    mapHint: 'Tap any space to see its photos and reserve it',
+    legendRoofed: 'Roofed adobe',
+    legendOpen: 'Open-air',
+    legendGlass: 'Glass cabin',
+    legendBed: 'Traditional bed',
+    amenitiesLabel: 'Amenities',
   },
 };
 

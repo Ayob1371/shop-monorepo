@@ -1,32 +1,29 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Minus, Plus, Users, X } from 'lucide-react';
+import { Check, ImageOff, Minus, Plus, Sparkles, Users, X } from 'lucide-react';
 import { getShopConfig } from '@contracts';
 import { cx, formatNumber, formatPrice, type Lang } from '@ui';
 import { DINE_IN_TABLES, createHold, untilForSlot } from '@dinein';
-import { TIME_SLOTS, type BedView } from '../data/beds';
+import { TIME_SLOTS, type SpaceView } from '../data/spaces';
 import type { ReserveStrings } from '../lib/i18n';
-import { BedArt } from './BedCard';
 import styles from './reserve.module.css';
 
-interface BedSheetProps {
-  bed: BedView;
+interface SpaceSheetProps {
+  space: SpaceView;
   t: ReserveStrings;
   lang: Lang;
-  zoneLabel: string;
+  courtyardLabel: string;
   onClose: () => void;
 }
 
 /**
- * Glass booking sheet — now a REAL reservation: contact info, the
- * stay question, and a hold created through the dine-in registry
- * (source: online-reservation). The deposit (shop-configurable) is
- * asked only for stays beyond the first hour and is mock-marked
- * «pay at arrival» — backend-v2 owns the real charge. bed.id IS the
+ * The booking sheet with the space's photo gallery, description and
+ * amenities on top of the real reservation flow (contact info, stay
+ * question, hold through the dine-in registry). space.id IS the
  * canonical refId since the registry alignment.
  */
-export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
+export function SpaceSheet({ space, t, lang, courtyardLabel, onClose }: SpaceSheetProps) {
   const [slot, setSlot] = useState<string>(TIME_SLOTS[0]);
   const [guests, setGuests] = useState(2);
   const [guestName, setGuestName] = useState('');
@@ -35,7 +32,11 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
   const [depositAmount, setDepositAmount] = useState(0);
   const [untilISO, setUntilISO] = useState('');
   const [confirmed, setConfirmed] = useState(false);
-  const name = lang === 'fa' ? bed.nameFa : bed.nameEn;
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const name = lang === 'fa' ? space.nameFa : space.nameEn;
+  const description = lang === 'fa' ? space.descFa : space.descEn;
+  const amenities = lang === 'fa' ? space.amenityFa : space.amenityEn;
+  const photos = space.photos.length > 0 ? space.photos : [];
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -51,7 +52,7 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
   const canConfirm = contactValid && stayingLong !== null;
 
   function confirmReservation(): void {
-    const tableRef = DINE_IN_TABLES.find((table) => table.refId === bed.id);
+    const tableRef = DINE_IN_TABLES.find((table) => table.refId === space.id);
     if (tableRef === undefined || canConfirm === false) return;
     const until = untilForSlot(slot);
     createHold({
@@ -84,7 +85,7 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
         aria-modal="true"
         aria-label={name}
         className={cx(
-          'relative w-full max-w-md rounded-t-3xl sm:rounded-3xl border-t border-line bg-card/95 p-5 pb-8 backdrop-blur-xl',
+          'relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl sm:rounded-3xl border-t border-line bg-card/95 p-5 pb-8 backdrop-blur-xl',
           styles.sheetIn,
         )}
       >
@@ -93,7 +94,7 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
           type="button"
           aria-label={t.close}
           onClick={onClose}
-          className="absolute end-4 top-4 grid size-8 place-items-center rounded-full border border-line bg-surface text-ink-muted transition-transform active:scale-90"
+          className="absolute end-4 top-4 z-10 grid size-8 place-items-center rounded-full border border-line bg-surface text-ink-muted transition-transform active:scale-90"
         >
           <X size={16} aria-hidden />
         </button>
@@ -127,20 +128,75 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
           </div>
         ) : (
           <>
-            <div className="relative h-32 overflow-hidden rounded-2xl">
-              <BedArt imageUrl={bed.imageUrl} />
+            {/* ── گالری عکس ── */}
+            <div className="relative h-44 overflow-hidden rounded-2xl bg-surface-2">
+              {photos.length > 0 ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={photos[Math.min(photoIdx, photos.length - 1)]}
+                  alt={name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="grid h-full w-full place-items-center text-ink-muted">
+                  <ImageOff size={22} aria-hidden />
+                </div>
+              )}
+              <span className="absolute start-3 top-3 rounded-full bg-ink/55 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+                {courtyardLabel}
+              </span>
             </div>
+            {photos.length > 1 && (
+              <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                {photos.map((url, index) => (
+                  <button
+                    key={`${url}-${index}`}
+                    type="button"
+                    aria-label={`${name} — ${t.amenitiesLabel} ${index + 1}`}
+                    aria-pressed={photoIdx === index}
+                    onClick={() => setPhotoIdx(index)}
+                    className={cx(
+                      'h-12 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-transform active:scale-95',
+                      photoIdx === index ? 'border-brand' : 'border-line opacity-70',
+                    )}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="mt-4 flex items-center justify-between gap-2">
               <h3 className="text-lg font-bold text-ink">{name}</h3>
-              <span className="shrink-0 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] text-brand">
-                {zoneLabel}
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand">
+                <Users size={12} aria-hidden />
+                <span dir="ltr">{formatNumber(space.capacity, 'en-US')}</span> {t.capacityUnit}
               </span>
             </div>
-            <p className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
-              <Users size={13} aria-hidden />
-              <span dir="ltr">{formatNumber(bed.capacity, 'en-US')}</span> {t.capacityUnit}
+
+            <p className="mt-2 text-xs leading-6 text-ink-muted" dir="auto">
+              {description}
             </p>
+
+            {amenities.length > 0 && (
+              <>
+                <p className="mt-3 flex items-center gap-1 text-xs font-semibold text-ink">
+                  <Sparkles size={12} aria-hidden className="text-brand" />
+                  {t.amenitiesLabel}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {amenities.map((amenity) => (
+                    <span
+                      key={amenity}
+                      className="rounded-full border border-line bg-surface px-2.5 py-1 text-[10.5px] font-medium text-ink"
+                    >
+                      {amenity}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
 
             <p className="mt-4 text-xs text-ink-muted">{t.slotsLabel}</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -181,8 +237,8 @@ export function BedSheet({ bed, t, lang, zoneLabel, onClose }: BedSheetProps) {
                 <button
                   type="button"
                   aria-label={`+ ${t.guestsLabel}`}
-                  disabled={guests === bed.capacity}
-                  onClick={() => setGuests((value) => Math.min(bed.capacity, value + 1))}
+                  disabled={guests === space.capacity}
+                  onClick={() => setGuests((value) => Math.min(space.capacity, value + 1))}
                   className="grid size-8 place-items-center rounded-full bg-brand text-brand-contrast transition-transform active:scale-90 disabled:opacity-40"
                 >
                   <Plus size={14} aria-hidden />

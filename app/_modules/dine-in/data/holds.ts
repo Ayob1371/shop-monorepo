@@ -82,7 +82,7 @@ export function seedDemoHolds(): void {
   if (seeded) return;
   seeded = true;
   const bed4 = lookupTable('bed-4');
-  const cabin1 = lookupTable('cabin-1');
+  const cabin1 = lookupTable('gg6');
   if (bed4 === undefined || cabin1 === undefined) return;
   state = {
     holds: [
