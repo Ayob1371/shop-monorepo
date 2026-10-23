@@ -195,3 +195,6 @@ export const MAIN_LANDMARKS: MapLandmark[] = [
 export function spaceById(id: string): SpaceView | undefined {
   return SPACES.find((space) => space.id === id);
 }
+
+/** DEMO slots — the admin schedule replaces these after the melt. */
+export const TIME_SLOTS: readonly string[] = ['19:00', '20:30', '22:00'] as const;
