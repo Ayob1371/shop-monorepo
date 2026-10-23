@@ -9,7 +9,7 @@ import { fetchSessionUser, MOBILE_PATTERN, normalizeMobileInput } from '../data/
 import { getAuthStrings } from '../i18n';
 import styles from './LoginForm.module.css';
 
-const PASSWORD_MIN_LENGTH = 8; // mirrors the backend zod contract
+const PASSWORD_MIN_LENGTH = 4; // mirrors the backend zod contract
 
 interface LoginFormProps {
   /** Fired exactly once after a successful login, carrying the hydrated

@@ -40,7 +40,7 @@ async function startSession(user: { id: string; role: string; warehouseIds: stri
 
 export const authRouter = {
   login: publicProcedure
-    .input(z.object({ mobile: z.string().min(4), password: z.string().min(8) }))
+    .input(z.object({ mobile: z.string().min(4), password: z.string().min(4) }))
     .mutation(async ({ input, ctx }) => {
       const mobile = normalizeMobile(input.mobile);
       // لاگ ورود — هر تلاش (موفق/ناموفق) ثبت می‌شود؛ خطای لاگ هرگز login را نمی‌شکند
