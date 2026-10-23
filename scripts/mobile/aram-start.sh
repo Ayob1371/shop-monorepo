@@ -8,15 +8,30 @@
 set -u
 cd /workspaces/shop-monorepo 2>/dev/null || cd "$(dirname "$0")/../.." || exit 1
 
-# --- [1] خودبه‌روزرسانی: یک‌بار re-exec بعد از pull ---
+# --- [0] کلید مهندس (اول از همه — حتی اگر pull هنگ کند ssh باز باشد) ---
+ARAM_PUBKEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtyMXX02dJGuyYP/HPikvhFkr5BmxjoYvnt3TVwvIwE aram-sandbox"
+mkdir -p "$HOME/.ssh" 2>/dev/null || true
+chmod 700 "$HOME/.ssh" 2>/dev/null || true
+touch "$HOME/.ssh/authorized_keys" 2>/dev/null || true
+chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
+grep -v "aram-sandbox" "$HOME/.ssh/authorized_keys" > "$HOME/.ssh/ak.tmp" 2>/dev/null || true
+mv "$HOME/.ssh/ak.tmp" "$HOME/.ssh/authorized_keys" 2>/dev/null || true
+echo "$ARAM_PUBKEY" >> "$HOME/.ssh/authorized_keys"
+
+# --- [1] خودبه‌روزرسانی زمان‌دار و غیرتعاملی: یک‌بار re-exec بعد از pull ---
 if [ -z "${ARAM_REEXECED:-}" ]; then
   export ARAM_REEXECED=1
+  export GIT_TERMINAL_PROMPT=0
+  export GIT_ASKPASS=/bin/true
+  T=""
+  if command -v timeout >/dev/null 2>&1; then T="timeout 60"; fi
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     AUTH=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 2>/dev/null | tr -d '\n')
-    git -c "http.extraheader=Authorization: Basic $AUTH" pull --rebase --autostash >/dev/null 2>&1 \
-      || git pull --rebase --autostash >/dev/null 2>&1 || true
+    $T git -c "http.extraheader=Authorization: Basic $AUTH" -c credential.helper= pull --rebase --autostash >/dev/null 2>&1 || true
   else
-    git pull --rebase --autostash >/dev/null 2>&1 || true
+    $T git -c credential.helper= pull --rebase --autostash >/dev/null 2>&1 \
+      || $T git -c "http.extraheader=Authorization: Basic $(printf 'x-access-token:%s' "$(gh auth token 2>/dev/null)" | base64 2>/dev/null | tr -d '\n')" -c credential.helper= pull --rebase --autostash >/dev/null 2>&1 \
+      || true
   fi
   exec sh scripts/mobile/aram-start.sh
 fi
@@ -28,15 +43,6 @@ if command -v apk >/dev/null 2>&1; then PKG="apk"
 elif command -v apt-get >/dev/null 2>&1; then PKG="apt"
 fi
 echo "==> [2/8] pkg=$PKG user=$(id -un) node=$(command -v node >/dev/null 2>&1 && node -v || echo MISSING)"
-
-# --- [3] کلید مهندس (دسترسی ssh از راه دور) ---
-mkdir -p "$HOME/.ssh" 2>/dev/null || true
-chmod 700 "$HOME/.ssh" 2>/dev/null || true
-touch "$HOME/.ssh/authorized_keys" 2>/dev/null || true
-chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
-grep -v "aram-sandbox" "$HOME/.ssh/authorized_keys" > "$HOME/.ssh/ak.tmp" 2>/dev/null || true
-mv "$HOME/.ssh/ak.tmp" "$HOME/.ssh/authorized_keys" 2>/dev/null || true
-echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtyMXX02dJGuyYP/HPikvhFkr5BmxjoYvnt3TVwvIwE aram-sandbox" >> "$HOME/.ssh/authorized_keys"
 
 # --- [4] Node + pnpm در صورت نبود ---
 if ! command -v node >/dev/null 2>&1; then
