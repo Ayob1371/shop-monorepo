@@ -26,7 +26,7 @@ export function useSpaces(): SpaceView[] {
 
   useEffect(() => {
     let alive = true;
-    trpcClient.spaces.list
+    trpcClient.aram.spaces.list
       .query()
       .then((rows) => {
         if (!alive) return;

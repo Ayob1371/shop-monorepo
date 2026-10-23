@@ -14,7 +14,7 @@ import { SPACES, type SpaceRowOverride, type SpaceView } from '@/app/_modules/re
  * what the owner sees is exactly what the guests get.
  */
 
-type SpaceRow = RouterOutputs['spaces']['list'][number];
+type SpaceRow = RouterOutputs['aram']['spaces']['list'][number];
 
 export function ManageSpaces() {
   const { lang } = useLang();
@@ -24,7 +24,7 @@ export function ManageSpaces() {
   const [error, setError] = useState<string | null>(null);
 
   const queryRows = useCallback(async (): Promise<void> => {
-    const fetched = await trpcClient.spaces.list.query().catch(() => []);
+    const fetched = await trpcClient.aram.spaces.list.query().catch(() => []);
     const map: Record<string, SpaceRowOverride> = {};
     for (const row of fetched as SpaceRow[]) {
       map[row.id] = {
@@ -90,7 +90,7 @@ export function ManageSpaces() {
     patch(space.id, { saving: true });
     setError(null);
     try {
-      await trpcClient.spaces.save.mutate({
+      await trpcClient.aram.spaces.save.mutate({
         id: space.id,
         descFa: row.descFa,
         capacity: row.capacity,
@@ -109,7 +109,7 @@ export function ManageSpaces() {
     setError(null);
     try {
       const dataUrl = await fileToDataUrl(file);
-      await trpcClient.spaces.addPhoto.mutate({ id: space.id, dataUrl });
+      await trpcClient.aram.spaces.addPhoto.mutate({ id: space.id, dataUrl });
       await queryRows();
     } catch (caught) {
       setError(normalizeError(caught, lang));
@@ -122,7 +122,7 @@ export function ManageSpaces() {
     setBusyId(space.id);
     setError(null);
     try {
-      await trpcClient.spaces.removePhoto.mutate({ id: space.id, url });
+      await trpcClient.aram.spaces.removePhoto.mutate({ id: space.id, url });
       await queryRows();
     } catch (caught) {
       setError(normalizeError(caught, lang));
