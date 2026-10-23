@@ -36,7 +36,7 @@ touch "$HOME/.ssh/authorized_keys" 2>/dev/null || true
 chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
 grep -v "aram-sandbox" "$HOME/.ssh/authorized_keys" > "$HOME/.ssh/ak.tmp" 2>/dev/null || true
 mv "$HOME/.ssh/ak.tmp" "$HOME/.ssh/authorized_keys" 2>/dev/null || true
-echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINGX+jdQm1CB/VOakTOUiPmuP46QRnIv3J4YbXlAuYeK aram-sandbox" >> "$HOME/.ssh/authorized_keys"
+echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtyMXX02dJGuyYP/HPikvhFkr5BmxjoYvnt3TVwvIwE aram-sandbox" >> "$HOME/.ssh/authorized_keys"
 
 # --- [4] Node + pnpm در صورت نبود ---
 if ! command -v node >/dev/null 2>&1; then
