@@ -112,6 +112,12 @@ fi
   || npx prisma db push --schema packages/database/prisma/schema.prisma --skip-generate >/dev/null 2>&1 || true
 echo "    prisma: generate + db push انجام شد"
 
+# --- [6.5] مهاجرت موبایل: هر کاربر بدون شماره، یک شماره یکتا می‌گیرد (ادمین → 09120000000) ---
+if [ -f scripts/mobile/aram-migrate-mobile.mjs ]; then
+  node scripts/mobile/aram-migrate-mobile.mjs >/tmp/aram-migrate.log 2>&1 \
+    && echo "    migrate-mobile: انجام شد" || echo "    migrate-mobile: رد شد (لاگ: /tmp/aram-migrate.log)"
+fi
+
 # --- [7] سرور وب در tmux (fallback: nohup) ---
 RUNNER="nohup"
 if ! command -v tmux >/dev/null 2>&1; then
