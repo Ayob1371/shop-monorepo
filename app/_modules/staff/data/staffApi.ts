@@ -8,6 +8,7 @@ import { trpcClient } from '@api';
 export interface StaffUser {
   id: string;
   email: string;
+  mobile: string | null;
   name: string | null;
   role: string;
   createdAtISO: string;
@@ -53,6 +54,7 @@ export async function listStaff(): Promise<{ access: StaffAccess; users: StaffUs
       users: rows.map((u) => ({
         id: u.id,
         email: u.email,
+        mobile: u.mobile,
         name: u.name,
         role: u.role,
         createdAtISO: u.createdAt.toISOString(),
@@ -65,19 +67,19 @@ export async function listStaff(): Promise<{ access: StaffAccess; users: StaffUs
 }
 
 export async function createStaff(input: {
-  email: string;
+  mobile: string;
   name: string;
   password: string;
   role: string;
 }): Promise<{ ok: boolean; message: string }> {
   try {
     await trpcClient.aram.staff.create.mutate({
-      email: input.email,
+      mobile: input.mobile,
       name: input.name,
       password: input.password,
-      role: input.role as 'CASHIER' | 'WAITER' | 'KITCHEN' | 'SUPPORT' | 'INVENTORY_MANAGER' | 'MANAGER',
+      role: input.role as 'CASHIER' | 'WAITER' | 'KITCHEN' | 'SUPPORT' | 'INVENTORY_MANAGER' | 'MANAGER' | 'ADMIN' | 'SUPER_ADMIN',
     });
-    return { ok: true, message: `${roleFa(input.role)} جدید اضافه شد — می‌تواند با ایمیل و رمز وارد شود` };
+    return { ok: true, message: `${roleFa(input.role)} جدید اضافه شد — با شماره موبایل و رمز وارد می‌شود` };
   } catch (error) {
     return { ok: false, message: extractMessage(error) ?? 'ایجاد کاربر ناموفق بود' };
   }

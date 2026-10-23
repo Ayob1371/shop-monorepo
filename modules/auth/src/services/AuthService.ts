@@ -12,8 +12,9 @@ export class AuthService {
     return verify(hashedPassword, password, ARGON2_CONFIG);
   }
 
-  static async validateUser(email: string, password: string) {
-    const user = await prisma.user.findUnique({ where: { email } });
+  /** ورود با شماره موبایل — یوزرنیم کاربران همان شماره است (نه ایمیل). */
+  static async validateUser(mobile: string, password: string) {
+    const user = await prisma.user.findUnique({ where: { mobile } });
     if (!user) throw new UnauthorizedError('Invalid credentials');
 
     const valid = await this.verifyPassword(user.passwordHash, password);

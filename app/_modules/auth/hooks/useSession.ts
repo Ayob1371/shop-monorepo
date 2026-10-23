@@ -5,6 +5,7 @@ import {
   fetchSessionUser,
   login as loginRequest,
   logout as logoutRequest,
+  register as registerRequest,
   type SessionUser,
 } from '../data/authApi';
 
@@ -76,11 +77,25 @@ async function bootstrap(): Promise<void> {
 }
 
 /** Credential flow: persist token → hydrate the full session user → announce. */
-export async function login(email: string, password: string): Promise<void> {
-  await loginRequest(email, password);
+export async function login(mobile: string, password: string): Promise<void> {
+  await loginRequest(mobile, password);
   const user = await fetchSessionUser();
   if (user === null) {
     throw new Error('Session could not be established after login.');
+  }
+  setState({ status: 'authenticated', user });
+}
+
+/** Registration = auto-login: same hydration path as login(). */
+export async function register(input: {
+  name: string;
+  mobile: string;
+  password: string;
+}): Promise<void> {
+  await registerRequest(input);
+  const user = await fetchSessionUser();
+  if (user === null) {
+    throw new Error('Session could not be established after registration.');
   }
   setState({ status: 'authenticated', user });
 }

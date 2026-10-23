@@ -9,6 +9,8 @@ import {
   getPurchases,
   seedAdminDemo,
 } from '../data/analytics';
+import { ChangePasswordCard } from '@/app/_modules/auth';
+import { HeroManager } from './HeroManager';
 import { ManageOrders } from './ManageOrders';
 import { ManageSpaces } from './ManageSpaces';
 import { SettingsForm } from './SettingsForm';
@@ -79,6 +81,16 @@ export function AdminView() {
       <SettingsForm />
 
       <section className={styles.zone}>
+        <h2 className={styles.heading}>{lang === 'fa' ? 'بنر سینمایی صفحه اول' : 'Home cinematic banner'}</h2>
+        <p className={styles.note}>
+          {lang === 'fa'
+            ? 'عکس اول صفحه از اینجا عوض می‌شود؛ سایت اندازه عکس را خودش تشخیص می‌دهد و قاب را پر می‌کند.'
+            : 'Swap the top-of-home photo here; the site auto-detects the size and fits the frame.'}
+        </p>
+        <HeroManager />
+      </section>
+
+      <section className={styles.zone}>
         <h2 className={styles.heading}>{lang === 'fa' ? 'فضاهای رزرو — عکس و توضیح' : 'Reservation spaces — photos & copy'}</h2>
         <p className={styles.note}>
           {lang === 'fa'
@@ -105,6 +117,11 @@ export function AdminView() {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{lang === 'fa' ? 'امنیت حساب من' : 'My account security'}</h2>
+        <ChangePasswordCard />
       </section>
     </main>
   );

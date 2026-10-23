@@ -13,6 +13,7 @@ import { useKitchenTickets } from '../hooks/useKitchenTickets';
 import { getKitchenStrings } from '../lib/i18n';
 import { TicketCard } from './TicketCard';
 import styles from './kitchen.module.css';
+import { ChangePasswordCard } from '@/app/_modules/auth';
 
 type ChannelFilter = 'all' | KitchenChannel;
 
@@ -98,6 +99,10 @@ export function KitchenBoard() {
             </section>
           );
         })}
+      </div>
+
+      <div className="mt-6 flex justify-center">
+        <ChangePasswordCard />
       </div>
     </main>
   );

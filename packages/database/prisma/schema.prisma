@@ -94,6 +94,7 @@ model DomainEvent {
 model User {
   id            String     @id @default(uuid())
   email         String     @unique
+  mobile        String?    @unique
   passwordHash  String
   name          String?
   role          SystemRole @default(CUSTOMER)
@@ -106,6 +107,7 @@ model User {
   updatedAt     DateTime   @updatedAt
 
   @@index([role])
+  @@index([mobile])
 }
 
 model Session {
@@ -739,5 +741,13 @@ model CourtyardSpace {
   capacity  Int      @default(4)
   photos    Json     @default("[]")
   active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+// تنظیمات سایت — کلید/مقدار برای محتوایی که مدیریت از پنل عوض می‌کند
+// (فعلاً: hero = بنر سینمایی صفحه اول با url و ابعاد تشخیص‌داده‌شده)
+model SiteSetting {
+  key       String   @id
+  value     String
   updatedAt DateTime @updatedAt
 }

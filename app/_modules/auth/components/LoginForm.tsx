@@ -1,15 +1,14 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Lock, Mail } from 'lucide-react';
-import { normalizeError, useLang } from '@ui';
+import { Eye, EyeOff, Lock, Phone } from 'lucide-react';
+import { cx, normalizeError, useLang } from '@ui';
 import type { SessionUser } from '../data/authApi';
 import { login } from '../hooks/useSession';
-import { fetchSessionUser } from '../data/authApi';
+import { fetchSessionUser, MOBILE_PATTERN, normalizeMobileInput } from '../data/authApi';
 import { getAuthStrings } from '../i18n';
 import styles from './LoginForm.module.css';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN_LENGTH = 8; // mirrors the backend zod contract
 
 interface LoginFormProps {
@@ -21,16 +20,16 @@ interface LoginFormProps {
 /** Client-side first line of defense — localized Persian/English copy.
  *  Server zod messages are English, so we pre-check the same rules locally. */
 function validate(
-  email: string,
+  mobile: string,
   password: string,
-  messages: { emailRequired: string; emailInvalid: string; passwordShort: string },
+  messages: { mobileRequired: string; mobileInvalid: string; passwordShort: string },
 ): Record<string, string> {
   const errors: Record<string, string> = {};
 
-  if (email === '') {
-    errors.email = messages.emailRequired;
-  } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = messages.emailInvalid;
+  if (mobile === '') {
+    errors.mobile = messages.mobileRequired;
+  } else if (!MOBILE_PATTERN.test(mobile)) {
+    errors.mobile = messages.mobileInvalid;
   }
 
   if (password.length < PASSWORD_MIN_LENGTH) {
@@ -44,8 +43,9 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
   const { lang } = useLang();
   const t = getAuthStrings(lang);
 
-  const [email, setEmail] = useState('');
+  const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -54,7 +54,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     event.preventDefault();
     if (isSubmitting) return;
 
-    const clientErrors = validate(email.trim(), password, t.errors);
+    const clientErrors = validate(mobile, password, t.errors);
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
       return;
@@ -65,7 +65,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     setFieldErrors({});
 
     try {
-      await login(email.trim(), password);
+      await login(mobile, password);
       const user = await fetchSessionUser();
       if (user !== null) onSuccess?.(user);
     } catch (error) {
@@ -89,31 +89,33 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       <h2 className={styles.title}>{t.title}</h2>
 
       <div className={styles.inputBox}>
-        <Mail size={20} aria-hidden className={styles.inputIcon} />
+        <Phone size={20} aria-hidden className={styles.inputIcon} />
         <input
-          type="email"
+          type="tel"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="tel"
           dir="ltr"
           className={styles.input}
-          placeholder={t.emailPlaceholder}
-          autoComplete="email"
-          value={email}
+          placeholder={t.mobilePlaceholder}
+          value={mobile}
           disabled={isSubmitting}
-          aria-invalid={fieldErrors.email !== undefined || undefined}
-          onChange={(event) => setEmail(event.target.value)}
+          aria-invalid={fieldErrors.mobile !== undefined || undefined}
+          onChange={(event) => setMobile(normalizeMobileInput(event.target.value))}
         />
       </div>
-      {fieldErrors.email !== undefined && (
+      {fieldErrors.mobile !== undefined && (
         <p role="alert" className={styles.fieldError}>
-          {fieldErrors.email}
+          {fieldErrors.mobile}
         </p>
       )}
 
       <div className={styles.inputBox}>
         <Lock size={20} aria-hidden className={styles.inputIcon} />
         <input
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           dir="ltr"
-          className={styles.input}
+          className={cx(styles.input, styles.inputWithEye)}
           placeholder={t.passwordPlaceholder}
           autoComplete="current-password"
           value={password}
@@ -121,6 +123,20 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           aria-invalid={fieldErrors.password !== undefined || undefined}
           onChange={(event) => setPassword(event.target.value)}
         />
+        <button
+          type="button"
+          className={styles.eyeBtn}
+          onClick={() => setShowPassword((value) => !value)}
+          aria-label={showPassword ? t.hidePassword : t.showPassword}
+          title={showPassword ? t.hidePassword : t.showPassword}
+          tabIndex={0}
+        >
+          {showPassword ? (
+            <EyeOff size={18} aria-hidden />
+          ) : (
+            <Eye size={18} aria-hidden />
+          )}
+        </button>
       </div>
       {fieldErrors.password !== undefined && (
         <p role="alert" className={styles.fieldError}>

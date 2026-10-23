@@ -19,6 +19,13 @@ import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/space
 
 const PHONE = z.string().regex(/^09\d{9}$/, 'شماره موبایل معتبر نیست (مثل 0913...)');
 
+/** ارقام فارسی/عربی → لاتین (برای موبایل و اعداد ورودی مدیریت). */
+function toEnDigits(value: string): string {
+  return value
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
 /** procedure احراز‌شده + چک پرمیشن از ماتریس واحد هسته */
 function requirePermission(permission: Permission) {
   return authedProcedure.use(({ ctx, next }) => {
@@ -100,6 +107,82 @@ async function clubStatus(phone: string) {
 }
 
 // ── روتر ────────────────────────────────────────────────────
+
+// ═══════════ رسانه سایت — بنر سینمایی صفحه اول (hero) ═══════════
+// مدیریت عکس را آپلود می‌کند؛ فایل روی public/uploads/hero* نوشته می‌شود
+// و ابعاد (w×h) سمت مرورگر تشخیص داده می‌شود تا بنر با هر نسبتی خودش
+// را تنظیم کند (object-cover + aspect-ratio در فرانت).
+const HERO_KEY = 'hero';
+const HERO_DEFAULT = { url: '/menu/courtyard-dusk.png', w: 0, h: 0, updatedAt: null as string | null };
+
+type HeroState = { url: string; w: number; h: number; updatedAt: string | null };
+
+async function readHero(): Promise<HeroState> {
+  const row = await prisma.siteSetting.findUnique({ where: { key: HERO_KEY } }).catch(() => null);
+  if (!row) return HERO_DEFAULT;
+  try {
+    const parsed = JSON.parse(row.value) as Partial<HeroState>;
+    return {
+      url: typeof parsed.url === 'string' && parsed.url.length > 0 ? parsed.url : HERO_DEFAULT.url,
+      w: typeof parsed.w === 'number' ? parsed.w : 0,
+      h: typeof parsed.h === 'number' ? parsed.h : 0,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : row.updatedAt.toISOString(),
+    };
+  } catch {
+    return HERO_DEFAULT;
+  }
+}
+
+const mediaRouter = router({
+  /** بنر فعلی صفحه اول — عمومی؛ فرانت با fallback کار می‌کند. */
+  hero: publicProcedure.query(async () => readHero()),
+
+  /** آپلود بنر جدید — هر سایزی؛ ابعاد سمت کلاینت خوانده و ذخیره می‌شود. */
+  setHero: MANAGE_USERS
+    .input(
+      z.object({
+        dataUrl: z
+          .string()
+          .startsWith('data:image/')
+          .max(9_000_000, 'عکس بیش از حد بزرگ است (حداکثر ~۶ مگابایت)'),
+        w: z.number().int().min(0).max(20000).default(0),
+        h: z.number().int().min(0).max(20000).default(0),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const commaAt = input.dataUrl.indexOf(',');
+      const mime = input.dataUrl.slice(5, input.dataUrl.indexOf(';')) || 'image/jpeg';
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      const fileName = `hero-${Date.now()}.${ext}`;
+      const dir = path.join(process.cwd(), 'public', 'uploads');
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, fileName), Buffer.from(input.dataUrl.slice(commaAt + 1), 'base64'));
+
+      // پاک‌سازی بنرهای قبلی (فقط فایل‌هایی که خودمان ساخته‌ایم)
+      const previous = await readHero();
+      if (previous.url.startsWith('/uploads/hero-')) {
+        await fs.rm(path.join(process.cwd(), 'public', previous.url)).catch(() => null);
+      }
+
+      const next: HeroState = { url: `/uploads/${fileName}`, w: input.w, h: input.h, updatedAt: new Date().toISOString() };
+      await prisma.siteSetting.upsert({
+        where: { key: HERO_KEY },
+        create: { key: HERO_KEY, value: JSON.stringify(next) },
+        update: { value: JSON.stringify(next) },
+      });
+      return next;
+    }),
+
+  /** بازگشت به عکس پیش‌فرض (حذف بنر آپلودی). */
+  resetHero: MANAGE_USERS.mutation(async () => {
+    const previous = await readHero();
+    if (previous.url.startsWith('/uploads/hero-')) {
+      await fs.rm(path.join(process.cwd(), 'public', previous.url)).catch(() => null);
+    }
+    await prisma.siteSetting.deleteMany({ where: { key: HERO_KEY } });
+    return HERO_DEFAULT;
+  }),
+});
 
 export const aramRouter = router({
   // ═══════════ نظرات و امتیازها (غذا · سفارش · ارسال · پشتیبانی) ═══════════
@@ -398,7 +481,7 @@ export const aramRouter = router({
       const users = await prisma.user.findMany({
         where: { role: { not: 'CUSTOMER' } },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, email: true, name: true, role: true, createdAt: true, warehouseIds: true },
+        select: { id: true, email: true, mobile: true, name: true, role: true, createdAt: true, warehouseIds: true },
       });
       const lastLogins = await prisma.loginAudit.findMany({
         where: { ok: true },
@@ -408,33 +491,39 @@ export const aramRouter = router({
         select: { email: true, createdAt: true, ip: true },
       });
       const lastMap = new Map(lastLogins.map((l) => [l.email, l.createdAt]));
-      return users.map((u) => ({ ...u, lastLoginAt: lastMap.get(u.email) ?? null }));
+      return users.map((u) => ({ ...u, lastLoginAt: lastMap.get(u.mobile ?? u.email) ?? lastMap.get(u.email) ?? null }));
     }),
 
+    /** ساخت اکانت هر نقش با شماره موبایل + رمز — یوزرنیم همان شماره است. */
     create: MANAGE_USERS
       .input(
         z.object({
-          email: z.string().email(),
+          mobile: z.string().min(4),
           name: z.string().min(2).max(60),
           password: z.string().min(8, 'رمز حداقل ۸ کاراکتر'),
-          role: z.enum(['CASHIER', 'WAITER', 'KITCHEN', 'SUPPORT', 'INVENTORY_MANAGER', 'MANAGER']),
+          role: z.enum(['CASHIER', 'WAITER', 'KITCHEN', 'SUPPORT', 'INVENTORY_MANAGER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']),
         })
       )
       .mutation(async ({ input }) => {
-        const exists = await prisma.user.findUnique({ where: { email: input.email } });
-        if (exists) throw new TRPCError({ code: 'CONFLICT', message: 'این ایمیل قبلاً ثبت شده است' });
+        const mobile = toEnDigits(input.mobile).replace(/\D/g, '');
+        if (!/^09\d{9}$/.test(mobile)) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود' });
+        }
+        const exists = await prisma.user.findUnique({ where: { mobile } });
+        if (exists) throw new TRPCError({ code: 'CONFLICT', message: 'این شماره قبلاً ثبت شده است' });
         const user = await prisma.user.create({
           data: {
-            email: input.email,
+            email: `${mobile}@mobile.aram.local`,
+            mobile,
             name: input.name,
             role: input.role,
             passwordHash: await hash(input.password),
           },
         });
         await prisma.auditLog.create({
-          data: { entityType: 'USER', entityId: user.id, userId: input.email, reason: 'STAFF_CREATED', severity: 'INFO' },
+          data: { entityType: 'USER', entityId: user.id, userId: mobile, reason: 'STAFF_CREATED', severity: 'INFO' },
         }).catch(() => null);
-        return { ok: true as const, id: user.id };
+        return { ok: true as const, id: user.id, mobile: user.mobile };
       }),
 
     resetPassword: MANAGE_USERS
@@ -725,7 +814,10 @@ export const aramRouter = router({
         return { photos: photoList(saved.photos) };
       }),
   }),
+
+  media: mediaRouter,
 });
+
 
 /** Prisma Json → string[] (safe). */
 function photoList(value: unknown): string[] {

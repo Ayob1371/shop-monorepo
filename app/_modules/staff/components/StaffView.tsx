@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { Badge, Button, Card, Input, LanguageToggle } from '@ui';
-import { useSession } from '@/app/_modules/auth';
+import { useSession, ChangePasswordCard } from '@/app/_modules/auth';
+import { normalizeMobileInput } from '@/app/_modules/auth/data/authApi';
 import {
   createStaff,
   fetchLoginAudit,
@@ -22,6 +24,8 @@ const ROLE_OPTIONS = [
   { value: 'SUPPORT', label: 'پشتیبانی' },
   { value: 'INVENTORY_MANAGER', label: 'انباردار' },
   { value: 'MANAGER', label: 'مدیر' },
+  { value: 'ADMIN', label: 'ادمین' },
+  { value: 'SUPER_ADMIN', label: 'مدیر ارشد' },
 ] as const;
 
 type Tab = 'people' | 'audit';
@@ -40,9 +44,10 @@ export function StaffView() {
   const [onlyFailed, setOnlyFailed] = useState(false);
 
   // فرم افزودن
-  const [email, setEmail] = useState('');
+  const [mobile, setMobile] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<string>('CASHIER');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,10 +67,10 @@ export function StaffView() {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await createStaff({ email: email.trim(), name: name.trim(), password, role });
+      const r = await createStaff({ mobile: mobile.trim(), name: name.trim(), password, role });
       setMsg({ ok: r.ok, text: r.message });
       if (r.ok) {
-        setEmail('');
+        setMobile('');
         setName('');
         setPassword('');
         await load();
@@ -75,8 +80,8 @@ export function StaffView() {
     }
   };
 
-  const handleReset = async (userId: string, userEmail: string) => {
-    const newPassword = window.prompt(`رمز جدید برای ${userEmail} (حداقل ۸ کاراکتر):`);
+  const handleReset = async (userId: string, userLabel: string) => {
+    const newPassword = window.prompt(`رمز جدید برای ${userLabel} (حداقل ۸ کاراکتر):`);
     if (!newPassword) return;
     const r = await resetStaffPassword(userId, newPassword);
     setMsg({ ok: r.ok, text: r.message });
@@ -146,8 +151,13 @@ export function StaffView() {
             <h2>افزودن عضو جدید تیم</h2>
             <div className={styles.formGrid}>
               <Input label="نام و نام خانوادگی" value={name} onChange={(e) => setName(e.target.value)} placeholder="مثلا علی رضایی" />
-              <Input label="ایمیل (نام کاربری)" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ali@aram.rest" type="email" dir="ltr" />
-              <Input label="رمز عبور (حداقل ۸ کاراکتر)" value={password} onChange={(e) => setPassword(e.target.value)} type="password" dir="ltr" />
+              <Input label="شماره موبایل (نام کاربری)" value={mobile} onChange={(e) => setMobile(normalizeMobileInput(e.target.value))} placeholder="09123456789" type="tel" inputMode="numeric" pattern="[0-9]*" dir="ltr" />
+              <div className="relative">
+                <Input label="رمز عبور (حداقل ۸ کاراکتر)" value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? 'text' : 'password'} dir="ltr" />
+                <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'} className="absolute end-2 top-8 grid size-7 place-items-center rounded-md text-ink-muted hover:bg-brand/10 hover:text-ink">
+                  {showPassword ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+                </button>
+              </div>
               <label className={styles.selectLabel}>
                 نقش
                 <select className={styles.select} value={role} onChange={(e) => setRole(e.target.value)}>
@@ -166,15 +176,15 @@ export function StaffView() {
               <div key={u.id} className={styles.peopleRow}>
                 <div className={styles.peopleMain}>
                   <strong>{u.name ?? '—'}</strong>
-                  <span dir="ltr" className={styles.peopleEmail}>{u.email}</span>
+                  <span dir="ltr" className={styles.peopleEmail}>{u.mobile ?? u.email}</span>
                 </div>
-                <Badge variant={u.role === 'MANAGER' || u.role === 'ADMIN' ? 'info' : 'neutral'}>{roleFa(u.role)}</Badge>
+                <Badge variant={u.role === 'MANAGER' || u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? 'info' : 'neutral'}>{roleFa(u.role)}</Badge>
                 <span className={styles.peopleMeta}>
                   {u.lastLoginAtISO
                     ? `آخرین ورود: ${new Date(u.lastLoginAtISO).toLocaleString('fa-IR')}`
                     : 'هنوز وارد نشده'}
                 </span>
-                <Button variant="ghost" size="sm" onClick={() => handleReset(u.id, u.email)}>
+                <Button variant="ghost" size="sm" onClick={() => handleReset(u.id, u.mobile ?? u.email)}>
                   تغییر رمز
                 </Button>
               </div>
@@ -209,6 +219,10 @@ export function StaffView() {
           </div>
         </>
       ) : null}
+
+      <div className="mt-6 flex justify-center">
+        <ChangePasswordCard />
+      </div>
     </main>
   );
 }

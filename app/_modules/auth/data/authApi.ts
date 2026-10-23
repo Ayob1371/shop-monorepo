@@ -12,11 +12,47 @@ export type SessionUser = RouterOutputs['auth']['me'];
  *  auth.me always follows a successful login to hydrate the session. */
 export type LoginResult = RouterOutputs['auth']['login'];
 
-/** Exchanges credentials for a token; persists the token on success. */
-export async function login(email: string, password: string): Promise<LoginResult> {
-  const result = await trpcClient.auth.login.mutate({ email, password });
+/**
+ * Normalizes any mobile typing (Persian/Arabic digits, +98, spaces) to the
+ * canonical 11-digit form BEFORE it hits the wire — the keyboard is numeric
+ * but users paste anything.
+ */
+export function normalizeMobileInput(raw: string): string {
+  return raw
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\D/g, '')
+    .replace(/^98(?=9\d{9}$)/, '0')
+    .replace(/^9(?=\d{9}$)/, '0')
+    .slice(0, 11);
+}
+
+export const MOBILE_PATTERN = /^09\d{9}$/;
+
+/** Exchanges mobile+password for a token; persists the token on success. */
+export async function login(mobile: string, password: string): Promise<LoginResult> {
+  const result = await trpcClient.auth.login.mutate({ mobile, password });
   tokenStore.set(result.token);
   return result;
+}
+
+/** Customer self-registration (loyalty club path) — auto-login on success. */
+export async function register(input: {
+  name: string;
+  mobile: string;
+  password: string;
+}): Promise<LoginResult> {
+  const result = await trpcClient.auth.register.mutate(input);
+  tokenStore.set(result.token);
+  return result;
+}
+
+/** Change own password — available to every signed-in role in its panel. */
+export async function changePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  await trpcClient.auth.changePassword.mutate(input);
 }
 
 /** Revokes the server session; the local token is cleared even if the

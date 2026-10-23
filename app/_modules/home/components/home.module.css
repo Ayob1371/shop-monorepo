@@ -283,3 +283,122 @@
     transition: none;
   }
 }
+
+/* ---- Cinematic hero banner — full-bleed, top of the home scene ----
+   هر عکسی با هر سایزی: object-cover خودش را تنظیم می‌کند؛ نسبت قاب
+   در موبایل 4/3، تبلت 16/9 و دسکتاپ سینمااسکوپ 21/9 است. */
+.hero {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.heroFrame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(2, 132, 199, 0.18), rgba(15, 23, 42, 0.28));
+  box-shadow: 0 18px 44px rgba(2, 6, 23, 0.22);
+}
+
+@media (min-width: 640px) {
+  .heroFrame { aspect-ratio: 16 / 9; }
+}
+
+@media (min-width: 1024px) {
+  .heroFrame { aspect-ratio: 21 / 9; }
+}
+
+.heroImg {
+  object-fit: cover;
+  animation: heroKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes heroKenBurns {
+  from { transform: scale(1) translateY(0); }
+  to { transform: scale(1.07) translateY(-1.5%); }
+}
+
+.heroShade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(2, 6, 23, 0.38) 0%, rgba(2, 6, 23, 0) 34%),
+    linear-gradient(0deg, rgba(2, 6, 23, 0.62) 0%, rgba(2, 6, 23, 0.08) 46%),
+    radial-gradient(120% 90% at 50% 40%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.26) 100%);
+  pointer-events: none;
+}
+
+/* نوارهای سینمایی بالا و پایین قاب */
+.heroLetterbox {
+  position: absolute;
+  inset-inline: 0;
+  height: 10px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.16));
+  pointer-events: none;
+}
+
+.heroLetterbox {
+  top: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 35%, 0 35%);
+}
+
+.heroFrame::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 10px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.14));
+  clip-path: polygon(0 65%, 100% 65%, 100% 100%, 0 100%);
+  pointer-events: none;
+}
+
+.heroCaption {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 18px 16px 20px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.heroKicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  color: rgba(255, 255, 255, 0.78);
+  text-transform: uppercase;
+}
+
+.heroTitle {
+  font-size: 19px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+
+.heroSub {
+  font-size: 12px;
+  line-height: 1.8;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+  max-width: 46ch;
+}
+
+@media (min-width: 1024px) {
+  .heroKicker { font-size: 12px; }
+  .heroTitle { font-size: 30px; }
+  .heroSub { font-size: 14.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heroImg { animation: none; }
+}

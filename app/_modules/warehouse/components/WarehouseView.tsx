@@ -10,6 +10,7 @@ import {
   type WarehouseOverview,
 } from '../data/warehouseApi';
 import styles from '../warehouse.module.css';
+import { ChangePasswordCard } from '@/app/_modules/auth';
 
 /**
  * انبار رستوران آرام — موجودی زنده، هشدار کسری، ثبت ورود/خروج/ضایعات
@@ -207,6 +208,10 @@ export function WarehouseView() {
           </section>
         </>
       ) : null}
+
+      <div className="mt-6 flex justify-center">
+        <ChangePasswordCard />
+      </div>
     </main>
   );
 }

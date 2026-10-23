@@ -11,6 +11,7 @@ import { verifyToken } from './token';
 export interface ContextUser {
   id: string;
   email: string;
+  mobile: string | null;
   name: string | null;
   role: string;
   shopId: string | null;
@@ -118,6 +119,7 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
       select: {
         id: true,
         email: true,
+        mobile: true,
         name: true,
         role: true,
         warehouseIds: true,
@@ -134,6 +136,7 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
       user: {
         id: user.id,
         email: user.email,
+        mobile: user.mobile,
         name: user.name,
         role: user.role,
         shopId: shop?.id ?? user.shops[0]?.id ?? null,
