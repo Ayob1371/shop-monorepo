@@ -38,6 +38,39 @@ async function startSession(user: { id: string; role: string; warehouseIds: stri
   }, expiresAt);
 }
 
+/** محدودساز نرمِ درون‌حافظه‌ای — دفاع اولیه در برابر جستجوی فراگیر رمز و ثبت‌نام انبوه
+ * (per-process است و با ری‌استارت سرور پاک می‌شود؛ برای مقیاس واقعی Redis لازم است). */
+const AUTH_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 5;
+const REGISTER_MAX = 5;
+const authBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function authBucketExpired(key: string): boolean {
+  const cur = authBuckets.get(key);
+  return cur === undefined || cur.resetAt < Date.now();
+}
+
+/** true یعنی سقف پر شده و باید درخواست رد شود؛ در پایان پنجره شمارنده صفر می‌شود. */
+function authLimitReached(key: string, max: number): boolean {
+  if (authBucketExpired(key)) authBuckets.set(key, { count: 0, resetAt: Date.now() + AUTH_WINDOW_MS });
+  return (authBuckets.get(key) as { count: number; resetAt: number }).count >= max;
+}
+
+function authBucketHit(key: string): void {
+  const cur = authBuckets.get(key);
+  if (cur) cur.count += 1;
+}
+
+function authBucketClear(key: string): void {
+  authBuckets.delete(key);
+}
+
+// پاک‌سازی دوره‌ای برای جلوگیری از رشد بی‌حد نقشه
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of authBuckets) if (v.resetAt < now) authBuckets.delete(k);
+}, 60 * 60 * 1000).unref?.();
+
 export const authRouter = {
   login: publicProcedure
     .input(z.object({ mobile: z.string().min(4), password: z.string().min(4) }))
@@ -58,14 +91,21 @@ export const authRouter = {
             },
           })
           .catch(() => null);
+      const failKeyStr = `login|${mobile}|${ctx.reqInfo?.ip ?? 'noip'}`;
       try {
+        if (authLimitReached(failKeyStr, LOGIN_MAX_FAILS)) {
+          throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'تلاش‌های ناموفق زیاد بود — ۱۵ دقیقه دیگر دوباره امتحان کنید' });
+        }
         if (!MOBILE_REGEX.test(mobile)) throw new Error('فرمت شماره موبایل درست نیست (۰۹…)');
         const user = await AuthService.validateUser(mobile, input.password);
         const jwt = await startSession(user);
         audit(true, user.id, user.role);
+        authBucketClear(failKeyStr);
         return { token: jwt, user: { id: user.id, email: user.email, mobile: user.mobile, role: user.role, warehouseIds: parseWarehouseIds(user.warehouseIds) } };
       } catch (e) {
+        if (!(e instanceof TRPCError)) authBucketHit(failKeyStr);
         audit(false, undefined, undefined, e instanceof Error ? e.message.slice(0, 120) : 'UNKNOWN');
+        if (e instanceof TRPCError) throw e;
         throw mapAuthErrorToTRPC(e);
       }
     }),
@@ -81,6 +121,11 @@ export const authRouter = {
     )
     .mutation(async ({ input, ctx }) => {
       const mobile = normalizeMobile(input.mobile);
+      const regKey = `register|${ctx.reqInfo?.ip ?? 'noip'}`;
+      if (authLimitReached(regKey, REGISTER_MAX)) {
+        throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'تلاش‌های ثبت‌نام زیاد بود — کمی بعد دوباره امتحان کنید' });
+      }
+      authBucketHit(regKey);
       if (!MOBILE_REGEX.test(mobile)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'شماره موبایل معتبر نیست — باید با ۰۹ شروع شود و ۱۱ رقم باشد' });
       }
