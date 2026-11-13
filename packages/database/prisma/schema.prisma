@@ -100,6 +100,9 @@ model User {
   role          SystemRole @default(CUSTOMER)
   warehouseIds  String[]   @default([])
   tokenVersion  Int        @default(0)
+  sections        String[]  @default([])
+  sectionsManaged Boolean   @default(false)
+  active          Boolean   @default(true)
   walletBalance Decimal    @default(0)
   sessions      Session[]
   shops         Shop[]

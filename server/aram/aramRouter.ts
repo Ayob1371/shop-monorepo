@@ -226,6 +226,46 @@ const OPS_STAFF = authedProcedure.use(({ ctx, next }) => {
   return next();
 });
 
+// ── دسترسی بخش‌های تخصصی — مدیر می‌تواند برای هر نفر تنظیم کند ──
+// پیش‌فرض بر پایهٔ نقش؛ اگر «sectionsManaged» باشد، فهرست صریح کاربر حرف آخر را می‌زند.
+const SECTION_DEFAULTS: Record<string, string[]> = {
+  ADMIN: ['kitchen', 'pos', 'inventory'],
+  SUPER_ADMIN: ['kitchen', 'pos', 'inventory'],
+  MANAGER: ['kitchen', 'pos', 'inventory'],
+  KITCHEN: ['kitchen'],
+  CASHIER: ['pos'],
+  INVENTORY_MANAGER: ['inventory'],
+  WAITER: [],
+  SUPPORT: [],
+};
+
+async function hasSection(userId: string, role: string, section: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { sections: true, sectionsManaged: true, active: true },
+  });
+  if (user === null || user.active === false) return false;
+  if (!user.sectionsManaged) return (SECTION_DEFAULTS[role] ?? []).includes(section);
+  return user.sections.includes(section);
+}
+
+function sectionGate(section: string) {
+  return authedProcedure.use(async ({ ctx, next }) => {
+    if (ctx.user.role === 'CUSTOMER') {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'این بخش فقط برای کارکنان است' });
+    }
+    const ok = await hasSection(ctx.user.id, ctx.user.role, section);
+    if (!ok) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'دسترسی به این بخش برای شما باز نشده است' });
+    }
+    return next();
+  });
+}
+
+const KITCHEN_GATE = sectionGate('kitchen');
+const POS_GATE = sectionGate('pos');
+const INV_GATE = sectionGate('inventory');
+
 /** کانال سفارش — قرارداد contracts: میز → حضوری، آدرس → ارسال، در غیر این صورت تحویل حضوری */
 function deriveChannel(tableId: string | null, deliveryAddress: string | null): 'dine-in' | 'delivery' | 'pickup' {
   if (tableId !== null) return 'dine-in';
@@ -380,7 +420,7 @@ const dineInRouter = router({
 
 const kitchenRouter = router({
   /** بورد زندهٔ آشپزخانه — سفارش‌های واقعی در سه مرحله */
-  board: OPS_STAFF.query(async () => {
+  board: KITCHEN_GATE.query(async () => {
     const orders = await prisma.order.findMany({
       where: { status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
       orderBy: { createdAt: 'asc' },
@@ -406,9 +446,9 @@ const kitchenRouter = router({
   }),
 
   /** گذار مرحله: PENDING→PREPARING→READY (نهایی‌سازی با صندوق) */
-  advance: OPS_STAFF
+  advance: KITCHEN_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), to: z.enum(['PREPARING', 'READY']) }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const o = await prisma.order.findUnique({ where: { id: input.orderId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       const allowed: Record<string, string[]> = { DEDUCTED: ['PREPARING'], PREPARING: ['READY'] };
@@ -416,12 +456,15 @@ const kitchenRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'گذار وضعیت مجاز نیست' });
       }
       const u = await prisma.order.update({ where: { id: o.id }, data: { status: input.to } });
+      await prisma.auditLog.create({
+        data: { entityType: 'Order', entityId: o.id, userId: ctx.user.id, reason: `گذار آشپزخانه → ${input.to}`, severity: 'INFO' },
+      }).catch(() => null);
       return { id: u.id, status: u.status };
     }),
 
-  cancel: OPS_STAFF
+  cancel: KITCHEN_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), reason: z.string().max(200).optional() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const o = await prisma.order.findUnique({ where: { id: input.orderId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       if (!['PENDING', 'PREPARING', 'READY'].includes(o.status)) {
@@ -431,13 +474,16 @@ const kitchenRouter = router({
         where: { id: o.id },
         data: { status: 'CANCELLED', failureReason: input.reason ?? 'لغو از بورد آشپزخانه' },
       });
+      await prisma.auditLog.create({
+        data: { entityType: 'Order', entityId: o.id, userId: ctx.user.id, reason: 'لغو سفارش از آشپزخانه', severity: 'WARNING' },
+      }).catch(() => null);
       return { id: u.id, status: u.status };
     }),
 });
 
 const posRouter = router({
   /** سفارش‌های فعال صندوق با مبالغ واقعی */
-  list: OPS_STAFF.query(async () => {
+  list: POS_GATE.query(async () => {
     const orders = await prisma.order.findMany({
       where: { status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
       orderBy: { createdAt: 'desc' },
@@ -467,7 +513,7 @@ const posRouter = router({
   }),
 
   /** تسویه نقدی/کارت‌خوان + لاگ حسابرسی */
-  markPaid: OPS_STAFF
+  markPaid: POS_GATE
     .input(
       z.object({
         orderId: z.string().min(4).max(64),
@@ -493,7 +539,7 @@ const posRouter = router({
     }),
 
   /** تخفیف دستی — همان ریاضی OrderService (مالیات ۹٪ بعد از تخفیف) + لاگ حسابرسی */
-  discount: OPS_STAFF
+  discount: POS_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), amount: z.number().positive() }))
     .mutation(async ({ input, ctx }) => {
       const o = await prisma.order.findUnique({ where: { id: input.orderId } });
@@ -521,7 +567,7 @@ const posRouter = router({
     }),
 
   /** نهایی‌سازی — فقط READY → COMPLETED (قرارداد OrderService) */
-  finalize: OPS_STAFF
+  finalize: POS_GATE
     .input(z.object({ orderId: z.string().min(4).max(64) }))
     .mutation(async ({ input }) => {
       const o = await prisma.order.findUnique({ where: { id: input.orderId } });
@@ -534,7 +580,7 @@ const posRouter = router({
     }),
 
   /** شیفت صندوق — بازکردن (حداکثر یک شیفت باز برای هر صندوقدار) */
-  shiftOpen: OPS_STAFF
+  shiftOpen: POS_GATE
     .input(z.object({ openingFloat: z.number().min(0) }))
     .mutation(async ({ input, ctx }) => {
       const open = await prisma.shift.findFirst({ where: { status: 'OPEN', cashierId: ctx.user.id } });
@@ -545,7 +591,7 @@ const posRouter = router({
       return { id: created.id, status: created.status };
     }),
 
-  shiftClose: OPS_STAFF
+  shiftClose: POS_GATE
     .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().min(0) }))
     .mutation(async ({ input }) => {
       const existing = await prisma.shift.findUnique({ where: { id: input.shiftId } });
@@ -856,7 +902,7 @@ export const aramRouter = router({
       const users = await prisma.user.findMany({
         where: { role: { not: 'CUSTOMER' } },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, email: true, mobile: true, name: true, role: true, createdAt: true, warehouseIds: true },
+        select: { id: true, email: true, mobile: true, name: true, role: true, createdAt: true, warehouseIds: true, sections: true, sectionsManaged: true, active: true },
       });
       const lastLogins = await prisma.loginAudit.findMany({
         where: { ok: true },
@@ -914,6 +960,82 @@ export const aramRouter = router({
         return { ok: true as const };
       }),
 
+    /** تنظیم دسترسی بخش‌های تخصصی یک همکار (مدیر) */
+    setAccess: MANAGE_USERS
+      .input(
+        z.object({
+          userId: z.string().min(4).max(64),
+          sections: z.array(z.enum(['kitchen', 'pos', 'inventory'])).max(3),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const target = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true, role: true } });
+        if (target === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر یافت نشد' });
+        if (['ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(target.role)) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'دسترسی مدیران همیشه کامل است' });
+        }
+        await prisma.user.update({
+          where: { id: input.userId },
+          data: { sections: input.sections, sectionsManaged: true },
+        });
+        await prisma.auditLog.create({
+          data: { entityType: 'USER', entityId: input.userId, reason: `SECTIONS_SET: ${input.sections.join(',') || 'none'}`, severity: 'NOTICE' },
+        }).catch(() => null);
+        return { ok: true as const, sections: input.sections };
+      }),
+
+    /** قفل/بازگشایی حساب همکار — سشن‌ها باطل و لاگین بسته می‌شود */
+    setActive: MANAGE_USERS
+      .input(z.object({ userId: z.string().min(4).max(64), active: z.boolean() }))
+      .mutation(async ({ input }) => {
+        const target = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true, role: true } });
+        if (target === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر یافت نشد' });
+        if (['ADMIN', 'SUPER_ADMIN'].includes(target.role)) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'قفل حساب ادمین مجاز نیست' });
+        }
+        await prisma.user.update({
+          where: { id: input.userId },
+          data: { active: input.active, tokenVersion: { increment: 1 } },
+        });
+        await prisma.auditLog.create({
+          data: { entityType: 'USER', entityId: input.userId, reason: input.active ? 'ACCOUNT_UNLOCKED' : 'ACCOUNT_LOCKED', severity: input.active ? 'INFO' : 'WARNING' },
+        }).catch(() => null);
+        return { ok: true as const, active: input.active };
+      }),
+
+    /** نظارت: آمار فعالیت + آخرین کارهای ثبت‌شدهٔ یک همکار */
+    activity: MANAGE_USERS
+      .input(z.object({ userId: z.string().min(4).max(64) }))
+      .query(async ({ input }) => {
+        const target = await prisma.user.findUnique({
+          where: { id: input.userId },
+          select: { id: true, mobile: true, email: true, name: true, role: true, active: true, sections: true, sectionsManaged: true },
+        });
+        if (target === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر یافت نشد' });
+        const keys = [target.id, target.mobile ?? target.email];
+        const [rows, payments, discounts, kitchenMoves, logins, lastLogin] = await Promise.all([
+          prisma.auditLog.findMany({ where: { userId: { in: keys } }, orderBy: { createdAt: 'desc' }, take: 15 }),
+          prisma.auditLog.count({ where: { userId: { in: keys }, reason: { startsWith: 'تسویه صندوق' } } }),
+          prisma.auditLog.count({ where: { userId: { in: keys }, reason: { startsWith: 'تخفیف دستی' } } }),
+          prisma.auditLog.count({ where: { userId: { in: keys }, reason: { startsWith: 'گذار آشپزخانه' } } }),
+          prisma.loginAudit.count({ where: { email: { in: keys }, ok: true } }),
+          prisma.loginAudit.findFirst({ where: { email: { in: keys }, ok: true }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+        ]);
+        return {
+          user: {
+            id: target.id,
+            name: target.name,
+            role: target.role,
+            active: target.active,
+            sections: target.sections,
+            sectionsManaged: target.sectionsManaged,
+          },
+          counts: { payments, discounts, kitchenMoves, logins },
+          lastLoginISO: lastLogin?.createdAt.toISOString() ?? null,
+          recent: rows.map((r) => ({ id: r.id, reason: r.reason, severity: r.severity, createdAtISO: r.createdAt.toISOString() })),
+        };
+      }),
+
     /** لاگ ورود — هر تلاش موفق/ناموفق با IP و مرورگر */
     loginAudit: MANAGE_USERS
       .input(z.object({ onlyFailed: z.boolean().default(false), limit: z.number().int().min(1).max(200).default(80) }))
@@ -928,7 +1050,7 @@ export const aramRouter = router({
 
   // ═══════════ انبار (نمای عملیاتی روی inventory واقعی) ═══════════
   warehouse: router({
-    overview: INVENTORY_READ.query(async () => {
+    overview: INV_GATE.query(async () => {
       const [stocks, movements, warehouses] = await Promise.all([
         prisma.stock.findMany({
           include: { ingredient: { include: { unitOfMeasure: true } }, warehouse: true },
@@ -960,7 +1082,7 @@ export const aramRouter = router({
       };
     }),
 
-    move: INVENTORY_ADJUST
+    move: INV_GATE
       .input(
         z.object({
           ingredientId: z.string(),
@@ -1006,7 +1128,7 @@ export const aramRouter = router({
       }),
 
     /** فهرست مواد و انبارها برای فرم ورود/خروج */
-    ingredients: INVENTORY_READ.query(async () => {
+    ingredients: INV_GATE.query(async () => {
       const rows = await prisma.ingredient.findMany({
         include: { unitOfMeasure: true },
         take: 200,

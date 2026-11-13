@@ -198,3 +198,26 @@
   font-size: 0.85rem;
   text-align: center;
 }
+
+/* ── مدیریت دسترسی و نظارت ── */
+.peopleBlock { display: flex; flex-direction: column; gap: 0.5rem; }
+.hint { grid-column: 1 / -1; font-size: 0.78rem; color: var(--color-ink-muted); }
+.secChips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.secChip {
+  font-size: 0.72rem; font-weight: 600; padding: 0.1rem 0.5rem;
+  border-radius: 999px; background: var(--color-brand-soft, rgba(13, 148, 136, 0.12));
+  color: var(--color-brand, #0d9488); white-space: nowrap;
+}
+.secChipEmpty { font-size: 0.72rem; color: var(--color-ink-muted); white-space: nowrap; }
+.detailPanel {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;
+  border: 1px solid var(--color-line, rgba(0, 0, 0, 0.08)); border-radius: 1rem;
+  padding: 1rem; background: var(--color-surface, #fff);
+}
+.detailCol { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+.detailCol strong { font-size: 0.85rem; color: var(--color-ink); }
+.secToggle { display: flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; color: var(--color-ink); }
+.actCounts { font-size: 0.78rem; color: var(--color-ink-muted); line-height: 1.9; }
+.actList { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.3rem; max-height: 220px; overflow-y: auto; }
+.actList li { font-size: 0.78rem; color: var(--color-ink-muted); line-height: 1.7; }
+@media (max-width: 720px) { .detailPanel { grid-template-columns: 1fr; } }

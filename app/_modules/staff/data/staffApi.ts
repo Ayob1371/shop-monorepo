@@ -13,6 +13,9 @@ export interface StaffUser {
   role: string;
   createdAtISO: string;
   lastLoginAtISO: string | null;
+  sections: string[];
+  sectionsManaged: boolean;
+  active: boolean;
 }
 
 export interface LoginAuditRow {
@@ -59,6 +62,9 @@ export async function listStaff(): Promise<{ access: StaffAccess; users: StaffUs
         role: u.role,
         createdAtISO: u.createdAt.toISOString(),
         lastLoginAtISO: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
+        sections: Array.isArray(u.sections) ? u.sections : [],
+        sectionsManaged: u.sectionsManaged === true,
+        active: u.active !== false,
       })),
     };
   } catch (error) {
@@ -136,4 +142,80 @@ function extractMessage(error: unknown): string | null {
     if (typeof data?.message === 'string') return data.message;
   }
   return null;
+}
+
+// ── دسترسی بخش‌های تخصصی + قفل حساب + نظارت فعالیت ──
+
+export const SECTION_LABELS: Record<string, string> = {
+  kitchen: 'آشپزخانه',
+  pos: 'صندوق',
+  inventory: 'انبار',
+};
+
+/** دسترسی پیش‌فرض هر نقش — وقتی مدیر برای آن نفر تنظیم صریح نکرده باشد */
+export const ROLE_DEFAULT_SECTIONS: Record<string, string[]> = {
+  ADMIN: ['kitchen', 'pos', 'inventory'],
+  SUPER_ADMIN: ['kitchen', 'pos', 'inventory'],
+  MANAGER: ['kitchen', 'pos', 'inventory'],
+  KITCHEN: ['kitchen'],
+  CASHIER: ['pos'],
+  INVENTORY_MANAGER: ['inventory'],
+  WAITER: [],
+  SUPPORT: [],
+};
+
+export function effectiveSections(u: { role: string; sections: string[]; sectionsManaged: boolean }): string[] {
+  if (!u.sectionsManaged) return ROLE_DEFAULT_SECTIONS[u.role] ?? [];
+  return u.sections;
+}
+
+export async function setStaffAccess(userId: string, sections: string[]): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await trpcClient.aram.staff.setAccess.mutate({
+      userId,
+      sections: sections as Array<'kitchen' | 'pos' | 'inventory'>,
+    });
+    return { ok: res.ok === true, message: 'دسترسی‌ها ذخیره شد — از ورود بعدی اعمال می‌شود' };
+  } catch (error) {
+    return { ok: false, message: extractMessage(error) ?? 'ذخیره دسترسی ناموفق بود' };
+  }
+}
+
+export async function setStaffActive(userId: string, active: boolean): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await trpcClient.aram.staff.setActive.mutate({ userId, active });
+    return {
+      ok: res.ok === true,
+      message: active ? 'حساب بازگشایی شد' : 'حساب قفل شد — سشن‌های کاربر باطل شد',
+    };
+  } catch (error) {
+    return { ok: false, message: extractMessage(error) ?? 'تغییر وضعیت حساب ناموفق بود' };
+  }
+}
+
+export interface StaffActivity {
+  counts: { payments: number; discounts: number; kitchenMoves: number; logins: number };
+  lastLoginISO: string | null;
+  recent: Array<{ id: string; reason: string; severity: string; createdAtISO: string }>;
+}
+
+export async function fetchStaffActivity(userId: string): Promise<{ ok: boolean; data?: StaffActivity; message?: string }> {
+  try {
+    const r = await trpcClient.aram.staff.activity.query({ userId });
+    return {
+      ok: true,
+      data: {
+        counts: r.counts,
+        lastLoginISO: r.lastLoginISO,
+        recent: r.recent.map((row) => ({
+          id: row.id,
+          reason: row.reason,
+          severity: row.severity,
+          createdAtISO: row.createdAtISO,
+        })),
+      },
+    };
+  } catch (error) {
+    return { ok: false, message: extractMessage(error) ?? 'دریافت فعالیت ناموفق بود' };
+  }
 }

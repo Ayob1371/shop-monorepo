@@ -7,12 +7,19 @@ import { useSession, ChangePasswordCard } from '@/app/_modules/auth';
 import { normalizeMobileInput } from '@/app/_modules/auth/data/authApi';
 import {
   createStaff,
+  effectiveSections,
   fetchLoginAudit,
+  fetchStaffActivity,
   listStaff,
   resetStaffPassword,
+  ROLE_DEFAULT_SECTIONS,
+  SECTION_LABELS,
+  setStaffAccess,
+  setStaffActive,
   roleFa,
   type LoginAuditRow,
   type StaffAccess,
+  type StaffActivity,
   type StaffUser,
 } from '../data/staffApi';
 import styles from '../staff.module.css';
@@ -52,6 +59,11 @@ export function StaffView() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // پنل مدیریت هر همکار: دسترسی بخش‌ها + قفل + نظارت
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [draftSections, setDraftSections] = useState<string[]>([]);
+  const [activity, setActivity] = useState<StaffActivity | null>(null);
+
   const load = useCallback(async () => {
     const [people, log] = await Promise.all([listStaff(), fetchLoginAudit(onlyFailed)]);
     setAccess(people.access);
@@ -85,6 +97,26 @@ export function StaffView() {
     if (!newPassword) return;
     const r = await resetStaffPassword(userId, newPassword);
     setMsg({ ok: r.ok, text: r.message });
+  };
+
+  const openDetail = async (u: StaffUser) => {
+    setDetailId(u.id);
+    setDraftSections(effectiveSections(u));
+    setActivity(null);
+    const r = await fetchStaffActivity(u.id);
+    if (r.ok && r.data) setActivity(r.data);
+  };
+
+  const handleSaveAccess = async (userId: string) => {
+    const r = await setStaffAccess(userId, draftSections);
+    setMsg({ ok: r.ok, text: r.message });
+    if (r.ok) await load();
+  };
+
+  const handleSetActive = async (userId: string, active: boolean) => {
+    const r = await setStaffActive(userId, active);
+    setMsg({ ok: r.ok, text: r.message });
+    if (r.ok) await load();
   };
 
   const renderAccessNote = () => {
@@ -167,18 +199,31 @@ export function StaffView() {
                 </select>
               </label>
             </div>
+            <p className={styles.hint}>
+              دسترسی پیش‌فرض {ROLE_DEFAULT_SECTIONS[role]?.map((sec) => SECTION_LABELS[sec]).join(' + ') || 'بدون بخش تخصصی'} —
+              بعد از استخدام از دکمهٔ «مدیریت» برای هر نفر قابل تغییر است.
+            </p>
             {msg ? <p className={msg.ok ? styles.okMsg : styles.errMsg}>{msg.text}</p> : null}
             <Button onClick={handleCreate} loading={busy}>ایجاد کاربر</Button>
           </Card>
 
           <div className={styles.peopleList}>
             {users.map((u) => (
-              <div key={u.id} className={styles.peopleRow}>
+              <div key={u.id} className={styles.peopleBlock}>
+              <div className={styles.peopleRow}>
                 <div className={styles.peopleMain}>
                   <strong>{u.name ?? '—'}</strong>
                   <span dir="ltr" className={styles.peopleEmail}>{u.mobile ?? u.email}</span>
                 </div>
                 <Badge variant={u.role === 'MANAGER' || u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? 'info' : 'neutral'}>{roleFa(u.role)}</Badge>
+                {!u.active ? <Badge variant="error">قفل</Badge> : null}
+                <span className={styles.secChips}>
+                  {effectiveSections(u).length === 0
+                    ? <span className={styles.secChipEmpty}>بدون بخش</span>
+                    : effectiveSections(u).map((sec) => (
+                      <span key={sec} className={styles.secChip}>{SECTION_LABELS[sec] ?? sec}</span>
+                    ))}
+                </span>
                 <span className={styles.peopleMeta}>
                   {u.lastLoginAtISO
                     ? `آخرین ورود: ${new Date(u.lastLoginAtISO).toLocaleString('fa-IR')}`
@@ -187,6 +232,59 @@ export function StaffView() {
                 <Button variant="ghost" size="sm" onClick={() => handleReset(u.id, u.mobile ?? u.email)}>
                   تغییر رمز
                 </Button>
+                <Button variant="ghost" size="sm" onClick={() => (detailId === u.id ? setDetailId(null) : openDetail(u))}>
+                  {detailId === u.id ? 'بستن' : 'مدیریت'}
+                </Button>
+              </div>
+              {detailId === u.id ? (
+                <div className={styles.detailPanel}>
+                  <div className={styles.detailCol}>
+                    <strong>دسترسی بخش‌های تخصصی</strong>
+                    {['MANAGER', 'ADMIN', 'SUPER_ADMIN'].includes(u.role) ? (
+                      <p className={styles.note}>دسترسی مدیران همیشه کامل است.</p>
+                    ) : (
+                      <>
+                        {(['kitchen', 'pos', 'inventory'] as const).map((sec) => (
+                          <label key={sec} className={styles.secToggle}>
+                            <input
+                              type="checkbox"
+                              checked={draftSections.includes(sec)}
+                              onChange={(e) =>
+                                setDraftSections((cur) => (e.target.checked ? [...cur, sec] : cur.filter((x) => x !== sec)))
+                              }
+                            />
+                            {SECTION_LABELS[sec]}
+                          </label>
+                        ))}
+                        <Button size="sm" onClick={() => handleSaveAccess(u.id)}>ذخیره دسترسی‌ها</Button>
+                        <Button size="sm" variant="ghost" onClick={() => handleSetActive(u.id, !u.active)}>
+                          {u.active ? 'قفل کردن حساب' : 'بازگشایی حساب'}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  <div className={styles.detailCol}>
+                    <strong>نظارت فعالیت</strong>
+                    {activity ? (
+                      <>
+                        <p className={styles.actCounts}>
+                          پرداخت‌ها: {activity.counts.payments} · تخفیف‌ها: {activity.counts.discounts} · گذارهای آشپزخانه: {activity.counts.kitchenMoves} · ورودها: {activity.counts.logins}
+                        </p>
+                        <ul className={styles.actList}>
+                          {activity.recent.length === 0 ? <li className={styles.note}>هنوز فعالیتی ثبت نشده است.</li> : null}
+                          {activity.recent.map((r) => (
+                            <li key={r.id}>
+                              {r.reason} — <span dir="ltr">{new Date(r.createdAtISO).toLocaleString('fa-IR')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : (
+                      <p className={styles.note}>در حال بارگذاری فعالیت…</p>
+                    )}
+                  </div>
+                </div>
+              ) : null}
               </div>
             ))}
           </div>

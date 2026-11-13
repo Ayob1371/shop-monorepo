@@ -16,6 +16,7 @@ export class AuthService {
   static async validateUser(mobile: string, password: string) {
     const user = await prisma.user.findUnique({ where: { mobile } });
     if (!user) throw new UnauthorizedError('Invalid credentials');
+    if (user.active === false) throw new UnauthorizedError('حساب شما توسط مدیریت قفل شده است');
 
     const valid = await this.verifyPassword(user.passwordHash, password);
     if (!valid) throw new UnauthorizedError('Invalid credentials');
