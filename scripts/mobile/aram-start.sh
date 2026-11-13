@@ -101,7 +101,9 @@ if command -v psql >/dev/null 2>&1; then
 fi
 
 # --- [6] .env + وابستگی‌ها ---
-printf 'DATABASE_URL="postgresql://aras:aras@127.0.0.1:5432/aras"\n' > .env
+touch .env
+if ! grep -q '^DATABASE_URL=' .env; then printf 'DATABASE_URL="postgresql://aras:aras@127.0.0.1:5432/aras"\n' >> .env; fi
+if ! grep -q '^JWT_SECRET=' .env; then node -e "console.log('JWT_SECRET='+require('crypto').randomBytes(48).toString('hex'))" >> .env; fi
 if [ ! -x node_modules/.bin/next ]; then
   echo "    pnpm install…"
   if command -v pnpm >/dev/null 2>&1; then pnpm install || npm install; else npm install; fi
