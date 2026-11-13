@@ -103,7 +103,7 @@ function formatDuration(minutes: number, lang: 'fa' | 'en'): string {
 const FA: PosStrings = {
   title: 'صندوق',
   subtitle: 'سفارش‌های فعال شیفت جاری',
-  simulate: '+ سفارش آزمایشی',
+  simulate: 'بروزرسانی سفارش‌ها',
   empty: 'سفارش فعالی در شیفت نیست',
   status: {
     PENDING: 'در انتظار',
@@ -197,7 +197,7 @@ const FA: PosStrings = {
 const EN: PosStrings = {
   title: 'Cash Register',
   subtitle: 'Active orders of the current shift',
-  simulate: '+ Simulate order',
+  simulate: 'Refresh orders',
   empty: 'No active orders in this shift',
   status: {
     PENDING: 'Pending',

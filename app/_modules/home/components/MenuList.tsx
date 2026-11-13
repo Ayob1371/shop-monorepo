@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { cx, type Lang } from '@ui';
-import { CATEGORIES, MENU_ITEMS, type CategoryId, type MenuItemView } from '../data/menu';
+import { CATEGORIES, type CategoryId, type MenuItemView } from '../data/menu';
+import { useMenuItems } from '../data/useMenuItems';
 import { toggleFavorite, useFavorites } from '../hooks/useFavorites';
 import type { HomeStrings } from '../lib/i18n';
 import { FeaturedBanner, ProductCard } from './ProductCard';
@@ -26,13 +27,14 @@ interface MenuListProps {
  */
 export function MenuList({ t, lang, onSelect }: MenuListProps) {
   const { favoriteIds, isFavorite } = useFavorites();
+  const menuItems = useMenuItems();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const railRef = useRef<HTMLDivElement>(null);
 
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return MENU_ITEMS.filter((item) => {
+    return menuItems.filter((item) => {
       if (filter === 'favorites' && !favoriteIds.includes(item.id)) return false;
       if (filter !== 'all' && filter !== 'favorites' && item.category !== filter) return false;
       if (q === '') return true;
@@ -44,12 +46,12 @@ export function MenuList({ t, lang, onSelect }: MenuListProps) {
   }, [query, filter, favoriteIds]);
 
   const chips: { key: Filter; label: string; count: number }[] = [
-    { key: 'all', label: t.filterAll, count: MENU_ITEMS.length },
+    { key: 'all', label: t.filterAll, count: menuItems.length },
     { key: 'favorites', label: t.filterFavorites, count: favoriteIds.length },
     ...CATEGORIES.map((c) => ({
       key: c.id as Filter,
       label: lang === 'fa' ? c.fa : c.en,
-      count: MENU_ITEMS.filter((i) => i.category === c.id).length,
+      count: menuItems.filter((i) => i.category === c.id).length,
     })),
   ];
 

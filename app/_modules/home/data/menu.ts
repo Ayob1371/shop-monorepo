@@ -164,3 +164,4 @@ export const MENU_ITEMS: MenuItemView[] = [
     tags: ['vegan'],
   },
 ];
+

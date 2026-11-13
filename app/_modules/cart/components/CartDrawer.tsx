@@ -27,6 +27,7 @@ import {
   type GeoStatus,
 } from '../data/address';
 import { placeOrder } from '@orders';
+import { trpcClient } from '@api';
 import { earnOrderPoints, getCachedMember } from '@club';
 import { useTableContext } from '@dinein';
 import { getCartStrings } from '../lib/i18n';
@@ -115,21 +116,37 @@ export function CartDrawer({ lang, onClose }: CartDrawerProps) {
 
   function handlePay(method: PayChoice): void {
     if (addressConfirmed === null) return;
-    const order = placeOrder({
-      lines: lines.map((line) => ({ ...line })),
-      address: addressConfirmed,
-      paymentMethod: method,
-      channel: dining ? 'dine-in' : 'delivery',
-      tableLabel: dining && table !== null ? table.displayName : undefined,
-    });
-    setPlacedId(order.id);
-    clearCart();
-    setStep('done');
-    // باشگاه آرام: امتیاز سفارش برای اعضا — بی‌صدا و بدون وقفه
-    const member = getCachedMember();
-    if (member) {
-      earnOrderPoints(member.phone, order.id, order.total).catch(() => undefined);
-    }
+    // ثبت واقعی سفارش در بک‌اند — قیمت و وضعیت از سرور اعتبار می‌گیرد؛
+    // در نبود شبکه، نسخه محلی با همان رفتار قبلی جایگزین می‌شود.
+    void (async () => {
+      let serverId: string | undefined;
+      try {
+        const res = await trpcClient.aram.dineIn.submit.mutate({
+          tableId: dining && table !== null ? table.refId : undefined,
+          note: dining && table !== null ? table.displayName : undefined,
+          items: lines.map((line) => ({ menuItemId: line.id, quantity: line.quantity })),
+        });
+        serverId = res.orderId;
+      } catch {
+        serverId = undefined;
+      }
+      const order = placeOrder({
+        lines: lines.map((line) => ({ ...line })),
+        address: addressConfirmed,
+        paymentMethod: method,
+        channel: dining ? 'dine-in' : 'delivery',
+        tableLabel: dining && table !== null ? table.displayName : undefined,
+        id: serverId,
+      });
+      setPlacedId(order.id);
+      clearCart();
+      setStep('done');
+      // باشگاه آرام: امتیاز سفارش برای اعضا — بی‌صدا و بدون وقفه
+      const member = getCachedMember();
+      if (member) {
+        earnOrderPoints(member.phone, order.id, order.total).catch(() => undefined);
+      }
+    })();
   }
 
   return (

@@ -3,12 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { KitchenChannel } from '@contracts';
 import { cx, EmptyState, LanguageToggle, useElapsedTick, useLang } from '@ui';
-import {
-  advanceTicket,
-  cancelTicket,
-  seedDemoBoard,
-  spawnSimulatedTicket,
-} from '../data/tickets';
+import { advanceTicketApi, cancelTicketApi, refreshBoard } from '../hooks/useKitchenTickets';
 import { useKitchenTickets } from '../hooks/useKitchenTickets';
 import { getKitchenStrings } from '../lib/i18n';
 import { TicketCard } from './TicketCard';
@@ -31,13 +26,9 @@ const FILTERS: readonly ChannelFilter[] = ['all', 'dine-in', 'delivery', 'pickup
 export function KitchenBoard() {
   const { lang } = useLang();
   const strings = getKitchenStrings(lang);
-  const tickets = useKitchenTickets();
+  const { tickets, refresh } = useKitchenTickets();
   useElapsedTick(30_000);
   const [filter, setFilter] = useState<ChannelFilter>('all');
-
-  useEffect(() => {
-    seedDemoBoard();
-  }, []);
 
   const visible = useMemo(
     () => (filter === 'all' ? tickets : tickets.filter((t) => t.channel === filter)),
@@ -53,7 +44,7 @@ export function KitchenBoard() {
         </div>
         <div className={styles.toolbarActions}>
           <LanguageToggle />
-          <button type="button" className={styles.simulate} onClick={spawnSimulatedTicket}>
+          <button type="button" className={styles.simulate} onClick={refreshBoard}>
             {strings.simulate}
           </button>
         </div>
@@ -90,8 +81,8 @@ export function KitchenBoard() {
                     <TicketCard
                       key={ticket.id}
                       ticket={ticket}
-                      onAdvance={advanceTicket}
-                      onCancel={cancelTicket}
+                      onAdvance={(id) => void advanceTicketApi(id).then(refresh)}
+                      onCancel={(id) => void cancelTicketApi(id).then(refresh)}
                     />
                   ))
                 )}

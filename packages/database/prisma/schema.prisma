@@ -156,10 +156,18 @@ model ProductVariant {
 }
 
 model MenuItem {
-  id     String   @id @default(uuid())
-  shopId String?
-  shop   Shop?    @relation(fields: [shopId], references: [id])
-  name   String
+  id          String   @id @default(uuid())
+  shopId      String?
+  shop        Shop?    @relation(fields: [shopId], references: [id])
+  name        String
+  nameEn      String?
+  category    String?
+  imageUrl    String?
+  descFa      String?
+  descEn      String?
+  prepMinutes Int?
+  msrp        Decimal?
+  tags        String[]
   price  Decimal?
   recipe Recipe?
 

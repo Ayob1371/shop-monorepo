@@ -4,12 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PaymentSettlement } from '@contracts';
 import { cx, formatPrice, useElapsedTick, useLang } from '@ui';
 import type { PosOrderRecord } from '../data/orders';
-import {
-  applyManualDiscount,
-  finalizeOrder,
-  markPaid,
-  previewDiscount,
-} from '../data/orders';
+import { applyManualDiscount, finalizeOrder, markPaid, previewDiscount } from '../data/posApi';
 import { sendToCardPos } from '../data/posDevice';
 import { getPosStrings } from '../lib/i18n';
 import styles from './pos.module.css';

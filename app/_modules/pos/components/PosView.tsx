@@ -19,8 +19,7 @@ import {
   seedDemoSessions,
   subscribeSessions,
 } from '../data/sessions';
-import { seedDemoPosOrders, spawnSimulatedOrder } from '../data/orders';
-import { usePosOrders } from '../hooks/usePosOrders';
+import { refreshPosOrders, usePosOrdersLive } from '../data/posApi';
 import { getPosStrings } from '../lib/i18n';
 import { CheckInForm } from './CheckInForm';
 import { PosOrderCard } from './PosOrderCard';
@@ -74,7 +73,7 @@ function Scanner({ onScan }: ScannerProps) {
 export function PosView() {
   const { lang } = useLang();
   const strings = getPosStrings(lang);
-  const state = usePosOrders();
+  const state = usePosOrdersLive();
   const sessions = useSyncExternalStore(
     subscribeSessions,
     getSessionsState,
@@ -88,7 +87,6 @@ export function PosView() {
   const guestMatches: HoldRecord[] = findByGuest(holds, guestQuery);
 
   useEffect(() => {
-    seedDemoPosOrders();
     seedDemoSessions();
     seedDemoHolds();
   }, []);
@@ -194,7 +192,7 @@ export function PosView() {
       <section className={styles.zone}>
         <div className={styles.zoneHead}>
           <h2 className={styles.closeHeading}>{strings.subtitle}</h2>
-          <button type="button" className={styles.simulate} onClick={spawnSimulatedOrder}>
+          <button type="button" className={styles.simulate} onClick={refreshPosOrders}>
             {strings.simulate}
           </button>
         </div>

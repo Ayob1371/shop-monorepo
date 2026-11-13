@@ -34,7 +34,7 @@ const FA: KitchenStrings = {
   title: 'آشپزخانه',
   subtitle: 'برد زنده‌ی سفارش‌ها',
   filterLabel: 'فیلتر کانال سفارش',
-  simulate: '+ تیکت آزمایشی',
+  simulate: 'تازه‌سازی بورد',
   emptyColumn: 'سفارشی در این مرحله نیست',
   channels: {
     all: 'همه',
@@ -68,7 +68,7 @@ const EN: KitchenStrings = {
   title: 'Kitchen',
   subtitle: 'Live order board',
   filterLabel: 'Filter order channel',
-  simulate: '+ Simulate ticket',
+  simulate: 'Refresh board',
   emptyColumn: 'Nothing at this stage',
   channels: {
     all: 'All',

@@ -94,6 +94,8 @@ export interface PlaceOrderInput {
   paymentMethod?: 'online' | 'pos' | 'wallet';
   channel?: TrackChannel;
   tableLabel?: string;
+  /** شناسه واقعی سرور؛ اگر ثبت بک‌اند موفق باشد اینجا می‌نشیند */
+  id?: string;
 }
 
 /** Places an order into history (newest first) and returns it. */
@@ -110,7 +112,7 @@ export function placeOrder(input: PlaceOrderInput): OrderRecord {
     tableLabel: input.tableLabel,
   });
   const order: OrderRecord = {
-    id: `ORD-${now.getTime().toString(36).toUpperCase()}`,
+    id: input.id ?? `ORD-${now.getTime().toString(36).toUpperCase()}`,
     createdAtISO: now.toISOString(),
     lines: lines.map((line) => ({ ...line })),
     total,
