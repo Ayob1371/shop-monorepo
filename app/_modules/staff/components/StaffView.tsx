@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { Badge, Button, Card, Input, LanguageToggle } from '@ui';
-import { useSession, ChangePasswordCard } from '@/app/_modules/auth';
+import { useSession, ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 import { normalizeMobileInput } from '@/app/_modules/auth/data/authApi';
 import {
   createStaff,
@@ -185,6 +185,7 @@ export function StaffView() {
           </p>
         </div>
         <LanguageToggle />
+        <LogoutButton />
       </div>
 
       <div className={styles.tabs} role="tablist">

@@ -27,7 +27,7 @@ import { SessionCard } from './SessionCard';
 import { SessionModal } from './SessionModal';
 import { TableMap } from './TableMap';
 import styles from './pos.module.css';
-import { ChangePasswordCard } from '@/app/_modules/auth';
+import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 
 export interface ScannerProps {
   onScan: (refId: string) => void;
@@ -138,6 +138,7 @@ export function PosView() {
         <div className={styles.toolbarActions}>
           <LiveClock />
           <LanguageToggle />
+          <LogoutButton />
         </div>
       </div>
 

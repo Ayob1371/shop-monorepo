@@ -70,3 +70,16 @@
   background: var(--color-brand-strong);
   color: var(--color-brand-contrast);
 }
+
+.logoutChip {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.logoutChip:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

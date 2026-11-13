@@ -10,7 +10,7 @@ import {
   type WarehouseOverview,
 } from '../data/warehouseApi';
 import styles from '../warehouse.module.css';
-import { ChangePasswordCard } from '@/app/_modules/auth';
+import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 
 /**
  * انبار رستوران آرام — موجودی زنده، هشدار کسری، ثبت ورود/خروج/ضایعات
@@ -98,6 +98,7 @@ export function WarehouseView() {
           <p className={styles.subtitle}>موجودی مواد اولیه، ورود و خروج و هشدار کسری</p>
         </div>
         <LanguageToggle />
+        <LogoutButton />
       </div>
 
       {renderAccess()}

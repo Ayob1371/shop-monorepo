@@ -1,15 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
+import { useState } from 'react';
 import {
   CalendarCheck,
   LifeBuoy,
+  LogOut,
   ReceiptText,
   Sparkles,
   UserRound,
   UtensilsCrossed,
 } from 'lucide-react';
+import { logout, useSession } from '@/app/_modules/auth/hooks/useSession';
 import { cx, useLang } from '../lib';
 import styles from './SiteNav.module.css';
 
@@ -31,6 +34,21 @@ const LINKS = [
 export function SiteNav({ sticky = true }: { sticky?: boolean }) {
   const { lang } = useLang();
   const pathname = usePathname();
+  const router = useRouter();
+  const session = useSession();
+  const signedIn = session.status === 'authenticated';
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogout(): Promise<void> {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+    }
+    router.replace(session.user?.role === 'CUSTOMER' ? '/' : '/login');
+    router.refresh();
+  }
 
   const chips = [
     { key: 'home', href: '/', icon: UtensilsCrossed, label: lang === 'fa' ? 'خانه' : 'Home' },
@@ -57,6 +75,17 @@ export function SiteNav({ sticky = true }: { sticky?: boolean }) {
             {label}
           </Link>
         ))}
+        {signedIn ? (
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className={cx(styles.chip, styles.logoutChip)}
+          >
+            <LogOut size={14} aria-hidden />
+            {loggingOut ? '…' : lang === 'fa' ? 'خروج' : 'Sign out'}
+          </button>
+        ) : null}
       </div>
     </nav>
   );

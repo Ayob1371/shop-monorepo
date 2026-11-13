@@ -8,7 +8,7 @@ import { useKitchenTickets } from '../hooks/useKitchenTickets';
 import { getKitchenStrings } from '../lib/i18n';
 import { TicketCard } from './TicketCard';
 import styles from './kitchen.module.css';
-import { ChangePasswordCard } from '@/app/_modules/auth';
+import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 
 type ChannelFilter = 'all' | KitchenChannel;
 
@@ -44,6 +44,7 @@ export function KitchenBoard() {
         </div>
         <div className={styles.toolbarActions}>
           <LanguageToggle />
+          <LogoutButton />
           <button type="button" className={styles.simulate} onClick={refreshBoard}>
             {strings.simulate}
           </button>

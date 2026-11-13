@@ -10,7 +10,7 @@ import {
   getPurchases,
   seedAdminDemo,
 } from '../data/analytics';
-import { ChangePasswordCard } from '@/app/_modules/auth';
+import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 import { HeroManager } from './HeroManager';
 import { ManageOrders } from './ManageOrders';
 import { ManageSpaces } from './ManageSpaces';
@@ -64,6 +64,7 @@ export function AdminView() {
           <p className={styles.subtitle}>{strings.subtitle}</p>
         </div>
         <LanguageToggle />
+        <LogoutButton />
       </div>
 
       <section className={styles.zone}>

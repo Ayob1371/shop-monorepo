@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, Input, LanguageToggle, StarRating } from '@ui';
+import { LogoutButton } from '@/app/_modules/auth';
 import {
   createTicket,
   fetchMyTickets,
@@ -97,6 +98,7 @@ export function SupportView() {
           <p className={styles.subtitle}>هر سؤال یا غریفی دارید، همین‌جا بگویید — سریع جواب می‌دهیم</p>
         </div>
         <LanguageToggle />
+        <LogoutButton />
       </div>
 
       {/* فرم تیکت جدید */}

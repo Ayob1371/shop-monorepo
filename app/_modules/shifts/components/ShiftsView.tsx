@@ -9,7 +9,7 @@ import { getShiftStrings } from '../lib/i18n';
 import { ShiftHero } from './ShiftHero';
 import { ShiftHistoryCard } from './ShiftHistoryCard';
 import styles from './shifts.module.css';
-import { ChangePasswordCard } from '@/app/_modules/auth';
+import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 
 /** Local close-flow phases: hero → count the drawer → reconciliation preview. */
 type ClosePhase = 'idle' | 'counting' | 'preview';
@@ -81,6 +81,7 @@ export function ShiftsView() {
         <div className={styles.toolbarActions}>
           <LiveClock />
           <LanguageToggle />
+          <LogoutButton />
         </div>
       </div>
 

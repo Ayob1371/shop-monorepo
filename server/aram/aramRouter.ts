@@ -1222,6 +1222,7 @@ export const aramRouter = router({
         include: { items: true, customer: true },
       });
       if (!order) return null;
+      const names = await menuNameMap(order.items.map((i) => i.productId));
       return {
         id: order.id,
         status: order.status,
@@ -1235,7 +1236,7 @@ export const aramRouter = router({
         customerName: order.customer?.name ?? null,
         customerPhone: order.customer?.phone ?? null,
         items: order.items.map((i) => ({
-          name: i.productId,
+          name: names.get(i.productId)?.fa ?? i.productId,
           quantity: i.quantity,
           unitPrice: Number(i.unitPrice),
           notes: i.notes,
