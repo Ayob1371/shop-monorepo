@@ -960,6 +960,78 @@ export const aramRouter = router({
         return { ok: true as const };
       }),
 
+    /** ویرایش نام/شمارهٔ همکار — برای اصلاح اشتباه تایپی شماره هنگام استخدام */
+    update: MANAGE_USERS
+      .input(
+        z.object({
+          userId: z.string().min(4).max(64),
+          name: z.string().min(2).max(60).optional(),
+          mobile: z.string().min(4).max(20).optional(),
+        }),
+      )
+      .mutation(async ({ input }) => {
+        const target = await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true, mobile: true, email: true } });
+        if (target === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر یافت نشد' });
+        const data: { name?: string; mobile?: string } = {};
+        if (input.name !== undefined) data.name = input.name.trim();
+        if (input.mobile !== undefined && input.mobile.trim() !== (target.mobile ?? '')) {
+          const mobile = toEnDigits(input.mobile).replace(/\D/g, '');
+          if (!/^09\d{9}$/.test(mobile)) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود' });
+          }
+          const taken = await prisma.user.findFirst({ where: { mobile, id: { not: target.id } }, select: { id: true } });
+          if (taken !== null) throw new TRPCError({ code: 'CONFLICT', message: 'این شماره قبلاً برای کاربر دیگری ثبت شده است' });
+          data.mobile = mobile;
+        }
+        if (Object.keys(data).length === 0) return { ok: true as const, mobile: target.mobile, name: undefined as string | null | undefined };
+        const updated = await prisma.user.update({ where: { id: target.id }, data });
+        await prisma.auditLog.create({
+          data: { entityType: 'USER', entityId: target.id, userId: target.mobile ?? target.email, reason: 'STAFF_UPDATED', severity: 'NOTICE' },
+        }).catch(() => null);
+        return { ok: true as const, mobile: updated.mobile, name: updated.name };
+      }),
+
+    /** حذف قطعی کاربر (همکار یا مشتری) — سشن‌ها کسکید حذف می‌شوند؛ لاگ ورود و سابقهٔ سفارش‌ها می‌ماند */
+    remove: MANAGE_USERS
+      .input(z.object({ userId: z.string().min(4).max(64) }))
+      .mutation(async ({ input, ctx }) => {
+        if (ctx.user.id === input.userId) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'حذف حساب خودتان ممکن نیست' });
+        }
+        const target = await prisma.user.findUnique({
+          where: { id: input.userId },
+          select: { id: true, mobile: true, email: true, name: true, role: true, active: true },
+        });
+        if (target === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'کاربر یافت نشد' });
+        const ownsShop = await prisma.shop.findFirst({ where: { ownerId: target.id }, select: { id: true } });
+        if (ownsShop !== null) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'این کاربر مالک یک فروشگاه است و حذف آن ممکن نیست' });
+        }
+        if (['ADMIN', 'SUPER_ADMIN', 'MANAGER'].includes(target.role)) {
+          const otherManagers = await prisma.user.count({
+            where: { role: { in: ['ADMIN', 'SUPER_ADMIN', 'MANAGER'] }, active: true, id: { not: target.id } },
+          });
+          if (otherManagers === 0) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: 'آخرین مدیر قابل حذف نیست — ابتدا مدیر دیگری بسازید' });
+          }
+        }
+        await prisma.user.delete({ where: { id: target.id } });
+        await prisma.auditLog.create({
+          data: { entityType: 'USER', entityId: target.id, userId: target.mobile ?? target.email, reason: 'USER_DELETED: ' + target.role, severity: 'WARNING' },
+        }).catch(() => null);
+        return { ok: true as const, role: target.role };
+      }),
+
+    /** فهرست مشتریان سایت (نقش CUSTOMER) — برای مدیریت و حذف */
+    customers: MANAGE_USERS.query(async () => {
+      const users = await prisma.user.findMany({
+        where: { role: 'CUSTOMER' },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, mobile: true, email: true, name: true, createdAt: true, walletBalance: true, active: true },
+      });
+      return users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString(), walletBalance: u.walletBalance.toString() }));
+    }),
+
     /** تنظیم دسترسی بخش‌های تخصصی یک همکار (مدیر) */
     setAccess: MANAGE_USERS
       .input(

@@ -85,7 +85,7 @@ export async function createStaff(input: {
       password: input.password,
       role: input.role as 'CASHIER' | 'WAITER' | 'KITCHEN' | 'SUPPORT' | 'INVENTORY_MANAGER' | 'MANAGER' | 'ADMIN' | 'SUPER_ADMIN',
     });
-    return { ok: true, message: `${roleFa(input.role)} جدید اضافه شد — با شماره موبایل و رمز وارد می‌شود` };
+    return { ok: true, message: `${roleFa(input.role)} «${input.name}» ساخته شد — ورود با شمارهٔ ${input.mobile} و رمز انتخابی شما` };
   } catch (error) {
     return { ok: false, message: extractMessage(error) ?? 'ایجاد کاربر ناموفق بود' };
   }
@@ -217,5 +217,55 @@ export async function fetchStaffActivity(userId: string): Promise<{ ok: boolean;
     };
   } catch (error) {
     return { ok: false, message: extractMessage(error) ?? 'دریافت فعالیت ناموفق بود' };
+  }
+}
+
+// ── ویرایش اطلاعات، حذف کاربر، فهرست مشتریان ──
+
+export async function updateStaff(input: {
+  userId: string;
+  name?: string;
+  mobile?: string;
+}): Promise<{ ok: boolean; message: string }> {
+  try {
+    await trpcClient.aram.staff.update.mutate(input);
+    return { ok: true, message: 'اطلاعات کاربر به‌روز شد' };
+  } catch (error) {
+    return { ok: false, message: extractMessage(error) ?? 'به‌روزرسانی ناموفق بود' };
+  }
+}
+
+export async function removeStaff(userId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    await trpcClient.aram.staff.remove.mutate({ userId });
+    return { ok: true, message: 'کاربر حذف شد — ورود او برای همیشه بسته شد؛ سابقهٔ سفارش‌ها و لاگ‌ها می‌ماند' };
+  } catch (error) {
+    return { ok: false, message: extractMessage(error) ?? 'حذف ناموفق بود' };
+  }
+}
+
+export interface CustomerUser {
+  id: string;
+  name: string | null;
+  mobile: string | null;
+  email: string;
+  joinedISO: string;
+}
+
+export async function listCustomers(): Promise<{ access: StaffAccess; users: CustomerUser[] }> {
+  try {
+    const rows = await trpcClient.aram.staff.customers.query();
+    return {
+      access: { authorized: true },
+      users: rows.map((u) => ({
+        id: u.id,
+        name: u.name,
+        mobile: u.mobile,
+        email: u.email,
+        joinedISO: u.createdAt,
+      })),
+    };
+  } catch (error) {
+    return { access: mapAccess(error), users: [] };
   }
 }

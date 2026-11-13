@@ -72,7 +72,13 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
       const normalized = normalizeError(error, {
         codeOverrides: { UNAUTHORIZED: t.errors.wrongCredentials },
       });
-      setFormError(normalized.message);
+      const typedMobile = normalizeMobileInput(mobile);
+      const faDigits = (s: string) => s.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+      setFormError(
+        normalized.message === t.errors.wrongCredentials && typedMobile !== ''
+          ? `${t.errors.wrongCredentials} — ${lang === 'fa' ? 'شمارهٔ واردشده' : 'entered number'}: ${faDigits(typedMobile)}`
+          : normalized.message,
+      );
       setFieldErrors(normalized.fieldErrors);
     } finally {
       setIsSubmitting(false);

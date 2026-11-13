@@ -16,7 +16,11 @@ import {
   SECTION_LABELS,
   setStaffAccess,
   setStaffActive,
+  updateStaff,
+  removeStaff,
+  listCustomers,
   roleFa,
+  type CustomerUser,
   type LoginAuditRow,
   type StaffAccess,
   type StaffActivity,
@@ -35,7 +39,7 @@ const ROLE_OPTIONS = [
   { value: 'SUPER_ADMIN', label: 'مدیر ارشد' },
 ] as const;
 
-type Tab = 'people' | 'audit';
+type Tab = 'people' | 'audit' | 'customers';
 
 /**
  * مدیریت پرسنل رستوران آرام — فقط مدیر.
@@ -49,6 +53,10 @@ export function StaffView() {
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [audit, setAudit] = useState<LoginAuditRow[]>([]);
   const [onlyFailed, setOnlyFailed] = useState(false);
+  const [customers, setCustomers] = useState<CustomerUser[]>([]);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editMobile, setEditMobile] = useState('');
 
   // فرم افزودن
   const [mobile, setMobile] = useState('');
@@ -59,16 +67,23 @@ export function StaffView() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (msg === null) return;
+    const id = setTimeout(() => setMsg(null), 6000);
+    return () => clearTimeout(id);
+  }, [msg]);
+
   // پنل مدیریت هر همکار: دسترسی بخش‌ها + قفل + نظارت
   const [detailId, setDetailId] = useState<string | null>(null);
   const [draftSections, setDraftSections] = useState<string[]>([]);
   const [activity, setActivity] = useState<StaffActivity | null>(null);
 
   const load = useCallback(async () => {
-    const [people, log] = await Promise.all([listStaff(), fetchLoginAudit(onlyFailed)]);
+    const [people, log, custs] = await Promise.all([listStaff(), fetchLoginAudit(onlyFailed), listCustomers()]);
     setAccess(people.access);
     setUsers(people.users);
     setAudit(log.rows);
+    setCustomers(custs.users);
   }, [onlyFailed]);
 
   useEffect(() => {
@@ -102,6 +117,8 @@ export function StaffView() {
   const openDetail = async (u: StaffUser) => {
     setDetailId(u.id);
     setDraftSections(effectiveSections(u));
+    setEditName(u.name ?? '');
+    setEditMobile(u.mobile ?? '');
     setActivity(null);
     const r = await fetchStaffActivity(u.id);
     if (r.ok && r.data) setActivity(r.data);
@@ -116,6 +133,20 @@ export function StaffView() {
   const handleSetActive = async (userId: string, active: boolean) => {
     const r = await setStaffActive(userId, active);
     setMsg({ ok: r.ok, text: r.message });
+    if (r.ok) await load();
+  };
+
+  const handleUpdate = async (userId: string) => {
+    const r = await updateStaff({ userId, name: editName.trim() || undefined, mobile: editMobile.trim() || undefined });
+    setMsg({ ok: r.ok, text: r.message });
+    if (r.ok) await load();
+  };
+
+  const handleRemove = async (userId: string) => {
+    const r = await removeStaff(userId);
+    setMsg({ ok: r.ok, text: r.message });
+    setConfirmId(null);
+    setDetailId(null);
     if (r.ok) await load();
   };
 
@@ -173,9 +204,23 @@ export function StaffView() {
         >
           لاگ ورود ({audit.length})
         </button>
+        <button
+          className={tab === 'customers' ? styles.tabActive : styles.tab}
+          onClick={() => setTab('customers')}
+          role="tab"
+          aria-selected={tab === 'customers'}
+        >
+          مشتریان ({customers.length})
+        </button>
       </div>
 
       {renderAccessNote()}
+
+      {msg ? (
+        <p className={msg.ok ? styles.okMsg : styles.errMsg} role="status">
+          {msg.text}
+        </p>
+      ) : null}
 
       {access?.authorized && tab === 'people' ? (
         <>
@@ -203,7 +248,6 @@ export function StaffView() {
               دسترسی پیش‌فرض {ROLE_DEFAULT_SECTIONS[role]?.map((sec) => SECTION_LABELS[sec]).join(' + ') || 'بدون بخش تخصصی'} —
               بعد از استخدام از دکمهٔ «مدیریت» برای هر نفر قابل تغییر است.
             </p>
-            {msg ? <p className={msg.ok ? styles.okMsg : styles.errMsg}>{msg.text}</p> : null}
             <Button onClick={handleCreate} loading={busy}>ایجاد کاربر</Button>
           </Card>
 
@@ -283,8 +327,69 @@ export function StaffView() {
                       <p className={styles.note}>در حال بارگذاری فعالیت…</p>
                     )}
                   </div>
+                  <div className={styles.detailCol}>
+                    <strong>ویرایش اطلاعات کاربر</strong>
+                    <label className={styles.editLabel}>
+                      نام
+                      <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+                    </label>
+                    <label className={styles.editLabel}>
+                      شماره موبایل (نام کاربری ورود)
+                      <Input value={editMobile} onChange={(e) => setEditMobile(normalizeMobileInput(e.target.value))} type="tel" inputMode="numeric" dir="ltr" />
+                    </label>
+                    <Button size="sm" variant="ghost" onClick={() => handleUpdate(u.id)}>
+                      ذخیره اطلاعات
+                    </Button>
+                    <p className={styles.note}>
+                      اگر هنگام استخدام شماره اشتباه ثبت شده، همین‌جا اصلاح کنید و با شمارهٔ جدید وارد شوید.
+                    </p>
+                    {confirmId === u.id ? (
+                      <button type="button" className={styles.deleteBtn} onClick={() => handleRemove(u.id)}>
+                        تأیید حذف کاربر؟
+                      </button>
+                    ) : (
+                      <button type="button" className={styles.deleteBtn} onClick={() => setConfirmId(u.id)}>
+                        حذف کاربر
+                      </button>
+                    )}
+                    <p className={styles.deleteNote}>
+                      حذف قطعی است: ورود کاربر برای همیشه بسته می‌شود؛ سابقهٔ سفارش‌ها و لاگ ورود او باقی می‌ماند. حساب خودتان و آخرین مدیر حذف نمی‌شود.
+                    </p>
+                  </div>
                 </div>
               ) : null}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      {access?.authorized && tab === 'customers' ? (
+        <>
+          <p className={styles.note}>
+            مشتریان ثبت‌شدهٔ سایت — حذف مشتری فقط حساب و امکان ورود او را برمی‌دارد؛ سابقهٔ سفارش‌هایش در پنل صندوق می‌ماند.
+          </p>
+          <div className={styles.peopleList}>
+            {customers.length === 0 ? <p className={styles.note}>هنوز مشتری ثبت نشده است.</p> : null}
+            {customers.map((c) => (
+              <div key={c.id} className={styles.peopleBlock}>
+                <div className={styles.peopleRow}>
+                  <div className={styles.peopleMain}>
+                    <strong>{c.name ?? '—'}</strong>
+                    <span dir="ltr" className={styles.peopleEmail}>{c.mobile ?? c.email}</span>
+                  </div>
+                  <Badge variant="neutral">مشتری</Badge>
+                  <span className={styles.peopleMeta}>عضویت: {new Date(c.joinedISO).toLocaleDateString('fa-IR')}</span>
+                  {confirmId === c.id ? (
+                    <button type="button" className={styles.deleteBtn} onClick={() => handleRemove(c.id)}>
+                      تأیید حذف؟
+                    </button>
+                  ) : (
+                    <button type="button" className={styles.deleteBtn} onClick={() => setConfirmId(c.id)}>
+                      حذف
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
