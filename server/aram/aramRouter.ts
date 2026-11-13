@@ -143,20 +143,18 @@ const mediaRouter = router({
       z.object({
         dataUrl: z
           .string()
-          .startsWith('data:image/')
+          .regex(/^data:image\/(jpeg|png|webp|gif);base64,/, 'فرمت عکس باید JPG، PNG، WebP یا GIF باشد')
           .max(9_000_000, 'عکس بیش از حد بزرگ است (حداکثر ~۶ مگابایت)'),
         w: z.number().int().min(0).max(20000).default(0),
         h: z.number().int().min(0).max(20000).default(0),
       }),
     )
     .mutation(async ({ input }) => {
-      const commaAt = input.dataUrl.indexOf(',');
-      const mime = input.dataUrl.slice(5, input.dataUrl.indexOf(';')) || 'image/jpeg';
-      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      const { ext, bytes } = decodeVerifiedImage(input.dataUrl);
       const fileName = `hero-${Date.now()}.${ext}`;
       const dir = path.join(process.cwd(), 'public', 'uploads');
       await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(path.join(dir, fileName), Buffer.from(input.dataUrl.slice(commaAt + 1), 'base64'));
+      await fs.writeFile(path.join(dir, fileName), bytes);
 
       // پاک‌سازی بنرهای قبلی (فقط فایل‌هایی که خودمان ساخته‌ایم)
       const previous = await readHero();
@@ -183,6 +181,39 @@ const mediaRouter = router({
     return HERO_DEFAULT;
   }),
 });
+
+/** MIME مجاز → پسوند فایل */
+const IMAGE_MIME_EXT: Record<string, 'jpg' | 'png' | 'webp' | 'gif'> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+/** dataUrl عکس را کامل اعتبارسنجی می‌کند: MIME مجاز + حجم + بایت‌های جادویی — به ادعای کلاینت اعتماد نمی‌کنیم. */
+function decodeVerifiedImage(dataUrl: string): { ext: 'jpg' | 'png' | 'webp' | 'gif'; bytes: Buffer } {
+  const commaAt = dataUrl.indexOf(',');
+  if (commaAt <= 0) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'ساختار dataUrl معتبر نیست' });
+  }
+  const header = dataUrl.slice(0, commaAt);
+  const semi = header.indexOf(';');
+  const mime = header.slice(5, semi > 0 ? semi : header.length);
+  const ext = IMAGE_MIME_EXT[mime];
+  if (!ext) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'فرمت عکس باید JPG، PNG، WebP یا GIF باشد' });
+  }
+  const bytes = Buffer.from(dataUrl.slice(commaAt + 1), 'base64');
+  const magicOk =
+    (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+    (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) ||
+    (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45) ||
+    (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46);
+  if (bytes.length === 0 || !magicOk) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'محتوای فایل یک تصویر معتبر نیست' });
+  }
+  return { ext, bytes };
+}
 
 export const aramRouter = router({
   // ═══════════ نظرات و امتیازها (غذا · سفارش · ارسال · پشتیبانی) ═══════════
@@ -761,7 +792,7 @@ export const aramRouter = router({
           id: z.string().min(1),
           dataUrl: z
             .string()
-            .startsWith('data:image/')
+            .regex(/^data:image\/(jpeg|png|webp|gif);base64,/, 'فرمت عکس باید JPG، PNG، WebP یا GIF باشد')
             .max(4_500_000, 'عکس بیش از حد بزرگ است (حداکثر ~۳ مگابایت)'),
         }),
       )
@@ -771,13 +802,11 @@ export const aramRouter = router({
         if (base === null || base === undefined) {
           throw new TRPCError({ code: 'NOT_FOUND', message: 'فضایی با این شناسه نیست' });
         }
-        const commaAt = input.dataUrl.indexOf(',');
-        const mime = input.dataUrl.slice(5, input.dataUrl.indexOf(';')) || 'image/jpeg';
-        const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+        const { ext, bytes } = decodeVerifiedImage(input.dataUrl);
         const fileName = `${input.id.replace(/[^a-z0-9-]/gi, '')}-${Date.now()}.${ext}`;
         const dir = path.join(process.cwd(), 'public', 'uploads', 'spaces');
         await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(path.join(dir, fileName), Buffer.from(input.dataUrl.slice(commaAt + 1), 'base64'));
+        await fs.writeFile(path.join(dir, fileName), bytes);
         const url = `/uploads/spaces/${fileName}`;
         const photos = [...photoList(space?.photos), url];
         const saved = await prisma.courtyardSpace.upsert({
