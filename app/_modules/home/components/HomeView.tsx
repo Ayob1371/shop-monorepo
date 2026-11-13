@@ -11,6 +11,7 @@ import { LiveMusicBanner } from './LiveMusicBanner';
 import { HeroBanner } from './HeroBanner';
 import { MenuList } from './MenuList';
 import { SiteFooter } from './SiteFooter';
+import { TestimonialsSection } from './TestimonialsSection';
 import { RadialDock } from './RadialDock';
 import { ProductSheet } from './ProductSheet';
 import styles from './home.module.css';
@@ -66,6 +67,7 @@ export function HomeView() {
           </div>
         </div>
 
+        <TestimonialsSection />
         <SiteFooter t={t} />
 
         <RadialDock />
