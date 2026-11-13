@@ -312,3 +312,25 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.staffLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--line, #dbe7ee);
+  background: var(--brand-soft, #e8f4fa);
+  color: var(--brand, #0e7490);
+  font-weight: 700;
+  font-size: 0.9rem;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.staffLink:hover {
+  filter: brightness(0.96);
+}
+
+.staffLink:active {
+  transform: scale(0.98);
+}

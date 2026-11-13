@@ -23,16 +23,7 @@ export const STAFF_ROUTE_ROLES: Record<string, string[]> = {
     'SUPPORT',
     'INVENTORY_MANAGER',
   ],
-  '/staff': [
-    'ADMIN',
-    'SUPER_ADMIN',
-    'MANAGER',
-    'CASHIER',
-    'WAITER',
-    'KITCHEN',
-    'SUPPORT',
-    'INVENTORY_MANAGER',
-  ],
+  '/staff': ['ADMIN', 'SUPER_ADMIN', 'MANAGER'],
 };
 
 /** Resolves the guard rule for a request path, or null for public paths. */

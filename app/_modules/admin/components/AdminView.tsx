@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { cx, formatNumber, formatPrice, LanguageToggle, useLang } from '@ui';
 import { usePosOrders } from '@pos';
@@ -117,6 +118,18 @@ export function AdminView() {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{lang === 'fa' ? 'استخدام و نظارت بر پرسنل' : 'Hiring & staff supervision'}</h2>
+        <p className={styles.note}>
+          {lang === 'fa'
+            ? 'آشپز، صندوقدار و انباردار با نقش تخصصی استخدام کنید؛ دسترسی هر نفر به بخش‌های عملیاتی (آشپزخانه، صندوق، انبار) را تعیین کنید، فعالیت و ورودهایشان را ببینید و در صورت نیاز قفلشان کنید.'
+            : 'Hire chefs, cashiers and warehouse keepers with their own role, set per-person access to kitchen, POS and warehouse, watch logins and activity, and lock accounts when needed.'}
+        </p>
+        <Link href="/staff" className={styles.staffLink}>
+          {lang === 'fa' ? 'مدیریت پرسنل →' : 'Open staff management →'}
+        </Link>
       </section>
 
       <section className={styles.zone}>
