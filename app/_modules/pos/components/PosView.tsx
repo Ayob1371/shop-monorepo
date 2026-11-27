@@ -28,6 +28,9 @@ import { SessionModal } from './SessionModal';
 import { TableMap } from './TableMap';
 import styles from './pos.module.css';
 import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
+import { StaffShell } from './StaffShell';
+import { AccountingView } from './accounting/AccountingView';
+import { fetchMySections } from '../data/accApi';
 
 export interface ScannerProps {
   onScan: (refId: string) => void;
@@ -63,6 +66,15 @@ function Scanner({ onScan }: ScannerProps) {
   );
 }
 
+/** زون رمز — همان کارت تغییر رمز، این‌بار در تب خودش تا صفحهٔ صندوق شلوغ نشود */
+function PasswordZone() {
+  return (
+    <div style={{ maxWidth: 520, margin: '0 auto' }}>
+      <ChangePasswordCard />
+    </div>
+  );
+}
+
 /**
  * The cashier desk, three zones of the signed contract:
  * 1) barcode scan / check-in — the session entry point,
@@ -84,6 +96,19 @@ export function PosView() {
   const [toast, setToast] = useState<{ key: number; message: string } | null>(null);
   const holds = useSyncExternalStore(subscribeHolds, getHoldsState, getServerHoldsState);
   const [guestQuery, setGuestQuery] = useState('');
+  const [tab, setTab] = useState<'orders' | 'accounting' | 'password'>('orders');
+  const [mySections, setMySections] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchMySections().then((sections) => {
+      if (alive) setMySections(sections);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const accAllowed = mySections?.includes('accounting') === true;
   const guestMatches: HoldRecord[] = findByGuest(holds, guestQuery);
 
   useEffect(() => {
@@ -128,8 +153,8 @@ export function PosView() {
     ? activeSessions.find((session) => session.id === modalSessionId)
     : undefined;
 
-  return (
-    <main className={styles.page}>
+  const desk = (
+    <div className={styles.page}>
       <div className={styles.toolbar}>
         <div>
           <h1 className={styles.title}>{strings.title}</h1>
@@ -264,10 +289,21 @@ export function PosView() {
         </div>
       )}
 
-      <div className="mt-6 flex justify-center">
-        <ChangePasswordCard />
       </div>
-    </main>
+  );
+
+  const items: Array<{ key: 'orders' | 'accounting' | 'password'; label: string; hint?: string }> = [
+    { key: 'orders', label: lang === 'fa' ? 'صندوق' : 'Counter', hint: lang === 'fa' ? 'سفارش‌ها و میزها' : 'Orders & tables' },
+    ...(accAllowed
+      ? [{ key: 'accounting' as const, label: lang === 'fa' ? 'حسابداری' : 'Accounting', hint: lang === 'fa' ? 'فقط صندوقدار ارشد' : 'Senior cashier only' }]
+      : []),
+    { key: 'password', label: lang === 'fa' ? 'تغییر رمز' : 'Password', hint: lang === 'fa' ? 'امنیت حساب من' : 'Account security' },
+  ];
+
+  return (
+    <StaffShell items={items} activeKey={tab} onChange={(key) => setTab(key as 'orders' | 'accounting' | 'password')}>
+      {tab === 'orders' ? desk : tab === 'accounting' ? <AccountingView /> : <PasswordZone />}
+    </StaffShell>
   );
 }
 

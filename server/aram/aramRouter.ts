@@ -229,9 +229,9 @@ const OPS_STAFF = authedProcedure.use(({ ctx, next }) => {
 // ── دسترسی بخش‌های تخصصی — مدیر می‌تواند برای هر نفر تنظیم کند ──
 // پیش‌فرض بر پایهٔ نقش؛ اگر «sectionsManaged» باشد، فهرست صریح کاربر حرف آخر را می‌زند.
 const SECTION_DEFAULTS: Record<string, string[]> = {
-  ADMIN: ['kitchen', 'pos', 'inventory'],
-  SUPER_ADMIN: ['kitchen', 'pos', 'inventory'],
-  MANAGER: ['kitchen', 'pos', 'inventory'],
+  ADMIN: ['kitchen', 'pos', 'inventory', 'accounting'],
+  SUPER_ADMIN: ['kitchen', 'pos', 'inventory', 'accounting'],
+  MANAGER: ['kitchen', 'pos', 'inventory', 'accounting'],
   KITCHEN: ['kitchen'],
   CASHIER: ['pos'],
   INVENTORY_MANAGER: ['inventory'],
@@ -264,6 +264,7 @@ function sectionGate(section: string) {
 
 const KITCHEN_GATE = sectionGate('kitchen');
 const POS_GATE = sectionGate('pos');
+const ACC_GATE = sectionGate('accounting');
 const INV_GATE = sectionGate('inventory');
 
 /** کانال سفارش — قرارداد contracts: میز → حضوری، آدرس → ارسال، در غیر این صورت تحویل حضوری */
@@ -296,10 +297,18 @@ function dineinHit(key: string): void {
   if (cur) cur.count += 1;
 }
 
+// کش درون-پردازشی منوی عمومی (به‌روزرسانی خودکار هر ۶۰ ثانیه) — بار سنگین بدون فشار دیتابیس
+let menuRawCache: Awaited<ReturnType<typeof prisma.menuItem.findMany>> | null = null;
+let menuRawCacheAt = 0;
+
 const menuRouter = router({
   /** منوی عمومی از دیتابیس — تک منبع حقیقت (جایگزین دیتای محلی) */
   list: publicProcedure.query(async () => {
-    const items = await prisma.menuItem.findMany({ orderBy: [{ category: 'asc' }, { name: 'asc' }] });
+    if (!menuRawCache || Date.now() - menuRawCacheAt > 60_000) {
+      menuRawCache = await prisma.menuItem.findMany({ orderBy: [{ category: 'asc' }, { name: 'asc' }] });
+      menuRawCacheAt = Date.now();
+    }
+    const items = menuRawCache;
     return items.map((i) => ({
       id: i.id,
       category: i.category ?? 'main',
@@ -525,7 +534,7 @@ const posRouter = router({
       const o = await prisma.order.findUnique({ where: { id: input.orderId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       if (o.paymentStatus === 'PAID') return { id: o.id, paymentStatus: 'PAID' };
-      const u = await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } });
+      const u = await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID', paidAmount: o.total } });
       await prisma.auditLog.create({
         data: {
           entityType: 'Order',
@@ -579,6 +588,80 @@ const posRouter = router({
       return { id: u.id, status: u.status };
     }),
 
+  /** مشتری ثابت برای فروش قرضی — با شماره پیدا یا ساخته می‌شود */
+  findOrCreateCustomer: POS_GATE
+    .input(
+      z.object({
+        phone: z.string().min(4).max(20),
+        name: z.string().min(2).max(60).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const phone = toEnDigits(input.phone).replace(/\D/g, '');
+      if (!/^0\d{10}$/.test(phone)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'شماره باید ۱۱ رقم باشد (مثل ۰۹۱۲۳۴۵۶۷۸۹)' });
+      }
+      const existing = await prisma.customer.findFirst({ where: { phone }, select: { id: true, name: true, phone: true } });
+      if (existing !== null) return existing;
+      if (input.name === undefined || input.name.trim().length < 2) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'مشتری تازه است — نام او را بنویسید' });
+      }
+      const created = await prisma.customer.create({
+        data: { name: input.name.trim(), phone, referralCode: randomCode(8) },
+      });
+      await prisma.auditLog.create({
+        data: { entityType: 'Customer', entityId: created.id, userId: ctx.user.id, reason: 'CUSTOMER_CREATED_POS: ' + phone, severity: 'INFO' },
+      }).catch(() => null);
+      return { id: created.id, name: created.name, phone: created.phone };
+    }),
+
+  /** فروش اعتباری (قرضی) — قیمت از منو، وضعیت UNPAID، ورود به جریان آشپزخانه */
+  chargeCustomer: POS_GATE
+    .input(
+      z.object({
+        customerId: z.string().min(4).max(64),
+        items: z
+          .array(
+            z.object({
+              menuItemId: z.string().min(1).max(64),
+              quantity: z.number().int().min(1).max(30),
+            }),
+          )
+          .min(1)
+          .max(40),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const customer = await prisma.customer.findUnique({ where: { id: input.customerId }, select: { id: true, name: true } });
+      if (customer === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'مشتری یافت نشد' });
+      const ids = [...new Set(input.items.map((i) => i.menuItemId))];
+      const rows = await prisma.menuItem.findMany({ where: { id: { in: ids } }, select: { id: true, price: true } });
+      if (rows.length !== ids.length) throw new TRPCError({ code: 'BAD_REQUEST', message: 'یک یا چند آیتم در منو نیست' });
+      const priceMap = new Map(rows.map((row) => [row.id, Number(row.price ?? 0)]));
+      const subtotal = input.items.reduce((s, i) => s + (priceMap.get(i.menuItemId) ?? 0) * i.quantity, 0);
+      if (subtotal <= 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبلغ سفارش نامعتبر است' });
+      const tax = Math.round(subtotal * 0.09);
+      const created = await prisma.order.create({
+        data: {
+          customerId: customer.id,
+          tableId: 'اعتباری',
+          status: 'PENDING',
+          paymentStatus: 'UNPAID',
+          subtotal,
+          tax,
+          total: subtotal + tax,
+          items: {
+            create: input.items.map((i) => ({ productId: i.menuItemId, quantity: i.quantity, unitPrice: priceMap.get(i.menuItemId) ?? 0 })),
+          },
+        },
+        select: { id: true, total: true },
+      });
+      await prisma.auditLog.create({
+        data: { entityType: 'Order', entityId: created.id, userId: ctx.user.id, reason: `فروش اعتباری برای ${customer.name} — ${subtotal + tax} تومان`, severity: 'INFO' },
+      }).catch(() => null);
+      return { orderId: created.id, total: Number(created.total), customerName: customer.name };
+    }),
+
   /** شیفت صندوق — بازکردن (حداکثر یک شیفت باز برای هر صندوقدار) */
   shiftOpen: POS_GATE
     .input(z.object({ openingFloat: z.number().min(0) }))
@@ -603,6 +686,273 @@ const posRouter = router({
       });
       return { id: closed.id, status: closed.status };
     }),
+});
+
+// ── حسابداری عملیاتی رستوران — فقط «صندوقدار ارشد» و مدیران (بخش accounting) ──
+const accountingRouter = router({
+  /** خلاصهٔ یک بازهٔ زمانی: فروش بر پایهٔ وضعیت پرداخت + هزینه‌ها + جریان نقدی + تسویه‌ها */
+  summary: ACC_GATE
+    .input(z.object({ days: z.number().int().min(1).max(90).default(1) }))
+    .query(async ({ input }) => {
+      const since = new Date(Date.now() - input.days * 86_400_000);
+      const where = { createdAt: { gte: since } };
+      const orders = await prisma.order.findMany({
+        where: { createdAt: { gte: since }, status: { notIn: ['CANCELLED'] } },
+        select: { paymentStatus: true, total: true, paidAmount: true },
+      });
+      const byStatus: Record<string, { count: number; total: number; paid: number }> = {};
+      for (const o of orders) {
+        const key = String(o.paymentStatus);
+        const row = byStatus[key] ?? { count: 0, total: 0, paid: 0 };
+        row.count += 1;
+        row.total += Number(o.total);
+        row.paid += Math.min(Number(o.paidAmount), Number(o.total));
+        byStatus[key] = row;
+      }
+      const [expAgg, inAgg, outAgg, settleAgg] = await Promise.all([
+        prisma.expense.aggregate({ _sum: { amount: true }, where }),
+        prisma.cashMovement.aggregate({ _sum: { amount: true }, where: { ...where, kind: 'IN' } }),
+        prisma.cashMovement.aggregate({ _sum: { amount: true }, where: { ...where, kind: 'OUT' } }),
+        prisma.customerPayment.aggregate({ _sum: { amount: true }, where }),
+      ]);
+      return {
+        days: input.days,
+        orders: byStatus,
+        expenses: Number(expAgg._sum.amount ?? 0),
+        cashIn: Number(inAgg._sum.amount ?? 0),
+        cashOut: Number(outAgg._sum.amount ?? 0),
+        settlements: Number(settleAgg._sum.amount ?? 0),
+      };
+    }),
+
+  /** دفتر بدهی — مشتریان ثابت با ماندهٔ باز، بزرگ‌ترین بدهکار اول */
+  debts: ACC_GATE.query(async () => {
+    const orders = await prisma.order.findMany({
+      where: { customerId: { not: null }, paymentStatus: { in: ['UNPAID', 'PARTIALLY_PAID'] } },
+      select: { customerId: true, total: true, paidAmount: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+      take: 800,
+    });
+    const acc = new Map<string, { debt: number; count: number; oldestISO: string }>();
+    for (const o of orders) {
+      const cid = String(o.customerId);
+      const remain = Math.max(0, Number(o.total) - Number(o.paidAmount));
+      if (remain <= 0) continue;
+      const row = acc.get(cid) ?? { debt: 0, count: 0, oldestISO: o.createdAt.toISOString() };
+      row.debt += remain;
+      row.count += 1;
+      acc.set(cid, row);
+    }
+    if (acc.size === 0) return [];
+    const customers = await prisma.customer.findMany({
+      where: { id: { in: [...acc.keys()] } },
+      select: { id: true, name: true, phone: true },
+    });
+    return customers
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone,
+        debt: acc.get(c.id)?.debt ?? 0,
+        ordersCount: acc.get(c.id)?.count ?? 0,
+        oldestISO: acc.get(c.id)?.oldestISO ?? '',
+      }))
+      .filter((row) => row.debt > 0)
+      .sort((a, b) => b.debt - a.debt);
+  }),
+
+  /** کارتکس یک مشتری: سفارش‌های باز + پرداخت‌ها + ماندهٔ دقیق */
+  debtsCustomer: ACC_GATE
+    .input(z.object({ customerId: z.string().min(4).max(64) }))
+    .query(async ({ input }) => {
+      const customer = await prisma.customer.findUnique({
+        where: { id: input.customerId },
+        select: { id: true, name: true, phone: true },
+      });
+      if (customer === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'مشتری یافت نشد' });
+      const [orders, payments] = await Promise.all([
+        prisma.order.findMany({
+          where: { customerId: input.customerId, paymentStatus: { in: ['UNPAID', 'PARTIALLY_PAID'] } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, total: true, paidAmount: true, status: true, createdAt: true },
+        }),
+        prisma.customerPayment.findMany({
+          where: { customerId: input.customerId },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+        }),
+      ]);
+      const ordersOut = orders.map((o) => ({
+        id: o.id,
+        total: Number(o.total),
+        paid: Number(o.paidAmount),
+        remain: Math.max(0, Number(o.total) - Number(o.paidAmount)),
+        status: String(o.status),
+        createdAtISO: o.createdAt.toISOString(),
+      }));
+      return {
+        customer,
+        orders: ordersOut,
+        payments: payments.map((p) => ({
+          id: p.id,
+          amount: Number(p.amount),
+          method: String(p.method),
+          note: p.note,
+          createdAtISO: p.createdAt.toISOString(),
+        })),
+        balance: ordersOut.reduce((s, o) => s + o.remain, 0),
+      };
+    }),
+
+  /** ثبت پرداخت از مشتری بدهکار — تخصیص نقدی به قدیمی‌ترین سفارش‌ها (FIFO) */
+  settle: ACC_GATE
+    .input(
+      z.object({
+        customerId: z.string().min(4).max(64),
+        amount: z.number().positive().max(2_000_000_000),
+        method: z.enum(['CASH', 'CARD']).default('CASH'),
+        note: z.string().max(200).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      return await prisma.$transaction(async (tx) => {
+        const open = await tx.order.findMany({
+          where: { customerId: input.customerId, paymentStatus: { in: ['UNPAID', 'PARTIALLY_PAID'] } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, total: true, paidAmount: true },
+        });
+        const openDebt = open.reduce((s, o) => s + Math.max(0, Number(o.total) - Number(o.paidAmount)), 0);
+        if (Math.round(input.amount) > openDebt) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: `مبلغ بیشتر از بدهی باز این مشتری است (بدهی: ${openDebt.toLocaleString('fa-IR')} تومان)` });
+        }
+        let remaining = Math.round(input.amount);
+        let touched = 0;
+        for (const o of open) {
+          if (remaining <= 0) break;
+          const paid = Number(o.paidAmount);
+          const total = Number(o.total);
+          const remain = total - paid;
+          if (remain <= 0) continue;
+          const apply = Math.min(remain, remaining);
+          const newPaid = paid + apply;
+          await tx.order.update({
+            where: { id: o.id },
+            data: { paidAmount: newPaid, paymentStatus: newPaid >= total ? 'PAID' : 'PARTIALLY_PAID' },
+          });
+          remaining -= apply;
+          touched += 1;
+        }
+        const payment = await tx.customerPayment.create({
+          data: {
+            customerId: input.customerId,
+            amount: Math.round(input.amount),
+            method: input.method,
+            note: input.note ?? '',
+            byUserId: ctx.user.id,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            entityType: 'CustomerPayment',
+            entityId: payment.id,
+            userId: ctx.user.id,
+            reason: `تسویه بدهی ${Math.round(input.amount)} تومان (${input.method}) — ${touched} سفارش`,
+            severity: 'INFO',
+          },
+        }).catch(() => null);
+        return { ok: true as const, applied: Math.round(input.amount) - remaining, paymentId: payment.id };
+      });
+    }),
+
+  /** هزینه‌های رستوران */
+  expenses: router({
+    list: ACC_GATE
+      .input(z.object({ days: z.number().int().min(1).max(180).default(30) }))
+      .query(async ({ input }) => {
+        const rows = await prisma.expense.findMany({
+          where: { createdAt: { gte: new Date(Date.now() - input.days * 86_400_000) } },
+          orderBy: { createdAt: 'desc' },
+          take: 120,
+        });
+        return rows.map((e) => ({
+          id: e.id,
+          category: e.category,
+          amount: Number(e.amount),
+          note: e.note,
+          createdAtISO: e.createdAt.toISOString(),
+        }));
+      }),
+    create: ACC_GATE
+      .input(
+        z.object({
+          category: z.string().min(2).max(40),
+          amount: z.number().positive().max(2_000_000_000),
+          note: z.string().max(200).optional(),
+        }),
+      )
+      .mutation(async ({ input, ctx }) => {
+        const created = await prisma.expense.create({
+          data: {
+            category: input.category.trim(),
+            amount: Math.round(input.amount),
+            note: input.note ?? '',
+            byUserId: ctx.user.id,
+          },
+        });
+        await prisma.auditLog.create({
+          data: { entityType: 'Expense', entityId: created.id, userId: ctx.user.id, reason: `هزینهٔ ${created.category} — ${Number(created.amount).toLocaleString('fa-IR')} تومان`, severity: 'INFO' },
+        }).catch(() => null);
+        return { ok: true as const, id: created.id };
+      }),
+    remove: ACC_GATE
+      .input(z.object({ id: z.string().min(4).max(64), reason: z.string().min(3).max(120) }))
+      .mutation(async ({ input, ctx }) => {
+        const row = await prisma.expense.findUnique({ where: { id: input.id }, select: { id: true, category: true, amount: true } });
+        if (row === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'هزینه یافت نشد' });
+        await prisma.expense.delete({ where: { id: input.id } });
+        await prisma.auditLog.create({
+          data: { entityType: 'Expense', entityId: row.id, userId: ctx.user.id, reason: `حذف هزینهٔ ${row.category} (${Number(row.amount).toLocaleString('fa-IR')} تومان) — دلیل: ${input.reason}`, severity: 'WARNING' },
+        }).catch(() => null);
+        return { ok: true as const };
+      }),
+  }),
+
+  /** جریان نقدی صندوق — ورود/خروج با دلیل؛ رکوردها حذف نمی‌شوند */
+  cash: router({
+    list: ACC_GATE
+      .input(z.object({ days: z.number().int().min(1).max(180).default(7) }))
+      .query(async ({ input }) => {
+        const rows = await prisma.cashMovement.findMany({
+          where: { createdAt: { gte: new Date(Date.now() - input.days * 86_400_000) } },
+          orderBy: { createdAt: 'desc' },
+          take: 120,
+        });
+        return rows.map((c) => ({
+          id: c.id,
+          kind: String(c.kind),
+          amount: Number(c.amount),
+          reason: c.reason,
+          createdAtISO: c.createdAt.toISOString(),
+        }));
+      }),
+    create: ACC_GATE
+      .input(
+        z.object({
+          kind: z.enum(['IN', 'OUT']),
+          amount: z.number().positive().max(2_000_000_000),
+          reason: z.string().min(2).max(120),
+        }),
+      )
+      .mutation(async ({ input, ctx }) => {
+        const created = await prisma.cashMovement.create({
+          data: { kind: input.kind, amount: Math.round(input.amount), reason: input.reason.trim(), byUserId: ctx.user.id },
+        });
+        await prisma.auditLog.create({
+          data: { entityType: 'CashMovement', entityId: created.id, userId: ctx.user.id, reason: `${input.kind === 'IN' ? 'ورود' : 'خروج'} نقدی — ${Math.round(input.amount).toLocaleString('fa-IR')} تومان (${input.reason})`, severity: 'INFO' },
+        }).catch(() => null);
+        return { ok: true as const, id: created.id };
+      }),
+  }),
 });
 
 export const aramRouter = router({
@@ -898,6 +1248,20 @@ export const aramRouter = router({
 
   // ═══════════ مدیریت پرسنل + لاگ ورود ═══════════
   staff: router({
+    /** بخش‌های مؤثر کاربر جاری — تنظیم صریح مدیر مقدم است، وگرنه پیش‌فرض نقش */
+    mySections: authedProcedure.query(async ({ ctx }) => {
+      const user = await prisma.user.findUnique({
+        where: { id: ctx.user.id },
+        select: { sections: true, sectionsManaged: true, active: true, role: true },
+      });
+      if (user === null || user.active === false) {
+        return { sections: [] as string[], managed: false };
+      }
+      const sections = user.sectionsManaged
+        ? user.sections
+        : (SECTION_DEFAULTS[String(user.role)] ?? []);
+      return { sections, managed: user.sectionsManaged };
+    }),
     list: MANAGE_USERS.query(async () => {
       const users = await prisma.user.findMany({
         where: { role: { not: 'CUSTOMER' } },
@@ -1037,7 +1401,7 @@ export const aramRouter = router({
       .input(
         z.object({
           userId: z.string().min(4).max(64),
-          sections: z.array(z.enum(['kitchen', 'pos', 'inventory'])).max(3),
+          sections: z.array(z.enum(['kitchen', 'pos', 'inventory', 'accounting'])).max(4),
         }),
       )
       .mutation(async ({ input }) => {
@@ -1387,6 +1751,7 @@ export const aramRouter = router({
   dineIn: dineInRouter,
   kitchen: kitchenRouter,
   pos: posRouter,
+  accounting: accountingRouter,
   media: mediaRouter,
 });
 

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>آرام</title>
+<style>
+  :root { --emerald:#0b2e22; --emerald-2:#114032; --gold:#d4af37; --cream:#f6f1e6; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; }
+  body {
+    background: radial-gradient(1200px 600px at 50% -10%, var(--emerald-2), var(--emerald));
+    color: var(--cream);
+    font-family: Vazirmatn, "Segoe UI", Tahoma, sans-serif;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .box { text-align:center; }
+  .logo { width:96px; height:96px; border-radius:24px; margin:0 auto 28px;
+    background: linear-gradient(145deg,#155a41,#0b2e22);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow: 0 10px 40px rgba(0,0,0,.45), inset 0 0 0 2px rgba(212,175,55,.55); }
+  .logo span { font-size:44px; color:var(--gold); font-weight:700; }
+  h1 { font-size:22px; font-weight:600; letter-spacing:.5px; margin-bottom:10px; }
+  p { color:#cfe0d6; font-size:14px; min-height:22px; }
+  .ring { width:42px; height:42px; margin:26px auto 0; border-radius:50%;
+    border:3px solid rgba(212,175,55,.25); border-top-color:var(--gold);
+    animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .err { display:none; color:#ffcf7a; max-width:520px; line-height:1.9; }
+  .err code { direction:ltr; display:inline-block; background:rgba(0,0,0,.35); padding:2px 8px; border-radius:6px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="logo"><span>آ</span></div>
+    <h1>آرام</h1>
+    <p id="msg">در حال آماده‌سازی موتور محلی…</p>
+    <div class="ring" id="ring"></div>
+    <div class="err" id="err"></div>
+  </div>
+  <script>
+    if (location.hash === '#error') {
+      document.getElementById('ring').style.display = 'none';
+      document.getElementById('msg').textContent = 'راه‌اندازی ناموفق بود.';
+      document.getElementById('err').style.display = 'block';
+      document.getElementById('err').textContent =
+        'اگر این خطا تکرار شد، از منوی سینی «خروج کامل» بزنید و برنامه را دوباره باز کنید.';
+    }
+  </script>
+</body>
+</html>

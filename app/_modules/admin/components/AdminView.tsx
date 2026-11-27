@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { cx, formatNumber, formatPrice, LanguageToggle, useLang } from '@ui';
-import { usePosOrders } from '@pos';
+import { AccountingView, usePosOrders } from '@pos';
 import { getHoldsState, getServerHoldsState, seedDemoHolds, subscribeHolds } from '@dinein';
 import {
   computeAdminStats,
@@ -119,6 +119,16 @@ export function AdminView() {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{lang === 'fa' ? 'حسابداری رستوران' : 'Restaurant accounting'}</h2>
+        <p className={styles.note}>
+          {lang === 'fa'
+            ? 'چرخهٔ پول: فروش و وصولی، دفتر بدهی مشتری‌های ثابت، هزینه‌ها و جریان نقدی صندوق. این بخش فقط برای مدیران و صندوقدارِ ارشد باز است؛ کاسیر عادی هیچ دسترسی‌ای به آن ندارد.'
+            : 'The money cycle: sales and collections, the customer debt ledger, expenses and cash-box flow. Only managers and the senior cashier can open this — regular cashiers have no access.'}
+        </p>
+        <AccountingView />
       </section>
 
       <section className={styles.zone}>

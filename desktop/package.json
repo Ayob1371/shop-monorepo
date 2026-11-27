@@ -1,0 +1,14 @@
+{
+  "name": "aram-desktop",
+  "version": "1.0.0",
+  "main": "main.cjs",
+  "description": "آرام — مدیریت و حسابداری رستوران (نسخهٔ دسکتاپ آفلاین)",
+  "author": "Aram Restaurant Suite <aram@aram.local>",
+  "homepage": "https://aram.local",
+  "license": "UNLICENSED",
+  "private": true,
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  }
+}

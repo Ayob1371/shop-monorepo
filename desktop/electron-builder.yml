@@ -1,0 +1,34 @@
+appId: ir.aram.desktop
+productName: Aram
+copyright: Aram Restaurant Suite
+directories:
+  output: dist
+  buildResources: build
+files:
+  - main.cjs
+  - preload.cjs
+  - loading.html
+  - engine/engine.cjs
+  - package.json
+extraResources:
+  - from: resources/app-server
+    to: app-server
+  - from: resources/prisma-migrations
+    to: prisma-migrations
+  - from: engine-node-modules
+    to: engine-node-modules
+  - from: build/icons/512x512.png
+    to: icon.png
+linux:
+  icon: build/icons
+  category: Office
+  synopsis: مدیریت و حسابداری رستوران آرام
+  description: اجرای کامل آفلاین آرام روی سیستم رستوران — صندوق، حسابداری، انبار و گزارش‌ها
+  target:
+    - deb
+    - AppImage
+deb:
+  maintainer: Aram Restaurant Suite <aram@aram.local>
+  artifactName: aram-${version}-${arch}.deb
+appImage:
+  artifactName: aram-${version}-${arch}.AppImage

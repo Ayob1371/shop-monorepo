@@ -7,6 +7,8 @@ export const metadata: Metadata = {
   description: 'ثبت تیکت، پیگیری و امتیازدهی به پشتیبانی رستوران سنتی آرام',
 };
 
+export const dynamic = 'force-static';
+
 export default function SupportPage() {
   return (
     <>

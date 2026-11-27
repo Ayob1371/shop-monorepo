@@ -16,3 +16,4 @@ export {
   getServerSessionsState,
   seedDemoSessions,
 } from './data/sessions';
+export { AccountingView } from './components/accounting/AccountingView';

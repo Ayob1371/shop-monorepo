@@ -186,9 +186,6 @@
 
 /* ── چاپ: فقط برگ فاکتور، عرض حرارتی ── */
 @media print {
-  body * {
-    visibility: hidden;
-  }
   .paperWrap, .paperWrap * {
     visibility: visible;
   }

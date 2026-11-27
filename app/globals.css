@@ -102,3 +102,8 @@
     transition-delay: 0s !important;
   }
 }
+
+/* چاپ فاکتور: پنهان‌سازی کل صفحه؛ جز برگ رسید (قواعد برگ در receipt.module.css) */
+@media print {
+  body * { visibility: hidden; }
+}

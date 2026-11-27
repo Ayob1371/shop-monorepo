@@ -1,0 +1,363 @@
+/* حسابداری — کارت‌ها، جدول‌ها و فرم‌ها */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(1.3rem, 3.5vw, 1.7rem);
+  font-weight: 800;
+}
+
+.sub {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+}
+
+.tabRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tabBtn {
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tabBtn:hover {
+  border-color: color-mix(in srgb, var(--color-brand) 40%, transparent);
+}
+
+.tabActive {
+  background: color-mix(in srgb, var(--color-brand) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-brand) 55%, transparent);
+  font-weight: 700;
+}
+
+.card {
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.periodRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.periodBtn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: transparent;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.periodActive {
+  background: color-mix(in srgb, var(--color-brand) 12%, transparent);
+  color: var(--color-ink);
+  border-color: color-mix(in srgb, var(--color-brand) 50%, transparent);
+  font-weight: 700;
+}
+
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-card) 70%, transparent);
+}
+
+.statLabel {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+.statValue {
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.statDanger {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+}
+
+.statSuccess {
+  border-color: color-mix(in srgb, var(--color-success) 45%, transparent);
+}
+
+.empty {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: 0.9rem;
+}
+
+/* جدول‌ها */
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th {
+  text-align: start;
+  color: var(--color-ink-muted);
+  font-weight: 600;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-line);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 55%, transparent);
+  white-space: nowrap;
+}
+
+.table tbody tr:hover {
+  background: color-mix(in srgb, var(--color-brand) 6%, transparent);
+}
+
+.rowBtn {
+  border: none;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  color: var(--color-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+
+.rowBtn:hover .debtName {
+  text-decoration: underline;
+}
+
+.debtName {
+  font-weight: 700;
+}
+
+.debtPhone {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+.debtAmount {
+  font-weight: 800;
+  color: var(--color-danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.debtSelected {
+  outline: 2px solid color-mix(in srgb, var(--color-brand) 55%, transparent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.balanceBadge {
+  align-self: flex-start;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  color: var(--color-danger);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* فرم‌ها */
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.label {
+  font-size: 0.75rem;
+  color: var(--color-ink-muted);
+}
+
+.input,
+.select {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 0.9rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.input:focus,
+.select:focus {
+  outline: 2px solid color-mix(in srgb, var(--color-brand) 45%, transparent);
+  outline-offset: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.btn {
+  padding: 9px 18px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 55%, transparent);
+  background: var(--color-brand);
+  color: var(--color-surface);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnGhost {
+  background: transparent;
+  color: var(--color-ink);
+  border-color: var(--color-line);
+  font-weight: 600;
+}
+
+.btnDanger {
+  background: transparent;
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+  font-weight: 600;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
+
+.msgOk {
+  margin: 0;
+  color: var(--color-success);
+  font-size: 0.85rem;
+}
+
+.msgErr {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 0.85rem;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  font-size: 0.8rem;
+}
+
+.chipX {
+  border: none;
+  background: transparent;
+  color: var(--color-danger);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.kindIn {
+  color: var(--color-success);
+  font-weight: 700;
+}
+
+.kindOut {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
+.subHead {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.muted {
+  color: var(--color-ink-muted);
+  font-size: 0.78rem;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .table th,
+  .table td {
+    padding: 7px 8px;
+    font-size: 0.82rem;
+  }
+}

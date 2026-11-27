@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {
@@ -14,6 +15,7 @@ model Order {
   tableId         String?
   status          OrderStatus   @default(PENDING)
   paymentStatus   PaymentStatus @default(UNPAID)
+  paidAmount      Decimal       @default(0)
   subtotal        Decimal       @default(0)
   tax             Decimal       @default(0)
   total           Decimal       @default(0)
@@ -465,6 +467,7 @@ model Customer {
   referralCode  String       @unique
 
   orders    Order[]
+  payments  CustomerPayment[]
   loyaltyTx LoyaltyTransaction[]
   reviews   Review[]
   subscriptions VipSubscription[]
@@ -761,4 +764,57 @@ model SiteSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// ARAM Operational Accounting (بخش حسابداری)
+// ==========================================
+
+enum SettleMethod {
+  CASH
+  CARD
+}
+
+enum CashKind {
+  IN
+  OUT
+}
+
+model Expense {
+  id        String   @id @default(uuid())
+  category  String
+  amount    Decimal
+  note      String   @default("")
+  byUserId  String?
+  shopId    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model CashMovement {
+  id        String   @id @default(uuid())
+  kind      CashKind
+  amount    Decimal
+  reason    String   @default("")
+  byUserId  String?
+  shopId    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model CustomerPayment {
+  id         String       @id @default(uuid())
+  customerId String
+  customer   Customer     @relation(fields: [customerId], references: [id])
+  amount     Decimal
+  method     SettleMethod @default(CASH)
+  note       String       @default("")
+  byUserId   String?
+  shopId     String?
+  createdAt  DateTime     @default(now())
+
+  @@index([customerId])
+  @@index([createdAt])
 }

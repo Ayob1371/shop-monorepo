@@ -1,0 +1,5 @@
+node_modules/
+engine-node-modules/node_modules/
+resources/app-server/
+dist/
+*.log

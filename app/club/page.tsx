@@ -7,6 +7,8 @@ export const metadata: Metadata = {
   description: 'عضویت ویژه رستوران سنتی آرام — امتیاز، گردونه شانس، کوپن و پیشنهادهای اختصاصی',
 };
 
+export const dynamic = 'force-static';
+
 export default function ClubPage() {
   return (
     <>

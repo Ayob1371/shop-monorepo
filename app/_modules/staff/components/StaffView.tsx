@@ -289,7 +289,7 @@ export function StaffView() {
                       <p className={styles.note}>دسترسی مدیران همیشه کامل است.</p>
                     ) : (
                       <>
-                        {(['kitchen', 'pos', 'inventory'] as const).map((sec) => (
+                        {(['kitchen', 'pos', 'inventory', 'accounting'] as const).map((sec) => (
                           <label key={sec} className={styles.secToggle}>
                             <input
                               type="checkbox"

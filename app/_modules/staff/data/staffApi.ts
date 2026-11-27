@@ -150,13 +150,14 @@ export const SECTION_LABELS: Record<string, string> = {
   kitchen: 'آشپزخانه',
   pos: 'صندوق',
   inventory: 'انبار',
+  accounting: 'حسابداری (صندوقدار ارشد)',
 };
 
 /** دسترسی پیش‌فرض هر نقش — وقتی مدیر برای آن نفر تنظیم صریح نکرده باشد */
 export const ROLE_DEFAULT_SECTIONS: Record<string, string[]> = {
-  ADMIN: ['kitchen', 'pos', 'inventory'],
-  SUPER_ADMIN: ['kitchen', 'pos', 'inventory'],
-  MANAGER: ['kitchen', 'pos', 'inventory'],
+  ADMIN: ['kitchen', 'pos', 'inventory', 'accounting'],
+  SUPER_ADMIN: ['kitchen', 'pos', 'inventory', 'accounting'],
+  MANAGER: ['kitchen', 'pos', 'inventory', 'accounting'],
   KITCHEN: ['kitchen'],
   CASHIER: ['pos'],
   INVENTORY_MANAGER: ['inventory'],
@@ -173,7 +174,7 @@ export async function setStaffAccess(userId: string, sections: string[]): Promis
   try {
     const res = await trpcClient.aram.staff.setAccess.mutate({
       userId,
-      sections: sections as Array<'kitchen' | 'pos' | 'inventory'>,
+      sections: sections as Array<'kitchen' | 'pos' | 'inventory' | 'accounting'>,
     });
     return { ok: res.ok === true, message: 'دسترسی‌ها ذخیره شد — از ورود بعدی اعمال می‌شود' };
   } catch (error) {
