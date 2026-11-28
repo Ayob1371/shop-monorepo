@@ -13,10 +13,13 @@ files:
 extraResources:
   - from: resources/app-server
     to: app-server
+    filter: ["**/*"]
   - from: resources/prisma-migrations
     to: prisma-migrations
+    filter: ["**/*"]
   - from: engine-node-modules
     to: engine-node-modules
+    filter: ["**/*"]
   - from: build/icons/512x512.png
     to: icon.png
 linux:

@@ -42,6 +42,7 @@ async function boot() {
     await engine.start();
     if (win && !win.isDestroyed()) await win.loadURL(APP_URL + '/login');
   } catch (err) {
+    try { engine.log('BOOT-FAIL: ' + ((err && err.stack) || err)); } catch (_) {}
     if (win && !win.isDestroyed()) {
       win.loadFile('loading.html', { hash: 'error' }).catch(() => {});
       win.webContents.send('boot-error', String(err && err.message || err));

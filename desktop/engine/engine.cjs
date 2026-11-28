@@ -4,6 +4,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const net = require('net');
 
 const DEFAULT_ADMIN = {
   mobile: '09045079825',
@@ -55,6 +56,19 @@ class Engine {
     const phase = (m) => { this.log(m); if (onPhase) try { onPhase(m); } catch (_) {} };
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.jwtSecret = this.readOrCreateJwt();
+
+    // ۰) پورت‌ها اشغال نباشند (نمونهٔ نیمه‌اجرای قبلی) — پیام روشن به‌جای خطای خام
+    for (const [p, what] of [[this.pgPort, 'پایگاه‌داده'], [this.port, 'برنامه']]) {
+      const busy = await new Promise((res) => {
+        const s = net.createConnection({ host: '127.0.0.1', port: p });
+        s.on('connect', () => { s.destroy(); res(true); });
+        s.on('error', () => res(false));
+        setTimeout(() => { try { s.destroy(); } catch (_) {} res(false); }, 1200);
+      });
+      if (busy) throw new Error(
+        `پورت ${p} (${what}) اشغال است. احتمالاً یک نسخهٔ نیمه‌اجرای آرام باز مانده. ` +
+        `از منوی سینی «خروج کامل» بزنید، اگر نبود یک‌بار سیستم را خاموش/روشن کنید و دوباره اجرا کنید.`);
+    }
 
     // ۱) دیتابیس محلی
     const EP = this.requireMod('embedded-postgres');

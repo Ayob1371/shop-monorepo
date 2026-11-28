@@ -39,12 +39,20 @@
     <div class="err" id="err"></div>
   </div>
   <script>
-    if (location.hash === '#error') {
+    function showError(msg) {
       document.getElementById('ring').style.display = 'none';
       document.getElementById('msg').textContent = 'راه‌اندازی ناموفق بود.';
-      document.getElementById('err').style.display = 'block';
-      document.getElementById('err').textContent =
-        'اگر این خطا تکرار شد، از منوی سینی «خروج کامل» بزنید و برنامه را دوباره باز کنید.';
+      var err = document.getElementById('err');
+      err.style.display = 'block';
+      err.innerHTML = '<b>' + (msg || '') + '</b><br><br>اگر خطا را پاک شد، متن دقیقش در این فایل است:<br>' +
+        '<code>~/.config/Aram/engine/logs/engine.log</code><br>' +
+        'در ترمینال این را بزنید و از خروجی عکس بگیرید:<br><code>tail -n 40 ~/.config/Aram/engine/logs/engine.log</code>';
+    }
+    if (location.hash === '#error') {
+      showError('اگر این خطا تکرار شد، از منوی سینی «خروج کامل» بزنید و برنامه را دوباره باز کنید.');
+    }
+    if (window.aramDesktop && aramDesktop.onBootError) {
+      aramDesktop.onBootError(function (msg) { if (msg) showError(msg); });
     }
   </script>
 </body>
