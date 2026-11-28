@@ -3,3 +3,7 @@ engine-node-modules/node_modules/
 resources/app-server/
 dist/
 *.log
+!build/
+!build/**
+!scripts/
+!scripts/**
