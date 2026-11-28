@@ -7,3 +7,4 @@ dist/
 !build/**
 !scripts/
 !scripts/**
+resources/*.tar.gz
