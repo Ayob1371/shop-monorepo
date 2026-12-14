@@ -31,7 +31,7 @@ export function getRolePermissions(role: SystemRole): Set<Permission> {
 }
 
 // نگاشت scopeهای رشته‌ای دوران mock به Permissionهای واقعی —
-// این mapping تنها نقطه‌ی برجای‌مانده از قرارداد قدیمی است و
+ // این mapping تنها نقطه‌ی برجای‌مانده از قرارداد قدیمی است و
 // ماژول‌های catalog/analytics هنوز با رشته صدا می‌زنند.
 export const SCOPE_TO_PERMISSION: Record<string, Permission> = {
   'catalog:read': Permission.READ,
@@ -42,4 +42,6 @@ export const SCOPE_TO_PERMISSION: Record<string, Permission> = {
   'payments:refund': Permission.PAYMENTS_REFUND,
   'finance:accounts:read': Permission.FINANCIAL_ACCOUNTS_READ,
   'finance:accounts:manage': Permission.FINANCIAL_ACCOUNTS_MANAGE,
+  'finance:settings:read': Permission.FINANCIAL_ACCOUNTS_READ,
+  'finance:settings:manage': Permission.FINANCIAL_ACCOUNTS_MANAGE,
 };
