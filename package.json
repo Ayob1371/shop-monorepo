@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"next dev -H 0.0.0.0\" \"tsx watch modules/inventory/worker.ts\"",
+    "dev": "concurrently \"next dev -H 0.0.0.0\" \"pnpm dev:inventory-worker\"",
+    "dev:inventory-worker": "tsx watch modules/inventory/worker-entry.ts",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
