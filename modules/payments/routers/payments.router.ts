@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { scopedProcedure, router } from '@shop/core';
 import { prisma } from '@shop/database';
 import { z } from 'zod';
-import { PaymentMethod } from '@prisma/client';
+import { AmountUnit, PaymentMethod } from '@prisma/client';
 import { PaymentsService } from '../services/payments.service';
 import { PaymentDomainError } from '../domain/errors';
 
@@ -38,6 +38,7 @@ export const paymentsRouter = router({
       method: z.nativeEnum(PaymentMethod),
       amount: amountSchema,
       currencyCode: z.string().regex(/^[A-Za-z]{3}$/).transform(value => value.toUpperCase()),
+      amountUnit: z.nativeEnum(AmountUnit).nullable().optional(),
       financialAccountId: z.string().min(1),
       orderId: z.string().optional(),
       provider: z.string().trim().min(1).optional(),
