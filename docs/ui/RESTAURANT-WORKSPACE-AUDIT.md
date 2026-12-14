@@ -80,3 +80,16 @@ The POS endpoints previously looked up orders by ID alone. The following changes
 Payment, discount and finalization now use conditional updates inside database transactions, with audit records written in the same transaction. This prevents a duplicate payment/status race from silently being treated as a second successful mutation. Cash-shift close now verifies that the shift belongs to the authenticated cashier.
 
 Important: this is a backend isolation hardening step, not the new restaurant cart/order-entry flow. The current dine-in public submit still uses the legacy `aram-main` shop identifier and should be reconciled with tenant-aware installation/shop provisioning before multi-tenant production rollout. The current UI still has demo in-memory seated-session data and is not yet a fully local-first offline POS.
+
+
+## POS order-entry vertical slice
+
+Added a staff-only, shop-scoped POS catalog query and order creation mutation, plus a cashier order-entry screen:
+- Catalog items and prices are read only from the authenticated shop's `MenuItem` rows.
+- Server validates every submitted menu item against that same shop and calculates prices/tax from database values; client totals are display-only.
+- Supports dine-in (table required), pickup, and delivery (address required).
+- Cart supports quantities and per-line notes; order creation and its audit record are committed in one database transaction.
+- New orders are created as `PENDING` / `UNPAID`; the existing kitchen board can consume pending orders.
+- After commit, recipe-based inventory deduction is enqueued best-effort when a kitchen warehouse exists.
+
+Not yet included: standalone modifiers/add-ons and modifier pricing (schema/API contract not present), customer/phone capture, delivery fee, discounts at order creation, printer integration, terminal integration, durable transactional inventory outbox, and true offline/local persistence. The existing legacy table/session demo remains elsewhere on the POS page and has not been represented as production-ready.
