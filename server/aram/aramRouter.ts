@@ -391,7 +391,7 @@ const dineInRouter = router({
             removeOnComplete: { age: 3600, count: 1000 },
             removeOnFail: { age: 86400, count: 5000 },
           });
-        } catch (queueError) {
+        } catch {
           await prisma.order.updateMany({
             where: { id: order.id, shopId: dineInShopId, status: 'PENDING' },
             data: { status: 'DEDUCTION_FAILED', failureReason: 'ارسال درخواست کسر موجودی به صف ناموفق بود' },
