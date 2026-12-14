@@ -16,10 +16,10 @@ const MODULES = [
   { key: 'shifts', href: '/shifts', icon: Clock3, fa: 'شیفت و صندوق', en: 'Cash shifts', descFa: 'باز و بسته‌کردن شیفت و کنترل صندوق', descEn: 'Open and close shifts, reconcile cash', group: 'control' },
   { key: 'staff', href: '/staff', icon: Users, fa: 'پرسنل و دسترسی‌ها', en: 'Staff & access', descFa: 'مدیریت کاربران و نقش‌های عملیاتی', descEn: 'Manage team members and roles', group: 'control' },
   { key: 'admin', href: '/admin', icon: Settings2, fa: 'مدیریت فروشگاه', en: 'Store administration', descFa: 'تنظیمات و کنترل عملیات فروشگاه', descEn: 'Store settings and operational controls', group: 'control' },
+  { key: 'accounting', href: '/accounting', icon: Wallet, fa: 'حسابداری و دفترکل', en: 'Accounting & ledger', descFa: 'مشاهده تراز آزمایشی و مانده حساب‌های ثبت‌شده', descEn: 'View the trial balance and recorded account balances', group: 'control' },
 ] as const;
 
 const PLANNED = [
-  { icon: Wallet, fa: 'حسابداری و دفترکل', en: 'Accounting & ledger', faNote: 'زیرساخت مالی در حال توسعه است؛ گزارش مالی نهایی هنوز فعال نیست.', enNote: 'Financial foundation is being built; final accounting reports are not enabled yet.' },
   { icon: ShoppingCart, fa: 'خرید و تأمین‌کنندگان', en: 'Purchasing & suppliers', faNote: 'اتصال کامل خرید به موجودی و حسابداری در مرحله بعد تکمیل می‌شود.', enNote: 'Full purchasing, inventory and accounting integration is planned next.' },
   { icon: BarChart3, fa: 'گزارش‌های مدیریتی', en: 'Management reports', faNote: 'گزارش‌ها پس از اتصال همه منابع داده واقعی فعال می‌شوند.', enNote: 'Reports will be enabled after all data sources are connected.' },
 ] as const;
