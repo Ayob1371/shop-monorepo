@@ -192,6 +192,7 @@ export function buildEscPosReceipt(receipt: ReceiptData): Uint8Array {
   row('ORDER', receipt.id);
   row('DATE', new Date(receipt.createdAtISO).toISOString().slice(0, 16).replace('T', ' '));
   row('TYPE', receipt.tableLabel ? `TABLE ${receipt.tableLabel}` : 'DELIVERY');
+  row('UNIT', receipt.amountUnit === 'RIAL' ? 'RIAL' : receipt.amountUnit === 'TOMAN' ? 'TOMAN' : 'UNKNOWN');
   line();
 
   for (const item of receipt.lines) {
@@ -203,7 +204,7 @@ export function buildEscPosReceipt(receipt: ReceiptData): Uint8Array {
   row('SUBTOTAL', receipt.subtotal.toLocaleString('en-US'));
   row('TAX 9%', receipt.tax.toLocaleString('en-US'));
   push(0x1b, 0x21, 0x30); // double height+width
-  row('TOTAL', `${receipt.total.toLocaleString('en-US')} T`);
+  row('TOTAL', `${receipt.total.toLocaleString('en-US')} ${receipt.amountUnit === 'RIAL' ? 'IRR' : receipt.amountUnit === 'TOMAN' ? 'TOMAN' : 'UNKNOWN'}`);
   push(0x1b, 0x21, 0x00);
   line();
   text('Track: /orders'); push(10);
