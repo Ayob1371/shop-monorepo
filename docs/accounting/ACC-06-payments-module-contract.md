@@ -54,6 +54,7 @@ Router در \`server/router.ts\` با namespace \`payments\` ثبت شده اس�
 1. shopId فقط از context کاربر احراز‌شده گرفته می‌شود.
 2. حساب مالی با shopId، وضعیت فعال و ارز یکسان کنترل می‌شود.
 3. اگر orderId ارائه شده باشد، سفارش باید متعلق به همان Shop و قابل پرداخت باشد.
+4. ارز سفارش باید صریحاً ثبت شده و با currencyCode پرداخت برابر باشد؛ سفارش legacy با ارز نامشخص قابل تخصیص نیست.
 4. مجموع تخصیص‌های Paymentهای PENDING و CAPTURED به سفارش به‌علاوه مبلغ جدید نباید از total سفارش بیشتر شود.
 5. Payment با وضعیت PENDING ایجاد می‌شود.
 6. PaymentAllocation به‌صورت تراکنشی ایجاد می‌شود.
@@ -183,7 +184,7 @@ CI برای commit کد \`6d31bfcf\` موفق شد:
 
 ## 10. گام‌های بعدی
 
-1. قرارداد currencyCode برای Order و جلوگیری از تخصیص پرداخت به سفارش legacy با واحد نامشخص.
+1. تعیین و ثبت امن currencyCode سفارش‌های جدید و واحد نمایش/ورودی مبلغ؛ backfill سفارش‌های legacy فقط پس از ممیزی شواهد.
 2. اضافه‌کردن provider adapter با callback signed و verify server-to-server.
 3. تکمیل refund lifecycle و TreasuryMovement خروجی.
 4. اتصال Settlement و SettlementLine به import/reconciliation واقعی.
@@ -194,4 +195,4 @@ CI برای commit کد \`6d31bfcf\` موفق شد:
 
 ---
 
-**وضعیت:** API مدیریت FinancialAccount نیز اضافه شده است؛ با این حال Order هنوز currencyCode ندارد و واحد مبالغ legacy اثبات نشده است. تا طراحی و اعمال guard ارز سفارش، تخصیص پرداخت به Order نباید در production فعال شود. دریافت واقعی درگاه، refund واقعی و ثبت حسابداری خودکار هنوز خارج از دامنه پیاده‌سازی فعلی‌اند.
+**وضعیت:** Order فیلد nullable به نام currencyCode دارد و PaymentsService تخصیص به سفارش فاقد ارز یا دارای ارز متفاوت را رد می‌کند. سفارش‌های فعلی و legacy عمداً NULL باقی می‌مانند؛ واحد ریال/تومان و تعیین currencyCode برای سفارش‌های جدید هنوز نیازمند سیاست و ممیزی است. دریافت واقعی درگاه، refund واقعی و ثبت حسابداری خودکار هنوز خارج از دامنه پیاده‌سازی فعلی‌اند.
