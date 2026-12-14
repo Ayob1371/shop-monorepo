@@ -40,7 +40,7 @@ export class FinanceService {
       const accountCodes = [...new Set(entries.map(e => e.accountCode))];
       // اسکوپ مستأجری: کدینگ حساب‌ها per-shop است (@@unique([shopId, code]))
       const accounts = await tx.chartOfAccount.findMany({
-        where: { code: { in: accountCodes }, shopId }
+        where: { code: { in: accountCodes }, shopId, isActive: true, allowPosting: true, archivedAt: null }
       });
 
       if (accounts.length !== accountCodes.length) {
