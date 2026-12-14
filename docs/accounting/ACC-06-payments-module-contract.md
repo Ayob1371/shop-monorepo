@@ -122,20 +122,40 @@ Mapping:
 - یکتایی idempotency در محدوده Shop اعمال می‌شود.
 - CHECKهای SQL مبلغ مثبت، currencyCode، شکل گردش خزانه‌داری، و دقیقاً یک منبع برای SettlementLine را کنترل می‌کنند.
 
-## 6. محاسبه صندوق و ارتباط با Shift
+## 6. وضعیت واقعی تطبیق صندوق و ارتباط با Shift
 
-\`ShiftService.closeShift\` اکنون:
-- فقط Paymentهای INBOUND، CASH و CAPTURED را از طریق PaymentAllocation سفارش‌های همان Shift و Shop جمع می‌کند.
-- Refundهای نقدی COMPLETED مرتبط را کسر می‌کند.
-- پرداخت POS_CARD، GATEWAY و BANK_TRANSFER را نقد صندوق فرض نمی‌کند.
-- lookup، aggregate، refund query و update را به shopId محدود می‌کند.
+**بستن شیفت در مسیر قدیمی فعلاً عمداً غیرفعال است.** `ShiftService.closeShift` پس از کنترل tenant، مالکیت صندوق‌دار و تطابق واحد شیفت، با خطای `SHIFT_RECONCILIATION_NOT_READY` متوقف می‌شود و هیچ aggregate یا update انجام نمی‌دهد.
 
-فرمول فعلی:
-\[
-ExpectedCash = OpeningFloat + CapturedCashAllocations - CompletedCashRefunds
-\]
+علت: در همه مسیرهای ایجاد PaymentAllocation و Refund هنوز قرارداد واحد مبلغِ اجباری و قابل اثبات وجود ندارد. در schema فعلی:
+- `Order.amountUnit` و `Shift.amountUnit` صریح و nullable هستند؛ NULL به معنی legacy مبهم است.
+- `Payment.amount`، `PaymentAllocation.allocatedAmount` و `Refund.amount` فقط Decimal هستند و واحد ریال/تومان را ثبت نمی‌کنند.
+- `currencyCode = IRR` به تنهایی مشخص نمی‌کند عدد ورودی ریال بوده یا تومان.
+- سرویس پرداخت فعلی مبلغ Decimal را بدون تبدیل ریال/تومان می‌پذیرد؛ بنابراین نباید اعداد Payment یا Allocation را در محاسبه صندوق با مبالغ canonical Rial شیفت جمع کرد.
 
-محدودیت: TreasuryMovementهای خارج از سفارش/فروش که به Shift متصل نشده‌اند (مثل پرداخت دستی هزینه یا برداشت صندوق) هنوز در محاسبه expected cash لحاظ نمی‌شوند. برای بستن کامل صندوق باید TreasuryMovement دارای shiftId اختیاری یا رابطه به Shift شود و گردش‌های خارج از سفارش هم وارد تطبیق شوند.
+فرمول مفهومی آینده، پس از استانداردسازی و افزودن پوشش تمام گردش‌های نقدی، خواهد بود:
+[
+ExpectedCash = OpeningFloat_{IRR} + CapturedCashAllocations_{IRR} - CompletedCashRefunds_{IRR} + OtherPostedCashMovements_{IRR}
+]
+
+این فرمول هنوز در مسیر عملیاتی close اجرا نمی‌شود. TreasuryMovementهای خارج از سفارش نیز هنوز به Shift متصل نیستند و باید قبل از فعال‌سازی reconciliation پوشش داده شوند.
+
+## 6.1. قرارداد واحد مبلغ — شکاف‌های باز
+
+قبل از فعال‌سازی پرداخت و تطبیق کامل:
+1. قرارداد واحد مبلغ برای Payment، PaymentAllocation، Refund، Settlement و TreasuryMovement باید صریح شود؛ پیشنهاد پایه، ذخیره canonical Rial و ثبت واحد ورودی/نمایش به‌صورت metadata ممیزی است.
+2. مرز API باید واحد ورودی را صریح بگیرد و تبدیل را فقط یک بار در backend انجام دهد؛ کلاینت مجاز به تعیین مقدار canonical نهایی نیست.
+3. سفارش فقط وقتی قابل تخصیص است که amountUnit آن معلوم باشد و مبلغ سفارش به canonical Rial قابل تبدیل باشد. صرف وجود currencyCode کافی نیست.
+4. refund باید واحد و مبلغ canonical پرداخت اصلی را به ارث ببرد؛ جمع refundهای legacy بدون واحد نباید برای سقف بازپرداخت قابل اعتماد تلقی شود.
+5. مهاجرت داده‌های قبلی نباید حدس بزند اعداد ریال‌اند یا تومان. رکوردهای نامعلوم باید legacy باقی بمانند و در گزارش/تطبیق کنار گذاشته شوند تا ممیزی مستند شوند.
+6. تمام writerها و importها باید در یک ممیزی جست‌وجو شوند؛ اضافه‌کردن فیلد به schema بدون اصلاح همه writerها قرارداد را enforce نمی‌کند.
+
+## 6.2. وضعیت رابط کاربری شیفت
+
+`app/_modules/shifts/data/shifts.ts` هنوز یک store حافظه‌ای با داده demo است. `ShiftsView` در mount داده نمونه را seed می‌کند و open/close/preview را محلی انجام می‌دهد؛ به API شیفت متصل نیست. بنابراین:
+- اعداد و تاریخچه فعلی، داده عملیاتی سرور نیستند.
+- preview محلی، تطبیق مالی معتبر محسوب نمی‌شود.
+- UI نباید تا آماده‌شدن API خواندن شیفت، summary معتبر و endpoint بستن شیفت دوباره به‌عنوان گردش واقعی فعال شود.
+- مسیر درست، حذف seed و store نمایشی پس از آماده‌شدن API سرور و سپس اتصال UI با وضعیت loading/error/empty واقعی است.
 
 ## 7. مرزهای عمداً غیرفعال
 
@@ -171,7 +191,7 @@ Router مستقل financialAccounts در server/router.ts ثبت شده است:
 - tenant scope در lookup پرداخت بررسی می‌شود.
 - GATEWAY از capture دستی رد می‌شود.
 - تکرار idempotencyKey با request متفاوت conflict می‌دهد.
-- cash drawer فقط دریافت نقدی قطعی‌شده و refund تکمیل‌شده نقدی را لحاظ می‌کند.
+- مسیر legacy بستن شیفت به‌صورت fail-closed تست شده است؛ این تست تأییدکنندهٔ محاسبهٔ cash drawer نیست.
 
 CI برای commit کد \`6d31bfcf\` موفق شد:
 - pnpm install --frozen-lockfile
@@ -184,11 +204,11 @@ CI برای commit کد \`6d31bfcf\` موفق شد:
 
 ## 10. گام‌های بعدی
 
-1. تعیین و ثبت امن currencyCode سفارش‌های جدید و واحد نمایش/ورودی مبلغ؛ backfill سفارش‌های legacy فقط پس از ممیزی شواهد.
+1. تعیین و enforce کردن قرارداد canonical Rial برای Payment، PaymentAllocation، Refund، Settlement و TreasuryMovement؛ backfill legacy فقط پس از ممیزی شواهد.
 2. اضافه‌کردن provider adapter با callback signed و verify server-to-server.
 3. تکمیل refund lifecycle و TreasuryMovement خروجی.
 4. اتصال Settlement و SettlementLine به import/reconciliation واقعی.
-5. افزودن shiftId به TreasuryMovement و پوشش هزینه‌های نقدی خارج از فروش.
+5. افزودن shiftId به TreasuryMovement و پوشش هزینه‌ها/برداشت‌های نقدی خارج از فروش؛ سپس فعال‌سازی reconciliation پس از اثبات واحد تمام ورودی‌ها.
 6. افزودن Outbox/Posting Worker برای تبدیل Payment و TreasuryMovement به اسناد حسابداری.
 7. تست integration با PostgreSQL و provider sandbox.
 8. افزودن build/lint و تست‌های tenant/performance پیش از خروج از Draft.
