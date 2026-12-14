@@ -112,10 +112,17 @@ export class PaymentsService {
         if (input.orderId) {
           const order = await tx.order.findFirst({
             where: { id: input.orderId, shopId },
-            select: { id: true, total: true, status: true },
+            select: { id: true, total: true, status: true, currencyCode: true },
           });
           if (!order || order.status === 'CANCELLED') {
             throw new PaymentDomainError('Order was not found or is not payable.', 'ORDER_NOT_FOUND');
+          }
+          // Legacy orders have no proven currency/unit; do not allocate to them.
+          if (!order.currencyCode || order.currencyCode !== currencyCode) {
+            throw new PaymentDomainError(
+              'Order currency is not configured or does not match the payment currency.',
+              'ORDER_CURRENCY_UNCONFIGURED',
+            );
           }
 
           const allocated = await tx.paymentAllocation.aggregate({
