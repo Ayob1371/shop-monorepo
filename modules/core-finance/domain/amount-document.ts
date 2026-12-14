@@ -21,10 +21,11 @@ export function convertAmountDocumentForDisplay<T extends AmountDocument>(
   document: T,
   targetUnit: AmountUnit,
 ): T | null {
-  if (document.amountUnit === null) return null;
+  const sourceUnit = document.amountUnit;
+  if (sourceUnit === null) return null;
 
   const convert = (amount: number) =>
-    convertAmountUnitForDisplay(amount, document.amountUnit, targetUnit);
+    convertAmountUnitForDisplay(amount, sourceUnit, targetUnit);
 
   const subtotal = convert(document.subtotal);
   const tax = convert(document.tax);
