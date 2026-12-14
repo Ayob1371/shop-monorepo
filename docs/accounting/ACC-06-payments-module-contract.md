@@ -2,7 +2,7 @@
 
 - پروژه: Ayob1371/shop-monorepo
 - تاریخ: 2026-12-14
-- نسخه: 0.1
+- نسخه: 0.2
 - وضعیت: قرارداد پیاده‌سازی فعلی و مرزهای قابلیت؛ درگاه واقعی و گردش بازپرداخت نهایی هنوز فعال نیست.
 - وابستگی: ACC-03 معماری، ACC-04 طرح دیتابیس و ACC-05 تصمیمات MVP.
 - شاخه پیاده‌سازی: docs/accounting-phase-1-audit
@@ -154,7 +154,17 @@ ExpectedCash = OpeningFloat + CapturedCashAllocations - CompletedCashRefunds
 - Refund از REQUESTED بدون تأیید واقعی provider به COMPLETED تبدیل نمی‌شود.
 - هیچ callback عمومی و بدون امضای معتبر نباید state مالی را تغییر دهد.
 
-## 8. تست و اعتبارسنجی
+## 8. مدیریت حساب‌های مالی
+
+Router مستقل financialAccounts در server/router.ts ثبت شده است:
+- list: فهرست حساب‌های Shop جاری؛ پیش‌فرض فقط فعال‌ها.
+- create: ایجاد حساب صندوق، بانک، حساب واسط درگاه، کیف پول یا سایر؛ کد در محدوده Shop یکتا و currencyCode سه‌حرفی است.
+- deactivate: غیرفعال‌سازی بدون حذف تاریخچه؛ حساب دارای پرداخت PENDING غیرفعال نمی‌شود.
+- حساب دفتر کل متصل باید متعلق به همان Shop، فعال، قابل ثبت و از نوع ASSET باشد.
+- در هر Shop برای هر ترکیب نوع حساب و ارز، حداکثر یک حساب پیش‌فرض فعال با unique partial index تضمین می‌شود.
+- مجوزهای مستقل FINANCIAL_ACCOUNTS_READ و FINANCIAL_ACCOUNTS_MANAGE به MANAGER داده شده‌اند؛ CASHIER فقط عملیات پرداخت را انجام می‌دهد.
+
+## 9. تست و اعتبارسنجی
 
 در Unit Tests:
 - tenant scope در lookup پرداخت بررسی می‌شود.
@@ -171,9 +181,9 @@ CI برای commit کد \`6d31bfcf\` موفق شد:
 
 این نتیجه تست end-to-end درگاه، محیط بانکی، داده production یا تست کارایی نیست.
 
-## 9. گام‌های بعدی
+## 10. گام‌های بعدی
 
-1. ایجاد مدیریت FinancialAccount و تنظیم حساب نقد/بانک برای هر Shop.
+1. قرارداد currencyCode برای Order و جلوگیری از تخصیص پرداخت به سفارش legacy با واحد نامشخص.
 2. اضافه‌کردن provider adapter با callback signed و verify server-to-server.
 3. تکمیل refund lifecycle و TreasuryMovement خروجی.
 4. اتصال Settlement و SettlementLine به import/reconciliation واقعی.
@@ -184,4 +194,4 @@ CI برای commit کد \`6d31bfcf\` موفق شد:
 
 ---
 
-**وضعیت:** هسته مدل داده، APIهای پایه، ثبت دریافت نقدی و کنترل‌های اولیه tenant/idempotency در شاخه پیشنهادی قرار دارند. دریافت واقعی درگاه، refund واقعی و ثبت حسابداری خودکار هنوز خارج از دامنه پیاده‌سازی فعلی‌اند.
+**وضعیت:** API مدیریت FinancialAccount نیز اضافه شده است؛ با این حال Order هنوز currencyCode ندارد و واحد مبالغ legacy اثبات نشده است. تا طراحی و اعمال guard ارز سفارش، تخصیص پرداخت به Order نباید در production فعال شود. دریافت واقعی درگاه، refund واقعی و ثبت حسابداری خودکار هنوز خارج از دامنه پیاده‌سازی فعلی‌اند.

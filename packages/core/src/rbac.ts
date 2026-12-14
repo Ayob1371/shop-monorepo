@@ -12,6 +12,7 @@ const ROLE_PERMISSION_MATRIX: Record<SystemRole, Permission[]> = {
   MANAGER: [
     Permission.READ, Permission.WRITE, Permission.DELETE, Permission.MANAGE_USERS,
     Permission.PAYMENTS_READ, Permission.PAYMENTS_CREATE, Permission.PAYMENTS_REFUND,
+    Permission.FINANCIAL_ACCOUNTS_READ, Permission.FINANCIAL_ACCOUNTS_MANAGE,
   ],
   CASHIER: [
     Permission.INVENTORY_READ, Permission.ORDERS_CREATE,
@@ -38,4 +39,6 @@ export const SCOPE_TO_PERMISSION: Record<string, Permission> = {
   'payments:read': Permission.PAYMENTS_READ,
   'payments:create': Permission.PAYMENTS_CREATE,
   'payments:refund': Permission.PAYMENTS_REFUND,
+  'finance:accounts:read': Permission.FINANCIAL_ACCOUNTS_READ,
+  'finance:accounts:manage': Permission.FINANCIAL_ACCOUNTS_MANAGE,
 };
