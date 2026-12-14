@@ -694,6 +694,9 @@ const posRouter = router({
         if (order.status === 'CANCELLED') {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'سفارش لغوشده قابل تسویه نیست' });
         }
+        if (input.method !== 'cash' || input.rrn) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'ثبت پرداخت کارتی/آنلاین تا اتصال و تأیید واقعی سرویس پرداخت غیرفعال است' });
+        }
         const changed = await tx.order.updateMany({
           where: { id: order.id, shopId, paymentStatus: 'UNPAID' },
           data: { paymentStatus: 'PAID' },
