@@ -70,7 +70,8 @@ model Shift {
   shop         Shop?       @relation(fields: [shopId], references: [id])
   cashierId    String
   status       ShiftStatus @default(OPEN)
-  // NULL preserves legacy shifts whose stored currency unit is unknown.
+  // Input unit recorded for the shift; openingFloat and closingFloat are canonical Rial.
+  // NULL preserves legacy shifts whose input unit is unknown.
   amountUnit   AmountUnit?
   openingFloat Decimal     @default(0)
   closingFloat Decimal?
