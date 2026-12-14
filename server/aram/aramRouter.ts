@@ -1501,11 +1501,20 @@ export const aramRouter = router({
       });
       if (!order) return null;
       const names = await menuNameMap(order.items.map((i) => i.productId));
+      // The shop preference controls invoice presentation only. Legacy order
+      // amounts with a NULL source unit remain unknown and are never guessed.
+      const accountingSettings = order.shopId
+        ? await prisma.shopAccountingSettings.findUnique({
+            where: { shopId: order.shopId },
+            select: { defaultAmountUnit: true },
+          })
+        : null;
       return {
         id: order.id,
         status: order.status,
         paymentStatus: order.paymentStatus,
         amountUnit: order.amountUnit,
+        displayAmountUnit: accountingSettings?.defaultAmountUnit ?? order.amountUnit,
         tableId: order.tableId,
         deliveryAddress: order.deliveryAddress,
         subtotal: Number(order.subtotal),
