@@ -102,7 +102,7 @@ export class FinanceService {
       include: {
         ledgerEntries: {
           // Legacy vouchers without a verified unit are intentionally excluded.
-          where: { voucher: { status: 'POSTED', amountUnit: { not: null } } },
+          where: { voucher: { shopId, status: 'POSTED', amountUnit: { not: null } } },
         },
       }
     });
