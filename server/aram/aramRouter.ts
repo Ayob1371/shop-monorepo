@@ -1486,6 +1486,7 @@ export const aramRouter = router({
         id: order.id,
         status: order.status,
         paymentStatus: order.paymentStatus,
+        amountUnit: order.amountUnit,
         tableId: order.tableId,
         deliveryAddress: order.deliveryAddress,
         subtotal: Number(order.subtotal),
