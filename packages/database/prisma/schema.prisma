@@ -366,6 +366,8 @@ model JournalVoucher {
   date        DateTime
   description String?
   status          VoucherStatus @default(DRAFT)
+  // NULL keeps historical vouchers with an unverified denomination distinguishable.
+  amountUnit      AmountUnit?
   reference       String?
   fiscalPeriodId  String?
   seriesCode      String        @default("MANUAL")
