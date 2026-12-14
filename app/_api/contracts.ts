@@ -181,6 +181,9 @@ export interface KitchenTicketLineContract {
 }
 
 export interface KitchenTicketContract {
+  /** Stock gate: preparation is blocked until recipe-based deduction succeeds. */
+  inventoryState: 'WAITING' | 'READY' | 'FAILED';
+  inventoryFailureReason?: string;
   id: string;
   /** Board display code, e.g. "#042" — mirrors the guest-facing ORD codes. */
   code: string;
