@@ -123,7 +123,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
             {receipt.tableLabel ? <span>میز/آلاچیق: {receipt.tableLabel}</span> : null}
             {receipt.address ? <span>نشانی ارسال: {receipt.address}</span> : null}
             {receipt.customerName ? <span>مهمان: {receipt.customerName}</span> : null}
-            <span>پرداخت: {paymentFa(receipt.paymentMethod)}</span>
+            <span>وضعیت پرداخت: {receipt.source === 'LIVE' ? receipt.paymentMethod : paymentFa(receipt.paymentMethod)}</span>
           </div>
 
           <table className={styles.paperTable}>
