@@ -211,7 +211,7 @@ export interface ShiftContract {
    */
   cashierId: string;
   cashierName?: string;
-  /** Explicit unit for opening/closing drawer amounts; null means legacy ambiguity. */
+  /** Unit used to enter the shift amounts; stored float values are canonical Rial. NULL means legacy ambiguity. */
   amountUnit: 'RIAL' | 'TOMAN' | null;
   openingFloat: number;
   closingFloat?: number;
