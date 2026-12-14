@@ -35,7 +35,7 @@ export const startInventoryWorker = () => {
             // آپدیت وضعیت سفارش دقیقاً داخل تراکنش — با گارد مستأجری؛
             // count===0 یعنی سفارش یا وجود ندارد یا متعلق به فروشگاه دیگری است
             const updated = await tx.order.updateMany({
-              where: { id: referenceId, shopId },
+              where: { id: referenceId, shopId, status: 'PENDING' },
               data: { status: 'DEDUCTED', failureReason: null },
             });
             if (updated.count === 0) {
@@ -83,7 +83,7 @@ export const startInventoryWorker = () => {
 
       if (referenceId) {
         await prisma.order.updateMany({
-          where: { id: referenceId, shopId: job.data.shopId },
+          where: { id: referenceId, shopId: job.data.shopId, status: 'PENDING' },
           data: { status: 'DEDUCTION_FAILED', failureReason: err.message },
         }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
       }
@@ -92,7 +92,7 @@ export const startInventoryWorker = () => {
 
       if (referenceId && job.attemptsMade >= (job.opts.attempts || 1)) {
         await prisma.order.updateMany({
-          where: { id: referenceId, shopId: job.data.shopId },
+          where: { id: referenceId, shopId: job.data.shopId, status: 'PENDING' },
           data: { status: 'DEDUCTION_FAILED', failureReason: 'System error: ' + err.message },
         }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
       }
