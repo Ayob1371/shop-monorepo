@@ -1,0 +1,51 @@
+# Restaurant UI audit and workspace foundation
+
+## Audit scope
+
+Reviewed the current App Router pages and the staff-facing modules on the development branch.
+
+Existing staff routes include:
+- `/admin`: operational admin page, settings, order controls and site content management.
+- `/pos`: cashier/POS view.
+- `/kitchen`: kitchen ticket board.
+- `/inventory`: ingredient stock and stock movement view.
+- `/shifts`: cash shift operations.
+- `/staff`: staff management.
+- `/support`: support tools.
+
+The repository already has shared UI primitives, Persian-first language handling (fa/RTL and en/LTR), a Vazirmatn font setup, and shared theme tokens. These should be reused rather than replaced with a second design system.
+
+## Important implementation caveats
+
+The existing UI is not yet a complete production restaurant ERP:
+- The admin analytics module seeds demo sessions/holds and uses a hard-coded purchase sample. Its figures must not be presented as authoritative accounting reports.
+- The kitchen ticket store seeds demo tickets in memory; its source comments explicitly identify it as a temporary demo data layer.
+- The POS page includes a local demo/session flow alongside live tRPC order queries.
+- The warehouse view calls backend tRPC procedures for stock overview, ingredients and movements, but this does not by itself prove offline operation.
+- The current admin page is an operations/settings page, not a unified navigation workspace for the whole restaurant.
+
+## Workspace foundation added
+
+A staff-gated `/dashboard` route now provides a central entry point:
+- Daily operations: POS, kitchen and orders.
+- Business control: inventory, shifts, staff and store administration.
+- Planned modules are visibly marked as in development: accounting/ledger, purchasing/suppliers and management reports.
+
+The workspace uses existing shared language controls and authentication controls. It does not invent financial KPIs or pretend that unfinished modules are live.
+
+## Design direction
+
+Adopt a hybrid enterprise UI:
+- Familiar accounting conventions for financial forms, vouchers, ledgers, tables and reports.
+- Fast, touch-friendly operational flows for POS and kitchen.
+- Consistent navigation, typography, spacing, statuses and table behavior across modules.
+- Persian RTL as the initial locale and English LTR through the existing language primitive.
+- Responsive layout for desktop, tablet and mobile.
+
+## Next implementation sequence
+
+1. Replace demo data in kitchen and admin analytics with real service-backed queries before using those screens for production decisions.
+2. Build the accounting workspace around the existing accounting and payments APIs, without enabling incomplete posting/refund flows.
+3. Complete purchasing and supplier workflows, including inventory linkage.
+4. Add integration and end-to-end coverage for role access, real data, offline behavior and responsive layouts.
+5. Keep the local-first architecture requirement explicit: UI availability does not imply offline persistence or sync correctness.
