@@ -211,7 +211,8 @@ export interface ShiftContract {
    */
   cashierId: string;
   cashierName?: string;
-  /** Drawer float at open (Toman) — server-side truth after the melt. */
+  /** Explicit unit for opening/closing drawer amounts; null means legacy ambiguity. */
+  amountUnit: 'RIAL' | 'TOMAN' | null;
   openingFloat: number;
   closingFloat?: number;
   openedAtISO: string;
