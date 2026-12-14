@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+import { PaymentDomainError } from '../domain/errors';
+import { PaymentsService } from '../services/payments.service';
+
+describe('PaymentsService', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('scopes payment lookup to the authenticated shop before a manual capture', async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const tx = { payment: { findFirst } };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.captureManual('SHOP_A', 'PAYMENT_FROM_SHOP_B', 'USER_A'))
+      .rejects.toBeInstanceOf(PaymentDomainError);
+
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: 'PAYMENT_FROM_SHOP_B', shopId: 'SHOP_A' },
+      include: { allocations: true },
+    });
+  });
+
+  it('does not allow a gateway payment to be manually marked as captured', async () => {
+    const findFirst = vi.fn().mockResolvedValue({
+      id: 'PAYMENT_1',
+      shopId: 'SHOP_A',
+      method: 'GATEWAY',
+      status: 'PENDING',
+      financialAccountId: 'CLEARING_1',
+      allocations: [],
+    });
+    const update = vi.fn();
+    const tx = { payment: { findFirst, update } };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.captureManual('SHOP_A', 'PAYMENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('returns an existing payment only when the idempotency request hash matches', async () => {
+    const existing = { id: 'PAYMENT_1', requestHash: 'different-request-hash' };
+    const findFirst = vi.fn().mockResolvedValue(existing);
+    const tx = { payment: { findFirst } };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.createIntent('SHOP_A', 'USER_A', {
+      method: 'CASH',
+      amount: '10.00',
+      currencyCode: 'IRR',
+      financialAccountId: 'CASH_1',
+      idempotencyKey: 'same-key-123',
+    })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { shopId: 'SHOP_A', idempotencyKey: 'same-key-123' },
+    }));
+  });
+});
