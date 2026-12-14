@@ -10,6 +10,10 @@ export class FinanceService {
   async createVoucher(input: CreateVoucherInput, shopId: string): Promise<JournalVoucherDTO> {
     const { entries, date, description, reference } = input;
 
+    if (entries.length < 2) {
+      throw new RangeError('A journal voucher must contain at least two entries');
+    }
+
     let totalDebit = new Prisma.Decimal(0);
     let totalCredit = new Prisma.Decimal(0);
 
