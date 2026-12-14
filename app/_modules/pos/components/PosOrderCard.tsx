@@ -51,7 +51,8 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
   const parsedAmount = Number(amountInput);
   const amountValid =
     amountInput !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0;
-  const displayUnit = order.displayAmountUnit ?? order.amountUnit;
+  // Normalize the optional API field: downstream conversion helpers accept null, not undefined.
+  const displayUnit = order.displayAmountUnit ?? order.amountUnit ?? null;
   const sourceDiscount = amountValid && order.amountUnit !== null && displayUnit !== null
     ? convertAmountUnitForDisplay(parsedAmount, displayUnit, order.amountUnit)
     : null;
@@ -208,8 +209,8 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
             <p className={styles.previewRow}>
               {strings.discount.newTotal}:{' '}
               <strong>
-                {formatOrderAmount(displayPreview.newSubtotal, displayUnit, lang)} + {formatOrderAmount(displayPreview.newTax, order.displayAmountUnit, lang)} ={' '}
-                {formatOrderAmount(displayPreview.newTotal, order.displayAmountUnit, lang)}
+                {formatOrderAmount(displayPreview.newSubtotal, displayUnit, lang)} + {formatOrderAmount(displayPreview.newTax, displayUnit, lang)} ={' '}
+                {formatOrderAmount(displayPreview.newTotal, displayUnit, lang)}
               </strong>
             </p>
           )}
