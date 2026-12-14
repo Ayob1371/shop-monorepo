@@ -14,6 +14,7 @@ import { financeRouter } from '../modules/core-finance/routers/finance.router';
 import { purchasingRouter } from '../modules/purchasing/routers/purchasing.router';
 import { crmRouter } from '../modules/crm/routers/crm.router';
 import { analyticsRouter } from '../modules/analytics/routers/analytics.router';
+import { paymentsRouter } from '../modules/payments/routers/payments.router';
 import { aramRouter } from './aram/aramRouter';
 
 // Main Logic Implementation
@@ -27,6 +28,7 @@ export const appRouter = router({
   purchasing: purchasingRouter,
   crm: crmRouter,
   analytics: analyticsRouter,
+  payments: paymentsRouter,
   aram: aramRouter,
 });
 
