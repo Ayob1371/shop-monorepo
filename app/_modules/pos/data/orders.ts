@@ -199,8 +199,7 @@ export function markPaid(id: string, settlement: PaymentSettlement, rrn?: string
     discounts: state.discounts,
     orders: state.orders.map((order) =>
       order.id === id && order.paymentStatus !== 'PAID'
-        ? { ...order, paymentStatus: 'PAID',
-        amountUnit: 'TOMAN', settlement, rrn }
+        ? { ...order, paymentStatus: 'PAID', settlement, rrn }
         : order,
     ),
   };
