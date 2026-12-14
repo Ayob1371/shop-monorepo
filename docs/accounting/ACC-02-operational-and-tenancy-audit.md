@@ -231,3 +231,91 @@ README در شاخه بررسی‌شده یک credential پیش‌فرض مدی�
 ---
 
 **محدودیت:** این سند بر اساس کد منبع خوانده‌شده تهیه شده است. هیچ تست، build، migration یا عملیات روی داده زنده در این مرحله اجرا نشده است. یافته‌های مربوط به امنیت و رفتار runtime باید با اجرای تست و بررسی مسیرهای کامل تأیید شوند.
+
+
+## 12. بررسی تکمیلی سفارش، شیفت، worker و RBAC
+
+پس از شناسایی مسیرهای واقعی workspace، فایل‌های زیر نیز بررسی شدند:
+- `modules/orders/src/services/OrderService.ts`
+- `modules/orders/src/services/ShiftService.ts`
+- `modules/orders/src/routers/ordersRouter.ts`
+- `modules/inventory/worker.ts`
+- `modules/inventory/services/StockDeductionService.ts`
+- `packages/core/src/context.ts`
+- `packages/core/src/trpc.ts`
+- `packages/core/src/rbac.ts`
+
+### 12.1 سفارش و مالیات
+
+- `OrderService.calculateCartTotals` نرخ مالیات را به‌صورت ثابت 0.09 تعریف می‌کند.
+- محاسبات سبد با number جاوااسکریپت انجام و در انتها round می‌شوند؛ برای محاسبات مالی و چندارزی باید از Decimal و سیاست گردکردن مستند استفاده شود.
+- نرخ ثابت ۹٪ نباید مبنای حسابداری عمومی باشد. نرخ/معافیت باید از پیکربندی مالیاتی معتبر و تاریخ اثرگذاری آن استخراج شود.
+- `finalizeOrder` سفارش را در محدوده shopId جست‌وجو می‌کند و event `ORDER_FINALIZED` را در همان تراکنش می‌سازد؛ این الگوی اتمیک نکته مثبتی است.
+- DomainEvent همچنان فاقد tenantId و قید یکتای source event است.
+- payload رویداد شامل اقلام سفارش است، اما قرارداد نسخه‌دار و snapshot مالیاتی/تخفیف/پرداخت برای بازسازی دقیق سند مالی هنوز تعریف نشده است.
+
+### 12.2 بستن شیفت — ریسک مهم tenant isolation و منطق صندوق
+
+در `ShiftService.closeShift`:
+- شیفت با `findUnique({ where: { id: shiftId } })` خوانده می‌شود، بدون شرط shopId.
+- روتر closeShift فقط shiftId، closingFloat و userId را به سرویس می‌دهد؛ shopId کاربر به سرویس ارسال نمی‌شود.
+- کنترل مالکیت بر اساس cashierId انجام می‌شود، نه tenant جاری.
+- جمع فروش از سفارش‌های دارای shiftId و paymentStatus=PAID محاسبه می‌شود؛ شرط shopId در aggregate وجود ندارد، هرچند shiftId رابطه را محدود می‌کند.
+- expectedCash به‌صورت openingFloat + مجموع total سفارش‌های PAID محاسبه می‌شود؛ این فرمول فرض می‌کند تمام پرداخت‌های سفارش نقدی بوده‌اند و پرداخت ترکیبی/کارت/کیف پول/بازپرداخت/دریافت‌های غیرنقدی را تفکیک نمی‌کند.
+
+این مورد باید به‌عنوان P0 برای بررسی و اصلاح در مسیر عملیاتی ثبت شود. تا پیش از تست، آن را exploit اثبات‌شده نمی‌نامیم؛ اما نبود tenant guard در lookup شیفت از روی کد قابل مشاهده است.
+
+### 12.3 صف و worker انبار
+
+- روتر inventory سفارش را با shopId بررسی کرده و shopId را داخل job قرار می‌دهد.
+- worker کسر موجودی را در تراکنش اجرا می‌کند و سپس وضعیت سفارش را با شرط id و shopId به‌روزرسانی می‌کند؛ این کنترل مثبت است.
+- StockDeductionService، stock را با ingredientId، warehouseId و shopId محدود می‌کند و برای هر مصرف StockMovementLog ثبت می‌کند.
+- worker برای خطاهای کسب‌وکاری UnrecoverableError ایجاد می‌کند و برای خطاهای سیستمی retry را می‌پذیرد.
+- job دارای referenceId است، اما قید idempotency در StockMovementLog یا منبع عملیات مشاهده نشد. در صورت retry پس از بخشی از اجرا، تراکنش DB باید rollback کامل را تضمین کند؛ در این worker کل deduction و update order داخل یک transaction است که نکته مثبتی است.
+- concurrency=5 است؛ برای جلوگیری از race موجودی باید تست‌های هم‌زمانی و قیود یکتای stock در دیتابیس بررسی شوند.
+- خطای کمبود موجودی، مقدار واقعی موجودی را در پیام با صفر گزارش می‌کند؛ این می‌تواند برای تجربه کاربری/تشخیص مشکل گمراه‌کننده باشد و بهتر است مقدار واقعی در خطا ثبت شود.
+
+### 12.4 Context و تعیین tenant
+
+- createContext دامنه host را بررسی و در صورت تطبیق Shop را resolve می‌کند.
+- اگر دامنه فروشگاه یافت نشود، shop در context null می‌ماند.
+- برای کاربر احراز هویت‌شده، shopId از shop دامنه یا اولین Shop مرتبط با User گرفته می‌شود.
+- در مدل User رابطه چند فروشگاه وجود دارد، اما context فقط یک shop با take:1 انتخاب می‌کند؛ انتخاب فروشگاه فعال و عضویت مجاز باید صریح و قابل تغییر باشد.
+- اگر دامنه و فروشگاه‌های کاربر متفاوت باشند، رفتار precedence فعلی دامنه است؛ باید سیاست دسترسی و عضویت به‌صورت صریح validate شود.
+- برای محصول Multi-Tenant حرفه‌ای، tenant resolution نباید به انتخاب ضمنی اولین فروشگاه وابسته باشد؛ active shop باید در session/claim معتبر یا انتخاب سرور-اعتبارسنجی‌شده تعیین شود.
+
+### 12.5 RBAC
+
+- `scopedProcedure` مجوز را با ماتریس نقش‌ها بررسی می‌کند.
+- ماتریس فعلی شامل نقش‌های عمومی مانند ADMIN، MANAGER، CASHIER و INVENTORY_MANAGER است.
+- در ماتریس مشاهده‌شده، CASHIER مجوزهای عمومی مالی ندارد و نقش‌های اختصاصی حسابدار، مدیر مالی، خزانه‌دار و حسابرس تعریف نشده‌اند.
+- بعضی routerها از authedProcedure/protectedProcedure استفاده می‌کنند که فقط احراز هویت را تضمین می‌کند، نه مجوز خاص عملیات مالی.
+- بنابراین برای عملیات حسابداری باید permissionهای granular و کنترل server-side برای هر mutation طراحی شود؛ نقش به‌تنهایی کافی نیست.
+
+## 13. به‌روزرسانی اولویت ریسک‌ها
+
+| اولویت | موضوع | شواهد |
+|---|---|---|
+| P0 | بستن شیفت بدون tenant scope در lookup | ShiftService.closeShift و ordersRouter.closeShift |
+| P0 | مالیات ثابت و محاسبات پولی با number | OrderService.calculateCartTotals |
+| P0 | انتخاب ضمنی اولین فروشگاه کاربر در context | packages/core/src/context.ts |
+| P0 | supplier و purchase tenant ownership ناقص | purchasing router/service و schema |
+| P0 | idempotency رویدادهای عملیاتی | DomainEvent و StockMovementLog |
+| P1 | نقش‌ها و مجوزهای تخصصی مالی | rbac.ts و routerهای فعلی |
+| P1 | پرداخت مستقل و تفکیک روش‌های تسویه | Order.paymentStatus و ShiftService |
+| P1 | شماره‌گذاری و دوره مالی | مدل‌های مالی فعلی |
+| P1 | آزمون race condition موجودی | Stock، worker و نبود قید یکتای آشکار |
+| P2 | بهبود پیام خطای موجودی و UX تشخیصی | StockDeductionService |
+
+## 14. اصلاح معیارهای تکمیل ممیزی
+
+- [x] مسیر سرویس نهایی‌سازی سفارش و ثبت رویداد بررسی شد.
+- [x] مسیر باز و بسته کردن شیفت بررسی شد.
+- [x] worker و سرویس کسر موجودی بررسی شدند.
+- [x] Context و ماتریس RBAC بررسی شدند.
+- [ ] سرویس پرداخت/درگاه و بازپرداخت، در صورت وجود، شناسایی و بررسی شود.
+- [ ] تمام routerهای حساس با مجوزهای مورد نیاز تطبیق داده شوند.
+- [ ] تست tenant isolation برای بستن شیفت و سایر mutationها نوشته و اجرا شود.
+- [ ] تست محاسبات مالی و گردکردن برای مقادیر اعشاری/مالیات نوشته و اجرا شود.
+- [ ] تست هم‌زمانی و idempotency برای worker انبار اجرا شود.
+
