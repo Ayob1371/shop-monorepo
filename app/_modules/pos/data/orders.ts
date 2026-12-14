@@ -230,10 +230,8 @@ const STATUSES: readonly PosOrderContract['status'][] = ['PENDING', 'PREPARING',
 const PAYMENTS: readonly { paymentStatus: PosOrderContract['paymentStatus']; settlement?: PaymentSettlement }[] = [
   { paymentStatus: 'UNPAID' },
   { paymentStatus: 'UNPAID' },
-  { paymentStatus: 'PAID',
-        amountUnit: 'TOMAN', settlement: 'online' },
-  { paymentStatus: 'PAID',
-        amountUnit: 'TOMAN', settlement: 'cash' },
+  { paymentStatus: 'PAID', settlement: 'online' },
+  { paymentStatus: 'PAID', settlement: 'cash' },
 ];
 
 /**
