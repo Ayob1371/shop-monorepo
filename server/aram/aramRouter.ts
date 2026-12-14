@@ -487,7 +487,7 @@ const kitchenRouter = router({
       if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
       const current = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
       if (current === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
-      if (!['PENDING', 'DEDUCTED', 'PREPARING'].includes(current.status)) {
+      if (!['PENDING', 'DEDUCTED', 'DEDUCTION_FAILED', 'PREPARING'].includes(current.status)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'این سفارش قابل لغو نیست' });
       }
       const updated = await prisma.order.updateMany({
