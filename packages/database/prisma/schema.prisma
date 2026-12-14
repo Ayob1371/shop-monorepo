@@ -27,8 +27,11 @@ model Order {
   customer        Customer?     @relation(fields: [customerId], references: [id])
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
-  items           OrderItem[]
-  shift           Shift?        @relation(fields: [shiftId], references: [id])
+  items              OrderItem[]
+  shift              Shift?        @relation(fields: [shiftId], references: [id])
+  paymentAllocations PaymentAllocation[]
+
+  @@unique([shopId, id])
 }
 
 model OrderItem {
@@ -309,6 +312,9 @@ enum Permission {
   WRITE
   DELETE
   MANAGE_USERS
+  PAYMENTS_READ
+  PAYMENTS_CREATE
+  PAYMENTS_REFUND
   ALL_PERMISSIONS
 }
 
@@ -323,8 +329,9 @@ model ChartOfAccount {
   parentId      String?
   parent        ChartOfAccount?  @relation("AccountHierarchy", fields: [parentId], references: [id])
   children      ChartOfAccount[] @relation("AccountHierarchy")
-  ledgerEntries LedgerEntry[]
-  allowPosting  Boolean          @default(true)
+  ledgerEntries     LedgerEntry[]
+  financialAccounts FinancialAccount[]
+  allowPosting      Boolean          @default(true)
   archivedAt    DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
@@ -412,6 +419,75 @@ enum AccountingPeriodStatus {
   CLOSING
   CLOSED
 }
+
+enum PaymentDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum PaymentMethod {
+  CASH
+  POS_CARD
+  GATEWAY
+  BANK_TRANSFER
+  WALLET
+  ON_ACCOUNT
+  OTHER
+}
+
+enum PaymentRecordStatus {
+  PENDING
+  CAPTURED
+  FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum PaymentAttemptStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum FinancialAccountKind {
+  CASH
+  BANK
+  GATEWAY_CLEARING
+  WALLET
+  OTHER
+}
+
+enum SettlementStatus {
+  IMPORTED
+  MATCHED
+  POSTED
+  DISPUTED
+}
+
+enum TreasuryMovementType {
+  RECEIVE
+  PAY
+  TRANSFER
+  ADJUST_IN
+  ADJUST_OUT
+}
+
+enum TreasuryMovementStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
 
 // ==========================================
 // Accounting foundations — additive phase A
@@ -517,6 +593,205 @@ model VoucherSequence {
 // ==========================================
 // Purchasing & Procurement Module
 // ==========================================
+
+
+// ==========================================
+// Payments & Treasury — phase B
+// ==========================================
+
+model FinancialAccount {
+  id                String               @id @default(uuid())
+  shopId            String
+  code              String
+  name              String
+  kind              FinancialAccountKind
+  currencyCode      String               @default("IRR")
+  chartOfAccountId  String?
+  isActive          Boolean              @default(true)
+  isDefault         Boolean              @default(false)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  shop              Shop                 @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  chartOfAccount    ChartOfAccount?      @relation(fields: [chartOfAccountId], references: [id], onDelete: Restrict)
+  payments          Payment[]
+  settlements       Settlement[]
+  outgoingMovements TreasuryMovement[]   @relation("TreasuryMovementFrom")
+  incomingMovements TreasuryMovement[]   @relation("TreasuryMovementTo")
+
+  @@unique([shopId, code])
+  @@unique([shopId, id])
+  @@index([shopId, kind, isActive])
+}
+
+model Payment {
+  id                 String              @id @default(uuid())
+  shopId             String
+  direction          PaymentDirection    @default(INBOUND)
+  method             PaymentMethod
+  status             PaymentRecordStatus @default(PENDING)
+  amount             Decimal             @db.Decimal(24, 4)
+  currencyCode       String              @default("IRR")
+  financialAccountId String?
+  provider           String?
+  externalReference  String?
+  idempotencyKey     String
+  requestHash        String
+  description        String?
+  createdBy          String?
+  occurredAt         DateTime            @default(now())
+  capturedAt         DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  shop              Shop                 @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  financialAccount  FinancialAccount?    @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  attempts          PaymentAttempt[]
+  allocations       PaymentAllocation[]
+  refunds           Refund[]
+  settlementLines   SettlementLine[]
+
+  @@unique([shopId, id])
+  @@unique([shopId, idempotencyKey])
+  @@index([shopId, status, occurredAt])
+  @@index([shopId, method, occurredAt])
+}
+
+model PaymentAttempt {
+  id                String               @id @default(uuid())
+  shopId            String
+  paymentId         String
+  attemptNo         Int
+  provider          String
+  status            PaymentAttemptStatus @default(STARTED)
+  providerRequestId String?
+  providerReference String?
+  responseCode      String?
+  responseMetadata  Json?
+  startedAt         DateTime             @default(now())
+  completedAt       DateTime?
+
+  payment Payment @relation(fields: [shopId, paymentId], references: [shopId, id], onDelete: Restrict)
+
+  @@unique([shopId, id])
+  @@unique([shopId, paymentId, attemptNo])
+  @@index([shopId, status, startedAt])
+}
+
+model PaymentAllocation {
+  id              String   @id @default(uuid())
+  shopId          String
+  paymentId       String
+  orderId         String
+  allocatedAmount Decimal  @db.Decimal(24, 4)
+  createdAt       DateTime @default(now())
+
+  payment Payment @relation(fields: [shopId, paymentId], references: [shopId, id], onDelete: Restrict)
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, id])
+  @@unique([shopId, paymentId, orderId])
+  @@index([shopId, orderId])
+}
+
+model Refund {
+  id                String       @id @default(uuid())
+  shopId            String
+  paymentId         String
+  amount            Decimal      @db.Decimal(24, 4)
+  currencyCode      String       @default("IRR")
+  status            RefundStatus @default(REQUESTED)
+  reason            String
+  providerReference String?
+  idempotencyKey    String
+  requestHash       String
+  requestedBy       String?
+  completedAt       DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  payment        Payment          @relation(fields: [shopId, paymentId], references: [shopId, id], onDelete: Restrict)
+  settlementLines SettlementLine[]
+
+  @@unique([shopId, id])
+  @@unique([shopId, idempotencyKey])
+  @@index([shopId, paymentId, status])
+}
+
+model Settlement {
+  id                  String           @id @default(uuid())
+  shopId              String
+  provider            String
+  externalSettlementId String
+  financialAccountId  String?
+  grossAmount         Decimal          @db.Decimal(24, 4)
+  feeAmount           Decimal          @db.Decimal(24, 4)
+  netAmount           Decimal          @db.Decimal(24, 4)
+  currencyCode        String           @default("IRR")
+  status              SettlementStatus @default(IMPORTED)
+  settledAt           DateTime?
+  importedAt          DateTime         @default(now())
+  createdAt           DateTime         @default(now())
+
+  shop             Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  financialAccount FinancialAccount? @relation(fields: [financialAccountId], references: [id], onDelete: Restrict)
+  lines            SettlementLine[]
+
+  @@unique([shopId, id])
+  @@unique([shopId, provider, externalSettlementId])
+  @@index([shopId, status, importedAt])
+}
+
+model SettlementLine {
+  id          String   @id @default(uuid())
+  shopId      String
+  settlementId String
+  paymentId   String?
+  refundId    String?
+  grossAmount Decimal  @db.Decimal(24, 4)
+  feeAmount   Decimal  @db.Decimal(24, 4)
+  netAmount   Decimal  @db.Decimal(24, 4)
+  reference   String?
+  createdAt   DateTime @default(now())
+
+  settlement Settlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  payment    Payment?   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  refund     Refund?    @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, id])
+  @@index([shopId, settlementId])
+  @@index([shopId, paymentId])
+  @@index([shopId, refundId])
+}
+
+model TreasuryMovement {
+  id                    String                 @id @default(uuid())
+  shopId                String
+  movementType          TreasuryMovementType
+  fromFinancialAccountId String?
+  toFinancialAccountId   String?
+  amount                Decimal                @db.Decimal(24, 4)
+  currencyCode          String                 @default("IRR")
+  referenceType         String?
+  referenceId           String?
+  idempotencyKey        String
+  status                TreasuryMovementStatus @default(POSTED)
+  reason                String?
+  occurredAt            DateTime               @default(now())
+  postedAt              DateTime               @default(now())
+  createdBy             String?
+  createdAt             DateTime               @default(now())
+
+  shop       Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  fromAccount FinancialAccount? @relation("TreasuryMovementFrom", fields: [fromFinancialAccountId], references: [id], onDelete: Restrict)
+  toAccount   FinancialAccount? @relation("TreasuryMovementTo", fields: [toFinancialAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, id])
+  @@unique([shopId, idempotencyKey])
+  @@index([shopId, occurredAt])
+  @@index([shopId, fromFinancialAccountId, occurredAt])
+  @@index([shopId, toFinancialAccountId, occurredAt])
+}
 
 model Supplier {
   id       String  @id @default(uuid())
@@ -716,6 +991,10 @@ model Shop {
   accountingSettings ShopAccountingSettings?
   branches          Branch[]
   fiscalYears       FiscalYear[]
+  financialAccounts FinancialAccount[]
+  payments          Payment[]
+  settlements       Settlement[]
+  treasuryMovements TreasuryMovement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
