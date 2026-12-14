@@ -30,6 +30,33 @@ export function fromCanonicalRial(rial: number, unit: AmountUnit): number {
 }
 
 /**
+ * Convert an already-persisted amount between its explicitly recorded unit
+ * and a requested display unit. This is a presentation-only bridge for
+ * legacy order snapshots; it does not make the value canonical or mutate
+ * storage. Unknown source units remain unknown and return null.
+ *
+ * Decimal amounts are allowed here because existing Decimal order totals
+ * and per-unit display conversion can legitimately produce fractional toman.
+ */
+export function convertAmountUnitForDisplay(
+  amount: number,
+  sourceUnit: AmountUnit | null | undefined,
+  targetUnit: AmountUnit,
+): number | null {
+  if (sourceUnit !== 'RIAL' && sourceUnit !== 'TOMAN') return null;
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new RangeError('Display amount must be a finite non-negative number');
+  }
+  if (sourceUnit === targetUnit) return amount;
+
+  const converted = sourceUnit === 'TOMAN' ? amount * 10 : amount / 10;
+  if (!Number.isFinite(converted)) {
+    throw new RangeError('Converted display amount is outside the supported numeric range');
+  }
+  return converted;
+}
+
+/**
  * Terminal boundary: the caller must provide canonical rial, not a value
  * whose unit is inferred from UI settings. This function never multiplies.
  */
