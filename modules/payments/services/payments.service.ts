@@ -1,0 +1,359 @@
+import { createHash } from 'node:crypto';
+import {
+  PaymentAttemptStatus,
+  PaymentMethod,
+  PaymentRecordStatus,
+  PaymentStatus as OrderPaymentStatus,
+  Prisma,
+  TreasuryMovementStatus,
+  TreasuryMovementType,
+  type PrismaClient,
+} from '@prisma/client';
+import { PaymentDomainError } from '../domain/errors';
+
+export interface CreatePaymentIntentInput {
+  method: PaymentMethod;
+  amount: string;
+  currencyCode: string;
+  financialAccountId: string;
+  orderId?: string;
+  provider?: string;
+  description?: string;
+  idempotencyKey: string;
+}
+
+export class PaymentsService {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  private parseAmount(raw: string): Prisma.Decimal {
+    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/.test(raw)) {
+      throw new PaymentDomainError('Amount must be a positive decimal with up to 4 fractional digits.', 'INVALID_PAYMENT_AMOUNT');
+    }
+
+    const amount = new Prisma.Decimal(raw);
+    if (!amount.isFinite() || amount.lte(0)) {
+      throw new PaymentDomainError('Payment amount must be greater than zero.', 'INVALID_PAYMENT_AMOUNT');
+    }
+    return amount;
+  }
+
+  private hash(value: unknown): string {
+    return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  }
+
+  async createIntent(shopId: string, actorId: string, input: CreatePaymentIntentInput) {
+    const amount = this.parseAmount(input.amount);
+    const currencyCode = input.currencyCode.toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currencyCode)) {
+      throw new PaymentDomainError('Currency code must be a 3-letter ISO-style code.', 'INVALID_PAYMENT_AMOUNT');
+    }
+    if (!input.idempotencyKey.trim()) {
+      throw new PaymentDomainError('Idempotency key is required.', 'IDEMPOTENCY_CONFLICT');
+    }
+    if (input.method === PaymentMethod.GATEWAY && !input.provider?.trim()) {
+      throw new PaymentDomainError('A provider is required for gateway payments.', 'INVALID_PAYMENT_STATE');
+    }
+
+    const requestHash = this.hash({
+      method: input.method,
+      amount: amount.toFixed(4),
+      currencyCode,
+      financialAccountId: input.financialAccountId,
+      orderId: input.orderId ?? null,
+      provider: input.provider ?? null,
+      description: input.description ?? null,
+    });
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.payment.findFirst({
+          where: { shopId, idempotencyKey: input.idempotencyKey },
+          include: { allocations: true, attempts: true, refunds: true },
+        });
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            throw new PaymentDomainError(
+              'This idempotency key was already used with a different request.',
+              'IDEMPOTENCY_CONFLICT',
+            );
+          }
+          return existing;
+        }
+
+        const financialAccount = await tx.financialAccount.findFirst({
+          where: {
+            id: input.financialAccountId,
+            shopId,
+            isActive: true,
+            currencyCode,
+          },
+        });
+        if (!financialAccount) {
+          throw new PaymentDomainError(
+            'Active financial account for this shop and currency was not found.',
+            'FINANCIAL_ACCOUNT_NOT_FOUND',
+          );
+        }
+
+        if (input.orderId) {
+          const order = await tx.order.findFirst({
+            where: { id: input.orderId, shopId },
+            select: { id: true, total: true, status: true },
+          });
+          if (!order || order.status === 'CANCELLED') {
+            throw new PaymentDomainError('Order was not found or is not payable.', 'ORDER_NOT_FOUND');
+          }
+
+          const allocated = await tx.paymentAllocation.aggregate({
+            where: {
+              shopId,
+              orderId: input.orderId,
+              payment: {
+                is: { status: { in: [PaymentRecordStatus.PENDING, PaymentRecordStatus.CAPTURED] } },
+              },
+            },
+            _sum: { allocatedAmount: true },
+          });
+          const alreadyReserved = allocated._sum.allocatedAmount ?? new Prisma.Decimal(0);
+          if (alreadyReserved.plus(amount).greaterThan(order.total)) {
+            throw new PaymentDomainError(
+              'This payment would allocate more than the remaining order balance.',
+              'ALLOCATION_EXCEEDS_ORDER',
+            );
+          }
+        }
+
+        const payment = await tx.payment.create({
+          data: {
+            shopId,
+            method: input.method,
+            amount,
+            currencyCode,
+            financialAccountId: financialAccount.id,
+            provider: input.provider,
+            idempotencyKey: input.idempotencyKey,
+            requestHash,
+            description: input.description,
+            createdBy: actorId,
+            occurredAt: new Date(),
+          },
+        });
+
+        if (input.orderId) {
+          await tx.paymentAllocation.create({
+            data: {
+              shopId,
+              paymentId: payment.id,
+              orderId: input.orderId,
+              allocatedAmount: amount,
+            },
+          });
+        }
+
+        if (input.method === PaymentMethod.GATEWAY && input.provider) {
+          await tx.paymentAttempt.create({
+            data: {
+              shopId,
+              paymentId: payment.id,
+              attemptNo: 1,
+              provider: input.provider,
+              status: PaymentAttemptStatus.STARTED,
+            },
+          });
+        }
+
+        return tx.payment.findFirstOrThrow({
+          where: { id: payment.id, shopId },
+          include: { allocations: true, attempts: true, refunds: true },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.prisma.payment.findFirst({
+          where: { shopId, idempotencyKey: input.idempotencyKey },
+          include: { allocations: true, attempts: true, refunds: true },
+        });
+        if (existing && existing.requestHash === requestHash) return existing;
+        if (existing) {
+          throw new PaymentDomainError('Idempotency key conflict.', 'IDEMPOTENCY_CONFLICT');
+        }
+      }
+      throw error;
+    }
+  }
+
+  async captureManual(shopId: string, paymentId: string, actorId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findFirst({
+        where: { id: paymentId, shopId },
+        include: { allocations: true },
+      });
+      if (!payment) {
+        throw new PaymentDomainError('Payment was not found.', 'PAYMENT_NOT_FOUND');
+      }
+      if (payment.status === PaymentRecordStatus.CAPTURED) {
+        return payment;
+      }
+      if (payment.status !== PaymentRecordStatus.PENDING) {
+        throw new PaymentDomainError('Only pending payments can be captured.', 'INVALID_PAYMENT_STATE');
+      }
+      if (![PaymentMethod.CASH, PaymentMethod.POS_CARD, PaymentMethod.BANK_TRANSFER].includes(payment.method)) {
+        throw new PaymentDomainError(
+          'This payment method must be confirmed by its provider or a dedicated adapter.',
+          'INVALID_PAYMENT_STATE',
+        );
+      }
+      if (!payment.financialAccountId) {
+        throw new PaymentDomainError('Payment has no destination financial account.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
+      }
+
+      const account = await tx.financialAccount.findFirst({
+        where: {
+          id: payment.financialAccountId,
+          shopId,
+          isActive: true,
+          currencyCode: payment.currencyCode,
+        },
+      });
+      if (!account) {
+        throw new PaymentDomainError('Destination financial account is not active for this shop.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
+      }
+
+      const captured = await tx.payment.update({
+        where: { id: payment.id },
+        data: { status: PaymentRecordStatus.CAPTURED, capturedAt: new Date() },
+        include: { allocations: true, attempts: true, refunds: true },
+      });
+
+      const movementKey = 'payment-capture:' + payment.id;
+      const movementExists = await tx.treasuryMovement.findFirst({
+        where: { shopId, idempotencyKey: movementKey },
+        select: { id: true },
+      });
+      if (!movementExists) {
+        await tx.treasuryMovement.create({
+          data: {
+            shopId,
+            movementType: TreasuryMovementType.RECEIVE,
+            toFinancialAccountId: account.id,
+            amount: payment.amount,
+            currencyCode: payment.currencyCode,
+            referenceType: 'PAYMENT',
+            referenceId: payment.id,
+            idempotencyKey: movementKey,
+            status: TreasuryMovementStatus.POSTED,
+            reason: 'Captured ' + payment.method + ' payment',
+            createdBy: actorId,
+            occurredAt: new Date(),
+            postedAt: new Date(),
+          },
+        });
+      }
+
+      for (const allocation of payment.allocations) {
+        const order = await tx.order.findFirst({
+          where: { id: allocation.orderId, shopId },
+          select: { id: true, total: true },
+        });
+        if (!order) continue;
+
+        const paid = await tx.paymentAllocation.aggregate({
+          where: {
+            shopId,
+            orderId: order.id,
+            payment: { is: { status: PaymentRecordStatus.CAPTURED } },
+          },
+          _sum: { allocatedAmount: true },
+        });
+        const paidAmount = paid._sum.allocatedAmount ?? new Prisma.Decimal(0);
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            paymentStatus: paidAmount.greaterThanOrEqualTo(order.total)
+              ? OrderPaymentStatus.PAID
+              : OrderPaymentStatus.PARTIALLY_PAID,
+          },
+        });
+      }
+
+      return captured;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async requestRefund(shopId: string, actorId: string, paymentId: string, amountRaw: string, reason: string, idempotencyKey: string) {
+    const amount = this.parseAmount(amountRaw);
+    const cleanReason = reason.trim();
+    if (!cleanReason || !idempotencyKey.trim()) {
+      throw new PaymentDomainError('Refund reason and idempotency key are required.', 'INVALID_PAYMENT_STATE');
+    }
+    const requestHash = this.hash({ paymentId, amount: amount.toFixed(4), reason: cleanReason });
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.refund.findFirst({
+          where: { shopId, idempotencyKey },
+        });
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            throw new PaymentDomainError('Refund idempotency key conflict.', 'IDEMPOTENCY_CONFLICT');
+          }
+          return existing;
+        }
+
+        const payment = await tx.payment.findFirst({
+          where: { id: paymentId, shopId },
+        });
+        if (!payment || ![PaymentRecordStatus.CAPTURED, PaymentRecordStatus.PARTIALLY_REFUNDED].includes(payment.status)) {
+          throw new PaymentDomainError('Only captured payments can be refunded.', 'INVALID_PAYMENT_STATE');
+        }
+
+        const priorRefunds = await tx.refund.aggregate({
+          where: {
+            shopId,
+            paymentId,
+            status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] },
+          },
+          _sum: { amount: true },
+        });
+        const alreadyReserved = priorRefunds._sum.amount ?? new Prisma.Decimal(0);
+        if (alreadyReserved.plus(amount).greaterThan(payment.amount)) {
+          throw new PaymentDomainError('Refund amount exceeds the captured amount remaining.', 'REFUND_EXCEEDS_CAPTURED');
+        }
+
+        return tx.refund.create({
+          data: {
+            shopId,
+            paymentId,
+            amount,
+            currencyCode: payment.currencyCode,
+            reason: cleanReason,
+            idempotencyKey,
+            requestHash,
+            requestedBy: actorId,
+            status: 'REQUESTED',
+          },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.prisma.refund.findFirst({ where: { shopId, idempotencyKey } });
+        if (existing && existing.requestHash === requestHash) return existing;
+        if (existing) {
+          throw new PaymentDomainError('Refund idempotency key conflict.', 'IDEMPOTENCY_CONFLICT');
+        }
+      }
+      throw error;
+    }
+  }
+
+  async getById(shopId: string, paymentId: string) {
+    const payment = await this.prisma.payment.findFirst({
+      where: { id: paymentId, shopId },
+      include: { allocations: true, attempts: true, refunds: true, settlementLines: true },
+    });
+    if (!payment) {
+      throw new PaymentDomainError('Payment was not found.', 'PAYMENT_NOT_FOUND');
+    }
+    return payment;
+  }
+}
