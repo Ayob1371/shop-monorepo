@@ -46,6 +46,7 @@ export function toDomainShift(prismaShift: PrismaShift): Shift {
     id: prismaShift.id,
     cashierId: prismaShift.cashierId,
     status: prismaShift.status as ShiftStatus,
+    amountUnit: prismaShift.amountUnit,
     openingFloat: prismaShift.openingFloat.toNumber(),
     closingFloat: prismaShift.closingFloat?.toNumber(),
     openedAt: prismaShift.openedAt,
