@@ -424,3 +424,66 @@ README در شاخه بررسی‌شده یک credential پیش‌فرض مدی�
 این اصلاحات فقط جداسازی tenant را در این دو مسیر هدف می‌گیرند. منطق محاسبه expectedCash هنوز از فرض قدیمی مجموع سفارش‌های PAID استفاده می‌کند و تا زمان ایجاد مدل Payment/TreasuryMovement، تفکیک نقدی/کارت/درگاه و بازپرداخت را حل نمی‌کند. این مورد در ACC-03 تا ACC-05 به‌عنوان شکاف عملکردی باقی مانده است.
 
 **وضعیت اعتبارسنجی:** تغییرات در شاخه پیشنهادی commit شده‌اند؛ نتیجه CI مربوط به آخرین commit باید پیش از اعلام تکمیل این اصلاحات بررسی شود. این تغییرات هنوز در main ادغام نشده‌اند و تست production انجام نشده است.
+
+
+## 21. تکمیل جریان پرداخت و اصلاح محاسبه نقدی شیفت
+
+پس از افزودن ماژول `modules/payments`، بخشی از شکاف‌های پرداخت ثبت‌شده در این ممیزی در شاخه پیشنهادی پیاده‌سازی شد.
+
+### 21.1 مدل‌های مستقل پرداخت
+مدل‌های زیر به schema اضافه شده‌اند:
+- `FinancialAccount`: صندوق، بانک، کیف پول یا حساب واسط درگاه.
+- `Payment`: تراکنش مستقل با روش، مبلغ Decimal، ارز، وضعیت، حساب مقصد و کلید idempotency.
+- `PaymentAttempt`: تلاش‌های اتصال به provider.
+- `PaymentAllocation`: تخصیص مبلغ Payment به سفارش.
+- `Refund`: درخواست بازپرداخت با وضعیت و idempotency مستقل.
+- `Settlement` و `SettlementLine`: ساختار ثبت و تطبیق تسویه provider.
+- `TreasuryMovement`: گردش دریافت/پرداخت/انتقال خزانه‌داری.
+
+### 21.2 سرویس و API فعلی
+روتر `payments` به `server/router.ts` متصل شده است و عملیات زیر را ارائه می‌دهد:
+- `createIntent`: ایجاد پرداخت Pending، اعتبارسنجی حساب مالی و تخصیص اختیاری به سفارش.
+- `captureManual`: قطعی‌کردن پرداخت دستی نقدی، کارت‌خوان یا انتقال بانکی و ایجاد TreasuryMovement در همان تراکنش.
+- `requestRefund`: ثبت درخواست بازپرداخت؛ این عملیات هنوز پول را واقعاً برنمی‌گرداند.
+- `getById`: دریافت پرداخت فقط در محدوده Shop احراز‌شده.
+
+قواعد:
+- مبلغ در API به‌صورت رشته ده‌دهی validate و در سرویس با Prisma Decimal پردازش می‌شود.
+- استفاده مجدد از idempotency key با payload متفاوت conflict می‌دهد.
+- حساب مالی باید متعلق به همان Shop، فعال و دارای ارز مطابق باشد.
+- تخصیص پرداخت به Order از سقف مبلغ سفارش تجاوز نمی‌کند؛ تراکنش با Serializable اجرا می‌شود.
+- Payment در زمان ایجاد Pending است؛ ثبت دریافت وجه فقط در مسیر capture دستی انجام می‌شود.
+- Payment درگاه پس از ایجاد intent و PaymentAttempt در وضعیت Pending باقی می‌ماند؛ callback provider، اعتبارسنجی امضا و capture واقعی هنوز پیاده‌سازی نشده است.
+- Refund فقط به‌صورت REQUESTED ثبت می‌شود؛ provider refund و transition به COMPLETED هنوز وجود ندارد.
+- endpoint پرداخت خروجی به Supplier، کیف پول، on-account، import تسویه و reconciliation provider هنوز فعال نشده‌اند.
+- تولید سند حسابداری خودکار برای Payment/TreasuryMovement هنوز متصل نشده است؛ فعلاً دفتر گردش خزانه‌داری ایجاد می‌شود، نه سند JournalVoucher.
+
+### 21.3 اصلاح محاسبه وجه مورد انتظار صندوق
+`ShiftService.closeShift` دیگر مجموع کل سفارش‌های PAID را وجه نقد فرض نمی‌کند:
+- دریافت نقدی از PaymentAllocationهایی جمع می‌شود که Payment آن‌ها INBOUND، CASH و CAPTURED است و سفارش‌شان به همان Shift/Shop متعلق است.
+- Refundهای نقدی COMPLETED مرتبط از مبلغ دریافت نقدی کم می‌شوند.
+- پرداخت کارت، درگاه و انتقال بانکی وارد expected cash نمی‌شوند.
+- queryهای خواندن و update شیفت همچنان با shopId محدود هستند.
+
+**محدودیت:** دریافت/پرداخت دستی نقدی که به سفارش شیفت متصل نیست، در expected cash این نسخه لحاظ نمی‌شود؛ برای پوشش کامل باید TreasuryMovement به Shift متصل و گردش‌های خارج از فروش نیز در محاسبه وارد شوند.
+
+### 21.4 مجوزها و تست
+مجوزهای `PAYMENTS_READ`، `PAYMENTS_CREATE` و `PAYMENTS_REFUND` اضافه شده‌اند:
+- CASHIER: مشاهده و ایجاد/ثبت پرداخت.
+- MANAGER: مشاهده، ایجاد و درخواست بازپرداخت.
+- ADMIN و SUPER_ADMIN: مطابق ALL_PERMISSIONS.
+
+تست‌ها:
+- scope شدن lookup پرداخت با Shop جاری.
+- رد capture دستی برای روش GATEWAY.
+- conflict در استفاده مجدد از idempotency key با درخواست متفاوت.
+- محاسبه expected cash از دریافت نقدی قطعی‌شده منهای refund نقدی تکمیل‌شده.
+
+### 21.5 وضعیت اعتبارسنجی
+CI برای commit کد `6d31bfcf` با نتیجه success کامل شد:
+- Prisma Client generation
+- اجرای migrationها روی PostgreSQL موقت از دیتابیس خالی
+- TypeScript typecheck
+- Unit tests
+
+این نتیجه، تست درگاه واقعی، تست production، reconciliation واقعی یا پوشش کامل سناریوهای حسابداری را تأیید نمی‌کند.
