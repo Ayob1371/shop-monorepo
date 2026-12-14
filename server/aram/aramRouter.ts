@@ -709,6 +709,7 @@ const posRouter = router({
       code: '#' + o.id.slice(0, 4).toUpperCase(),
       status: o.status === 'DEDUCTED' ? 'PENDING' : o.status,
       paymentStatus: o.paymentStatus,
+      amountUnit: o.amountUnit,
       subtotal: Number(o.subtotal),
       tax: Number(o.tax),
       total: Number(o.total),
