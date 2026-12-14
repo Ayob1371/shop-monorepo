@@ -54,7 +54,7 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
         total: r.total,
         tableLabel: r.tableId,
         address: r.deliveryAddress,
-        paymentMethod: r.paymentStatus === 'PAID' ? 'CARD' : 'CASH',
+        paymentMethod: r.paymentStatus === 'PAID' ? 'پرداخت‌شده (روش پرداخت ثبت نشده)' : r.paymentStatus === 'PARTIALLY_PAID' ? 'پرداخت جزئی' : r.paymentStatus === 'REFUNDED' ? 'مسترد شده' : 'پرداخت نشده',
         customerName: r.customerName,
         customerPhone: r.customerPhone,
         source: 'LIVE',
