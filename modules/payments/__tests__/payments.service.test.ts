@@ -82,4 +82,46 @@ describe('PaymentsService', () => {
       where: { shopId: 'SHOP_A', idempotencyKey: 'same-key-123' },
     }));
   });
+  it('blocks allocations to legacy orders whose currency is unknown', async () => {
+    const tx = {
+      payment: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
+      financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1' }) },
+      order: { findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_1', total: '120000', status: 'PENDING', currencyCode: null,
+      }) },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.createIntent('SHOP_A', 'USER_A', {
+      method: 'CASH', amount: '120000', currencyCode: 'IRR',
+      financialAccountId: 'CASH_1', orderId: 'ORDER_1',
+      idempotencyKey: 'legacy-order-1',
+    })).rejects.toMatchObject({ code: 'ORDER_CURRENCY_UNCONFIGURED' });
+    expect(tx.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects allocations when payment and order currencies differ', async () => {
+    const tx = {
+      payment: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
+      financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_USD' }) },
+      order: { findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_USD', total: '100', status: 'PENDING', currencyCode: 'USD',
+      }) },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.createIntent('SHOP_A', 'USER_A', {
+      method: 'CASH', amount: '100', currencyCode: 'IRR',
+      financialAccountId: 'CASH_USD', orderId: 'ORDER_USD',
+      idempotencyKey: 'currency-mismatch-1',
+    })).rejects.toMatchObject({ code: 'ORDER_CURRENCY_UNCONFIGURED' });
+    expect(tx.payment.create).not.toHaveBeenCalled();
+  });
+
 });
