@@ -29,9 +29,10 @@ export class ShiftService {
     });
   }
 
-  public async closeShift(shiftId: string, requestingCashierId: string, closingFloat: number): Promise<Shift> {
+  public async closeShift(shopId: string, shiftId: string, requestingCashierId: string, closingFloat: number): Promise<Shift> {
     return orderRepository.executeAtomicTransaction(async (tx) => {
-      const shift = await tx.shift.findUnique({ where: { id: shiftId } });
+      // Tenant scope is enforced on the initial lookup and every related write.
+      const shift = await tx.shift.findFirst({ where: { id: shiftId, shopId } });
 
       if (!shift || shift.status === ShiftStatus.CLOSED) {
         throw new ShiftClosedError(shiftId);
@@ -42,7 +43,7 @@ export class ShiftService {
       }
 
       const cashSalesResult = await tx.order.aggregate({
-        where: { shiftId: shiftId, paymentStatus: PaymentStatus.PAID },
+        where: { shiftId, shopId, paymentStatus: PaymentStatus.PAID },
         _sum: { total: true },
       });
       
@@ -51,7 +52,7 @@ export class ShiftService {
       const discrepancy = closingFloat - expectedCash;
 
       const updatedShift = await tx.shift.update({
-        where: { id: shiftId },
+        where: { id: shiftId, shopId },
         data: {
           status: ShiftStatus.CLOSED,
           closingFloat,
