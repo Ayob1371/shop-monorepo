@@ -79,7 +79,7 @@ The POS endpoints previously looked up orders by ID alone. The following changes
 
 Payment, discount and finalization now use conditional updates inside database transactions, with audit records written in the same transaction. This prevents a duplicate payment/status race from silently being treated as a second successful mutation. Cash-shift close now verifies that the shift belongs to the authenticated cashier.
 
-Important: this is a backend isolation hardening step, not the new restaurant cart/order-entry flow. The current dine-in public submit still uses the legacy `aram-main` shop identifier and should be reconciled with tenant-aware installation/shop provisioning before multi-tenant production rollout. The current UI still has demo in-memory seated-session data and is not yet a fully local-first offline POS.
+Important: this is a backend isolation hardening step, not the new restaurant cart/order-entry flow. The public dine-in submit no longer assigns the legacy `aram-main` shop identifier: it derives the tenant from the submitted menu rows and rejects the order unless every item has an explicit, identical `shopId`. This is a fail-closed guard, not a substitute for a future public storefront/branch identifier; the public menu query still needs an explicit storefront boundary before multi-tenant rollout. The current UI still has demo in-memory seated-session data and is not yet a fully local-first offline POS.
 
 
 ## POS order-entry vertical slice
@@ -113,3 +113,8 @@ This improves the POS-to-kitchen flow but does not yet provide a transactional d
 - Added a direct print action from each POS order to the existing server-backed receipt page.
 - Live receipts now show the actual payment status. They no longer infer CARD from PAID or CASH from UNPAID because the current Order model does not persist a payment method.
 - Currency-unit reconciliation is still a prerequisite for wiring Order totals into Payments: current menu/order amounts are displayed as Toman, while accounting settings default to IRR and Order has no currency field. No conversion is assumed here.
+
+
+## Public dine-in tenant resolution follow-up
+
+The public QR submit path previously wrote every guest order to the hard-coded `aram-main` tenant, regardless of which shop owned the submitted menu items. It now derives the shop from the validated menu rows and rejects mixed-shop or unowned menu items before creating an order. The resolved shop ID is used consistently for the order, kitchen warehouse lookup, and inventory job. This closes the hard-coded tenant assignment in this endpoint; public menu/storefront selection remains a separate required boundary and is not claimed as complete.
