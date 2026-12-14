@@ -647,6 +647,8 @@ model Payment {
   method             PaymentMethod
   status             PaymentRecordStatus @default(PENDING)
   amount             Decimal             @db.Decimal(24, 4)
+  // NULL preserves legacy payments whose IRR unit cannot be proven.
+  amountUnit         AmountUnit?
   currencyCode       String              @default("IRR")
   financialAccountId String?
   provider           String?
@@ -700,6 +702,8 @@ model PaymentAllocation {
   paymentId       String
   orderId         String
   allocatedAmount Decimal  @db.Decimal(24, 4)
+  // Must match the payment/order unit; NULL marks ambiguous legacy allocations.
+  amountUnit      AmountUnit?
   createdAt       DateTime @default(now())
 
   payment Payment @relation(fields: [shopId, paymentId], references: [shopId, id], onDelete: Restrict)
@@ -715,6 +719,8 @@ model Refund {
   shopId            String
   paymentId         String
   amount            Decimal      @db.Decimal(24, 4)
+  // Inherited from the source payment; NULL marks ambiguous legacy refunds.
+  amountUnit        AmountUnit?
   currencyCode      String       @default("IRR")
   status            RefundStatus @default(REQUESTED)
   reason            String
@@ -787,6 +793,8 @@ model TreasuryMovement {
   fromFinancialAccountId String?
   toFinancialAccountId   String?
   amount                Decimal                @db.Decimal(24, 4)
+  // Carries the source payment's unit; NULL marks ambiguous legacy movements.
+  amountUnit            AmountUnit?
   currencyCode          String                 @default("IRR")
   referenceType         String?
   referenceId           String?
