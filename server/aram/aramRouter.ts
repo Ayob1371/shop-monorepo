@@ -316,6 +316,25 @@ const menuRouter = router({
     }));
   }),
 
+  /** فهرست مدیریتی قیمت‌های همین فروشگاه؛ هرگز از فهرست عمومی چندمستأجری استفاده نکن. */
+  adminList: MANAGE_USERS.query(async ({ ctx }) => {
+    const shopId = ctx.user.shopId;
+    if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+    const items = await prisma.menuItem.findMany({
+      where: { shopId },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, nameEn: true, category: true, price: true, priceAmountUnit: true },
+    });
+    return items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      nameEn: item.nameEn ?? '',
+      category: item.category ?? 'main',
+      price: Number(item.price ?? 0),
+      priceAmountUnit: item.priceAmountUnit,
+    }));
+  }),
+
   /** ثبت دستی واحد واقعی قیمت منو؛ هیچ مبلغی را تبدیل یا بازنویسی نمی‌کند. */
   setPriceUnit: MANAGE_USERS
     .input(z.object({ menuItemId: z.string().min(1).max(64), amountUnit: z.nativeEnum(AmountUnit) }))
