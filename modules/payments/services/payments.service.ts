@@ -43,6 +43,19 @@ export class PaymentsService {
   }
 
   async createIntent(shopId: string, actorId: string, input: CreatePaymentIntentInput) {
+    const supportedIntentMethods: PaymentMethod[] = [
+      PaymentMethod.CASH,
+      PaymentMethod.POS_CARD,
+      PaymentMethod.GATEWAY,
+      PaymentMethod.BANK_TRANSFER,
+    ];
+    if (!supportedIntentMethods.includes(input.method)) {
+      throw new PaymentDomainError(
+        'This payment method is not enabled in the current release.',
+        'INVALID_PAYMENT_STATE',
+      );
+    }
+
     const amount = this.parseAmount(input.amount);
     const currencyCode = input.currencyCode.toUpperCase();
     if (!/^[A-Z]{3}$/.test(currencyCode)) {
