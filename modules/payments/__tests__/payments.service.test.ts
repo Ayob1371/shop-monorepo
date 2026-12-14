@@ -82,6 +82,27 @@ describe('PaymentsService', () => {
       where: { shopId: 'SHOP_A', idempotencyKey: 'same-key-123' },
     }));
   });
+  it('blocks allocations when an IRR order has no proven Rial/Toman unit', async () => {
+    const tx = {
+      payment: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
+      financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1' }) },
+      order: { findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_1', total: '120000', status: 'PENDING', currencyCode: 'IRR', amountUnit: null,
+      }) },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.createIntent('SHOP_A', 'USER_A', {
+      method: 'CASH', amount: '120000', currencyCode: 'IRR', amountUnit: 'RIAL',
+      financialAccountId: 'CASH_1', orderId: 'ORDER_1',
+      idempotencyKey: 'unknown-unit-order-1',
+    })).rejects.toMatchObject({ code: 'ORDER_AMOUNT_UNIT_UNCONFIGURED' });
+    expect(tx.payment.create).not.toHaveBeenCalled();
+  });
+
   it('blocks allocations to legacy orders whose currency is unknown', async () => {
     const tx = {
       payment: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
