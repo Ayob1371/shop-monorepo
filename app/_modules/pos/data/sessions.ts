@@ -320,8 +320,7 @@ export function settleSessionOrder(
             ...session,
             orders: session.orders.map((order) =>
               order.id === orderId && order.paymentStatus !== 'PAID'
-                ? { ...order, paymentStatus: 'PAID',
-            amountUnit: 'TOMAN', settlement, rrn }
+                ? { ...order, paymentStatus: 'PAID', settlement, rrn }
                 : order,
             ),
           }
