@@ -345,6 +345,16 @@ const dineInRouter = router({
       if (rows.length !== ids.length) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'یکی از آیتم‌های منو موجود نیست' });
       }
+      // Public QR orders must resolve to exactly one explicitly-owned shop.
+      // Never fall back to the legacy global "aram-main" tenant.
+      const shopIds = new Set(rows.map((row) => row.shopId).filter((id): id is string => Boolean(id)));
+      if (rows.some((row) => !row.shopId) || shopIds.size !== 1) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'اقلام سفارش باید متعلق به یک فروشگاه مشخص باشند',
+        });
+      }
+      const dineInShopId = [...shopIds][0];
       const priceOf = new Map(rows.map((r) => [r.id, Number(r.price ?? 0)]));
       const lines = input.items.map((i) => ({
         productId: i.menuItemId,
@@ -360,7 +370,7 @@ const dineInRouter = router({
       const order = await prisma.order.create({
         data: {
           tableId: input.tableId ?? null,
-          shopId: 'aram-main',
+          shopId: dineInShopId,
           status: 'PENDING',
           paymentStatus: 'UNPAID',
           subtotal,
@@ -370,7 +380,6 @@ const dineInRouter = router({
         },
       });
       // یک job برای تمام اقلام سفارش؛ کسر موجودی در Worker به‌صورت اتمیک انجام می‌شود.
-      const dineInShopId = 'aram-main';
       const kitchen = await prisma.warehouse.findFirst({ where: { shopId: dineInShopId, locationType: 'kitchen' } });
       if (!kitchen) {
         await prisma.order.updateMany({
