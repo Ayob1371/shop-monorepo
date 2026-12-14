@@ -23,6 +23,22 @@ describe('PaymentsService', () => {
     });
   });
 
+  it('rejects wallet and on-account methods until their settlement flows exist', async () => {
+    const transaction = vi.fn();
+    const prisma = { $transaction: transaction } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.createIntent('SHOP_A', 'USER_A', {
+      method: 'ON_ACCOUNT' as never,
+      amount: '10.00',
+      currencyCode: 'IRR',
+      financialAccountId: 'ACCOUNT_A',
+      idempotencyKey: 'unsupported-method-1',
+    })).rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
   it('does not allow a gateway payment to be manually marked as captured', async () => {
     const findFirst = vi.fn().mockResolvedValue({
       id: 'PAYMENT_1',
