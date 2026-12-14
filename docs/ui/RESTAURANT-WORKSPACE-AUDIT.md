@@ -67,3 +67,16 @@ The current POS includes a dine-in/table-session workflow and demo in-memory ses
 The kitchen board also seeds demo tickets in an in-memory store. Its current screen must not be treated as a production live kitchen display until the demo store is replaced by server-backed ticket queries and mutation handling.
 
 These are functional gaps to address before positioning the existing screens as a complete restaurant product.
+
+
+## POS backend tenant-safety hardening
+
+The POS endpoints previously looked up orders by ID alone. The following changes now require the authenticated staff user's `shopId` and scope order reads/writes to that shop:
+- Active POS order list
+- Payment marking
+- Manual discount
+- Order finalization
+
+Payment, discount and finalization now use conditional updates inside database transactions, with audit records written in the same transaction. This prevents a duplicate payment/status race from silently being treated as a second successful mutation. Cash-shift close now verifies that the shift belongs to the authenticated cashier.
+
+Important: this is a backend isolation hardening step, not the new restaurant cart/order-entry flow. The current dine-in public submit still uses the legacy `aram-main` shop identifier and should be reconciled with tenant-aware installation/shop provisioning before multi-tenant production rollout. The current UI still has demo in-memory seated-session data and is not yet a fully local-first offline POS.
