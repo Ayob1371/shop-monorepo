@@ -53,6 +53,10 @@ export class ShopAccountingSettingsService {
         });
       }
 
+      if (saved.defaultAmountUnit === null) {
+        throw new Error('Shop amount unit must be non-null after an explicit update.');
+      }
+
       return {
         defaultAmountUnit: saved.defaultAmountUnit,
         previousAmountUnit,
