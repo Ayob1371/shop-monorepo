@@ -13,6 +13,7 @@ interface MenuItem {
   nameEn: string;
   category: string;
   price: number;
+  priceAmountUnit: 'RIAL' | 'TOMAN' | null;
   imageUrl: string;
   prepMinutes: number;
 }
@@ -56,6 +57,12 @@ export function RestaurantOrderEntry() {
   }, 0);
   const tax = Math.round(subtotal * 0.09);
   const total = subtotal + tax;
+  const cartAmountUnit = cart.length > 0
+    ? menu.find((item) => item.id === cart[0].menuItemId)?.priceAmountUnit ?? null
+    : null;
+  const visibleAmountUnit = cartAmountUnit ?? menu.find((item) => item.priceAmountUnit !== null)?.priceAmountUnit ?? null;
+  const unitLabel = (unit: 'RIAL' | 'TOMAN' | null) =>
+    unit === 'RIAL' ? (isEnglish ? 'Rial' : 'ریال') : unit === 'TOMAN' ? (isEnglish ? 'Toman' : 'تومان') : (isEnglish ? 'Unit unknown' : 'واحد نامشخص');
 
   useEffect(() => {
     let active = true;
@@ -67,6 +74,16 @@ export function RestaurantOrderEntry() {
   }, [isEnglish]);
 
   const addItem = (menuItemId: string) => {
+    const selected = menu.find((item) => item.id === menuItemId);
+    if (!selected || selected.priceAmountUnit === null) {
+      setError(isEnglish ? 'This menu price has no verified unit. Ask a manager to review it.' : 'واحد قیمت این قلم مشخص نیست؛ مدیر باید واحد واقعی آن را تعیین کند.');
+      return;
+    }
+    const currentUnit = cart.length > 0 ? menu.find((item) => item.id === cart[0].menuItemId)?.priceAmountUnit : null;
+    if (currentUnit && currentUnit !== selected.priceAmountUnit) {
+      setError(isEnglish ? 'All items in one order must use the same amount unit.' : 'واحد قیمت همه اقلام یک سفارش باید یکسان باشد.');
+      return;
+    }
     setCart((current) => {
       const existing = current.find((line) => line.menuItemId === menuItemId);
       if (existing) return current.map((line) => line.menuItemId === menuItemId ? { ...line, quantity: Math.min(30, line.quantity + 1) } : line);
@@ -126,7 +143,7 @@ export function RestaurantOrderEntry() {
           <h2 className={styles.closeHeading} id="restaurant-order-entry-title">{isEnglish ? 'New restaurant order' : 'ثبت سفارش جدید رستوران'}</h2>
           <p className={styles.scanHint}>{isEnglish ? 'Live menu and prices from this shop' : 'منو و قیمت‌ها مستقیماً از اطلاعات فروشگاه'}</p>
         </div>
-        <strong>{money(total, lang)} {isEnglish ? 'Toman' : 'تومان'}</strong>
+        <strong>{money(total, lang)} {unitLabel(visibleAmountUnit)}</strong>
       </div>
 
       <div className={styles.actionsRow} role="group" aria-label={isEnglish ? 'Order type' : 'نوع سفارش'}>
@@ -168,11 +185,11 @@ export function RestaurantOrderEntry() {
             <article className={styles.card} key={item.id}>
               <div className={styles.cardHead}>
                 <strong>{isEnglish && item.nameEn ? item.nameEn : item.nameFa}</strong>
-                <span className={styles.linePrice}>{money(item.price, lang)} {isEnglish ? 'Toman' : 'تومان'}</span>
+                <span className={styles.linePrice}>{money(item.price, lang)} {unitLabel(item.priceAmountUnit)}</span>
               </div>
               <div className={styles.cardHead}>
                 <span className={styles.scanHint}>{item.category} · {item.prepMinutes} {isEnglish ? 'min' : 'دقیقه'}</span>
-                <button type="button" className={styles.primaryButton} onClick={() => addItem(item.id)}>{isEnglish ? 'Add' : 'افزودن به سفارش'}</button>
+                <button type="button" className={styles.primaryButton} disabled={item.priceAmountUnit === null} onClick={() => addItem(item.id)}>{item.priceAmountUnit === null ? (isEnglish ? 'Unit not set' : 'واحد نامشخص') : (isEnglish ? 'Add' : 'افزودن به سفارش')}</button>
               </div>
             </article>
           ))}
@@ -181,7 +198,7 @@ export function RestaurantOrderEntry() {
 
       <div className={styles.totalRow}>
         <strong>{isEnglish ? 'Order basket' : 'سبد سفارش'} ({cart.reduce((sum, line) => sum + line.quantity, 0)})</strong>
-        <span>{isEnglish ? 'Subtotal' : 'جمع جزء'}: {money(subtotal, lang)} {isEnglish ? 'Toman' : 'تومان'}</span>
+        <span>{isEnglish ? 'Subtotal' : 'جمع جزء'}: {money(subtotal, lang)} {unitLabel(visibleAmountUnit)}</span>
       </div>
       {cart.map((line) => {
         const item = menu.find((entry) => entry.id === line.menuItemId);
@@ -190,7 +207,7 @@ export function RestaurantOrderEntry() {
           <div className={styles.card} key={line.menuItemId}>
             <div className={styles.cardHead}>
               <strong>{isEnglish && item.nameEn ? item.nameEn : item.nameFa}</strong>
-              <span className={styles.linePrice}>{money(item.price * line.quantity, lang)} {isEnglish ? 'Toman' : 'تومان'}</span>
+              <span className={styles.linePrice}>{money(item.price * line.quantity, lang)} {unitLabel(item.priceAmountUnit)}</span>
             </div>
             <div className={styles.actionsRow}>
               <button type="button" className={styles.ghostButton} onClick={() => line.quantity <= 1 ? setCart((current) => current.filter((entry) => entry.menuItemId !== line.menuItemId)) : updateLine(line.menuItemId, { quantity: line.quantity - 1 })}>−</button>
@@ -203,10 +220,10 @@ export function RestaurantOrderEntry() {
         );
       })}
       <div className={styles.totalRow}>
-        <span>{isEnglish ? 'Tax (9%)' : 'مالیات (۹٪)'}</span><span>{money(tax, lang)} {isEnglish ? 'Toman' : 'تومان'}</span>
+        <span>{isEnglish ? 'Tax (9%)' : 'مالیات (۹٪)'}</span><span>{money(tax, lang)} {unitLabel(visibleAmountUnit)}</span>
       </div>
       <div className={styles.totalRow}>
-        <strong>{isEnglish ? 'Total' : 'مبلغ نهایی'}</strong><strong className={styles.total}>{money(total, lang)} {isEnglish ? 'Toman' : 'تومان'}</strong>
+        <strong>{isEnglish ? 'Total' : 'مبلغ نهایی'}</strong><strong className={styles.total}>{money(total, lang)} {unitLabel(visibleAmountUnit)}</strong>
       </div>
       {error && <p className={styles.failNote} role="alert">{error}</p>}
       {success && <p className={styles.appliedNote} role="status">{success}</p>}
