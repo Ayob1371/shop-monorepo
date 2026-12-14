@@ -10,6 +10,8 @@ import {
   type ReceiptData,
 } from '../data/receiptApi';
 import styles from '../receipt.module.css';
+import { toReceiptDisplayUnit } from '../data/receiptApi';
+import type { AmountUnit } from '../../../../modules/core-finance/domain/amount-unit';
 
 function formatReceiptAmount(amount: number, unit: 'RIAL' | 'TOMAN' | null): string {
   const suffix = unit === 'RIAL' ? 'ریال' : unit === 'TOMAN' ? 'تومان' : 'واحد نامشخص';
@@ -28,6 +30,7 @@ export interface ReceiptViewProps {
  */
 export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [displayUnit, setDisplayUnit] = useState<AmountUnit | null>(null);
   const [missing, setMissing] = useState(false);
   const [printerMsg, setPrinterMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,6 +41,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
       if (cancelled) return;
       if (r) {
         setReceipt(r);
+        setDisplayUnit(r.displayAmountUnit ?? r.amountUnit);
         if (auto) {
           // بعد از رندر، دیالوگ چاپ باز شود
           window.setTimeout(() => window.print(), 600);
@@ -51,15 +55,19 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
     };
   }, [orderId, auto]);
 
+  const displayReceipt = receipt && displayUnit && displayReceipt.amountUnit !== null
+    ? toReceiptDisplayUnit(receipt, displayUnit) ?? receipt
+    : receipt;
+
   const handleBrowserPrint = () => window.print();
 
   const handleDirectPrint = async () => {
-    if (!receipt) return;
+    if (!displayReceipt) return;
     setBusy(true);
     setPrinterMsg(null);
     try {
       const printer = await connectThermalPrinter();
-      await printer.print(buildEscPosReceipt(receipt));
+      await printer.print(buildEscPosReceipt(displayReceipt));
       setPrinterMsg(`به «${printer.deviceName}» فرستاده شد ✓`);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'اتصال پرینتر ناموفق بود';
@@ -81,7 +89,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
     );
   }
 
-  if (!receipt) {
+  if (!receipt || !displayReceipt) {
     return (
       <main className={styles.page}>
         <div className={styles.screenCard}>
@@ -98,7 +106,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
         <div>
           <h1 className={styles.screenTitle}>فاکتور سفارش</h1>
           <span className={styles.sourceTag}>
-            {receipt.source === 'LIVE' ? 'متصل به سرور' : 'نسخه محلی'}
+            {displayReceipt.source === 'LIVE' ? 'متصل به سرور' : 'نسخه محلی'}
           </span>
         </div>
         <LanguageToggle />
@@ -123,12 +131,12 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
           </div>
 
           <div className={styles.paperMeta}>
-            <span>شماره سفارش: <b dir="ltr">{receipt.id}</b></span>
-            <span>تاریخ: {new Date(receipt.createdAtISO).toLocaleString('fa-IR')}</span>
-            {receipt.tableLabel ? <span>میز/آلاچیق: {receipt.tableLabel}</span> : null}
-            {receipt.address ? <span>نشانی ارسال: {receipt.address}</span> : null}
-            {receipt.customerName ? <span>مهمان: {receipt.customerName}</span> : null}
-            <span>وضعیت پرداخت: {receipt.source === 'LIVE' ? receipt.paymentMethod : paymentFa(receipt.paymentMethod)}</span>
+            <span>شماره سفارش: <b dir="ltr">{displayReceipt.id}</b></span>
+            <span>تاریخ: {new Date(displayReceipt.createdAtISO).toLocaleString('fa-IR')}</span>
+            {displayReceipt.tableLabel ? <span>میز/آلاچیق: {receipt.tableLabel}</span> : null}
+            {displayReceipt.address ? <span>نشانی ارسال: {receipt.address}</span> : null}
+            {displayReceipt.customerName ? <span>مهمان: {receipt.customerName}</span> : null}
+            <span>وضعیت پرداخت: {receipt.source === 'LIVE' ? displayReceipt.paymentMethod : paymentFa(receipt.paymentMethod)}</span>
           </div>
 
           <table className={styles.paperTable}>
@@ -141,7 +149,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
               </tr>
             </thead>
             <tbody>
-              {receipt.lines.map((line, i) => (
+              {displayReceipt.lines.map((line, i) => (
                 <tr key={`${line.name}-${i}`}>
                   <td className={styles.itemName}>
                     {line.name}
@@ -156,9 +164,9 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
           </table>
 
           <div className={styles.paperTotals}>
-            <div><span>جمع اقلام</span><b dir="ltr">{formatReceiptAmount(receipt.subtotal, receipt.amountUnit)}</b></div>
-            <div><span>مالیات و خدمات ۹٪</span><b dir="ltr">{formatReceiptAmount(receipt.tax, receipt.amountUnit)}</b></div>
-            <div className={styles.grandRow}><span>مبلغ قابل پرداخت</span><b dir="ltr">{formatReceiptAmount(receipt.total, receipt.amountUnit)}</b></div>
+            <div><span>جمع اقلام</span><b dir="ltr">{formatReceiptAmount(displayReceipt.subtotal, receipt.amountUnit)}</b></div>
+            <div><span>مالیات و خدمات ۹٪</span><b dir="ltr">{formatReceiptAmount(displayReceipt.tax, receipt.amountUnit)}</b></div>
+            <div className={styles.grandRow}><span>مبلغ قابل پرداخت</span><b dir="ltr">{formatReceiptAmount(displayReceipt.total, receipt.amountUnit)}</b></div>
           </div>
 
           <div className={styles.paperFoot}>
