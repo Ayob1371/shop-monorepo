@@ -68,9 +68,9 @@ describe('amount document display conversion', () => {
     expect(convertAmountDocumentForDisplay(legacyDocument, 'RIAL')).toBeNull();
   });
 
-  it('fails closed when any document amount is invalid', () => {
+  it('rejects invalid numeric amounts instead of producing a misleading receipt', () => {
     const invalidDocument = { ...tomanDocument, total: Number.NaN };
 
-    expect(convertAmountDocumentForDisplay(invalidDocument, 'RIAL')).toBeNull();
+    expect(() => convertAmountDocumentForDisplay(invalidDocument, 'RIAL')).toThrow(RangeError);
   });
 });
