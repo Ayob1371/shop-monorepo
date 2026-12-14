@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { hash } from '@node-rs/argon2';
-import { Permission, SystemRole, CustomerTier, RatingTargetType, TicketState } from '@prisma/client';
+import { AmountUnit, Permission, SystemRole, CustomerTier, RatingTargetType, TicketState } from '@prisma/client';
 import { router, publicProcedure, authedProcedure, getRolePermissions } from '@shop/core';
 import { prisma } from '@shop/database';
 import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
@@ -306,6 +306,7 @@ const menuRouter = router({
       nameFa: i.name,
       nameEn: i.nameEn ?? '',
       price: Number(i.price ?? 0),
+      priceAmountUnit: i.priceAmountUnit,
       msrp: i.msrp === null ? undefined : Number(i.msrp),
       tags: i.tags,
       prepMinutes: i.prepMinutes ?? 12,
@@ -314,6 +315,25 @@ const menuRouter = router({
       descEn: i.descEn ?? '',
     }));
   }),
+
+  /** ثبت دستی واحد واقعی قیمت منو؛ هیچ مبلغی را تبدیل یا بازنویسی نمی‌کند. */
+  setPriceUnit: MANAGE_USERS
+    .input(z.object({ menuItemId: z.string().min(1).max(64), amountUnit: z.nativeEnum(AmountUnit) }))
+    .mutation(async ({ input, ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      return prisma.$transaction(async (tx) => {
+        const item = await tx.menuItem.findFirst({ where: { id: input.menuItemId, shopId }, select: { id: true } });
+        if (!item) throw new TRPCError({ code: 'NOT_FOUND', message: 'قلم منو در این فروشگاه پیدا نشد' });
+        await tx.menuItem.update({ where: { id: item.id }, data: { priceAmountUnit: input.amountUnit } });
+        await tx.auditLog.create({ data: {
+          entityType: 'MenuItem', entityId: item.id, userId: ctx.user.id,
+          reason: 'تعیین دستی واحد قیمت منو: ' + input.amountUnit,
+          severity: 'NOTICE',
+        } });
+        return { ok: true as const, amountUnit: input.amountUnit };
+      });
+    }),
 });
 
 const dineInRouter = router({
@@ -355,6 +375,14 @@ const dineInRouter = router({
         });
       }
       const dineInShopId = [...shopIds][0];
+      if (rows.some((row) => row.priceAmountUnit === null)) {
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'واحد قیمت بعضی اقلام منو مشخص نیست؛ مدیر باید واحد واقعی هر قیمت را تعیین کند' });
+      }
+      const dineInUnits = new Set(rows.map((row) => row.priceAmountUnit));
+      if (dineInUnits.size !== 1) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'واحد قیمت اقلام سفارش یکسان نیست' });
+      }
+      const orderAmountUnit = rows[0].priceAmountUnit!;
       const priceOf = new Map(rows.map((r) => [r.id, Number(r.price ?? 0)]));
       const lines = input.items.map((i) => ({
         productId: i.menuItemId,
@@ -373,6 +401,8 @@ const dineInRouter = router({
           shopId: dineInShopId,
           status: 'PENDING',
           paymentStatus: 'UNPAID',
+          amountUnit: orderAmountUnit,
+          currencyCode: 'IRR',
           subtotal,
           tax,
           total,
@@ -531,6 +561,7 @@ const posRouter = router({
       nameEn: item.nameEn ?? '',
       category: item.category ?? 'سایر',
       price: Number(item.price ?? 0),
+      priceAmountUnit: item.priceAmountUnit,
       imageUrl: item.imageUrl ?? '',
       prepMinutes: item.prepMinutes ?? 12,
     }));
@@ -571,6 +602,14 @@ const posRouter = router({
         if (menuItems.length !== ids.length) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'یک یا چند قلم منو متعلق به این فروشگاه نیست یا حذف شده است' });
         }
+        if (menuItems.some((item) => item.priceAmountUnit === null)) {
+          throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'واحد قیمت بعضی اقلام منو مشخص نیست؛ مدیر باید واحد واقعی هر قیمت را تعیین کند' });
+        }
+        const priceUnits = new Set(menuItems.map((item) => item.priceAmountUnit));
+        if (priceUnits.size !== 1) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'واحد قیمت اقلام سفارش یکسان نیست' });
+        }
+        const orderAmountUnit = menuItems[0].priceAmountUnit!;
         const menuById = new Map(menuItems.map((item) => [item.id, item]));
         const lines = input.items.map((line) => {
           const menuItem = menuById.get(line.menuItemId)!;
@@ -597,6 +636,8 @@ const posRouter = router({
             deliveryAddress: input.channel === 'delivery' ? input.deliveryAddress! : null,
             status: 'PENDING',
             paymentStatus: 'UNPAID',
+            amountUnit: orderAmountUnit,
+            currencyCode: 'IRR',
             subtotal,
             tax,
             total: subtotal + tax,
