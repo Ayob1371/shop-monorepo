@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import Link from 'next/link';
 import type { PaymentSettlement } from '@contracts';
 import { cx, formatPrice, useElapsedTick, useLang } from '@ui';
 import type { PosOrderRecord } from '../data/orders';
 import { applyManualDiscount, finalizeOrder, markPaid, previewDiscount } from '../data/posApi';
-import { sendToCardPos } from '../data/posDevice';
 import { getPosStrings } from '../lib/i18n';
 import styles from './pos.module.css';
 
@@ -18,7 +18,6 @@ export interface PosOrderCardProps {
 type Overlay =
   | { kind: 'pay' }
   | { kind: 'discount' }
-  | { kind: 'awaiting' }
   | { kind: 'fail'; reason: string }
   | null;
 
@@ -36,14 +35,6 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [amountInput, setAmountInput] = useState('');
   const [appliedFlash, setAppliedFlash] = useState(false);
-  const awaitingRef = useRef<{ canceled: boolean } | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (awaitingRef.current !== null) awaitingRef.current.canceled = true;
-    };
-  }, []);
-
   const minutes = Math.max(
     0,
     Math.floor((Date.now() - new Date(order.createdAtISO).getTime()) / 60_000),
@@ -57,34 +48,18 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
     : null;
   const exceeds = amountValid && preview === null;
 
-  const payNow = (settlement: PaymentSettlement) => {
-    if (settlement === 'soft-pos') {
-      const token = { canceled: false };
-      awaitingRef.current = token;
-      setOverlay({ kind: 'awaiting' });
-      void sendToCardPos({ orderId: order.id, orderCode: order.code, amount: order.total }).then(
-        (result) => {
-          if (token.canceled) return;
-          awaitingRef.current = null;
-          if (result.success) {
-            markPaid(order.id, 'soft-pos', result.rrn);
-            setOverlay(null);
-          } else {
-            setOverlay({ kind: 'fail', reason: result.failedReason });
-          }
-        },
-      );
-      return;
+  const payCash = async () => {
+    try {
+      await markPaid(order.id, 'cash');
+      setOverlay(null);
+    } catch (error) {
+      setOverlay({
+        kind: 'fail',
+        reason: error instanceof Error ? error.message : (lang === 'en' ? 'Cash payment could not be recorded.' : 'ثبت دریافت نقدی انجام نشد.'),
+      });
     }
-    markPaid(order.id, settlement);
-    setOverlay(null);
   };
 
-  const cancelWait = () => {
-    if (awaitingRef.current !== null) awaitingRef.current.canceled = true;
-    awaitingRef.current = null;
-    setOverlay(null);
-  };
 
   const applyDiscount = () => {
     if (!amountValid || preview === null) return;
@@ -165,19 +140,23 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
           <button type="button" className={styles.ghostButton} onClick={() => setOverlay({ kind: 'discount' })}>
             {strings.discount.open}
           </button>
+          <Link className={styles.ghostButton} href={`/receipt/${encodeURIComponent(order.id)}?auto=1`}>
+            {lang === 'en' ? 'Print receipt' : 'چاپ فاکتور'}
+          </Link>
         </div>
       )}
 
       {overlay?.kind === 'pay' && (
         <div className={styles.overlay}>
-          <button type="button" className={styles.primaryButton} onClick={() => payNow('soft-pos')}>
+          <p className={styles.auditNote} role="note">{strings.pay.terminalUnavailable}</p>
+          <button type="button" className={styles.primaryButton} onClick={() => void payCash()}>
+            {strings.pay.cash}
+          </button>
+          <button type="button" className={styles.ghostButton} disabled title={strings.pay.terminalUnavailable}>
             {strings.pay.softPos}
           </button>
-          <button type="button" className={styles.primaryButton} onClick={() => payNow('manual-card')}>
+          <button type="button" className={styles.ghostButton} disabled title={strings.pay.terminalUnavailable}>
             {strings.pay.manualCard}
-          </button>
-          <button type="button" className={styles.primaryButton} onClick={() => payNow('cash')}>
-            {strings.pay.cash}
           </button>
           <button type="button" className={styles.ghostButton} onClick={() => setOverlay(null)}>
             {strings.discount.back}
@@ -223,18 +202,6 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
               {strings.discount.back}
             </button>
           </div>
-        </div>
-      )}
-
-      {overlay?.kind === 'awaiting' && (
-        <div className={styles.overlay}>
-          <div className={styles.awaitingRow} role="status">
-            <span className={styles.spinner} aria-hidden="true" />
-            <span dir="auto">{strings.pay.awaiting}</span>
-          </div>
-          <button type="button" className={styles.ghostButton} onClick={cancelWait}>
-            {strings.pay.cancelWait}
-          </button>
         </div>
       )}
 
