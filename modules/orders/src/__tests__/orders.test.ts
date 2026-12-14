@@ -30,12 +30,12 @@ describe('Orders Module Security & Logic', () => {
     vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce({
       id: '1', shopId: 'SHOP_A', cashierId: 'CASHIER_A', status: 'OPEN'
     } as any);
-    await expect(shiftService.closeShift('SHOP_A', '1', 'CASHIER_B', 100)).rejects.toThrow(ForbiddenError);
+    await expect(shiftService.closeShift('SHOP_A', '1', 'CASHIER_B', 100, 'RIAL')).rejects.toThrow(ForbiddenError);
   });
 
   it('should not find or close a shift belonging to another tenant', async () => {
     vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce(null);
-    await expect(shiftService.closeShift('SHOP_A', 'SHIFT_B', 'CASHIER_A', 100)).rejects.toThrow(ShiftClosedError);
+    await expect(shiftService.closeShift('SHOP_A', 'SHIFT_B', 'CASHIER_A', 100, 'RIAL')).rejects.toThrow(ShiftClosedError);
 
     expect(prisma.shift.findFirst).toHaveBeenCalledWith({
       where: { id: 'SHIFT_B', shopId: 'SHOP_A' },
@@ -46,58 +46,53 @@ describe('Orders Module Security & Logic', () => {
     expect(prisma.shift.update).not.toHaveBeenCalled();
   });
 
-  it('should calculate expected drawer cash from captured cash payments minus completed cash refunds', async () => {
+  it('should fail closed before reconciliation while payment/refund units are not enforced', async () => {
     const decimal = (value: number) => ({ toNumber: () => value });
     vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce({
-      id: 'SHIFT_A',
-      shopId: 'SHOP_A',
-      cashierId: 'CASHIER_A',
-      status: 'OPEN',
-      openingFloat: decimal(100),
-      closingFloat: null,
-      openedAt: new Date(),
-      closedAt: null,
-    } as any);
-    vi.mocked(prisma.paymentAllocation.aggregate).mockResolvedValueOnce({
-      _sum: { allocatedAmount: decimal(50) },
-    } as any);
-    vi.mocked(prisma.refund.aggregate).mockResolvedValueOnce({
-      _sum: { amount: decimal(10) },
-    } as any);
-    vi.mocked(prisma.shift.update).mockResolvedValueOnce({
-      id: 'SHIFT_A',
-      shopId: 'SHOP_A',
-      cashierId: 'CASHIER_A',
-      status: 'CLOSED',
-      openingFloat: decimal(100),
-      closingFloat: decimal(140),
-      openedAt: new Date(),
-      closedAt: new Date(),
+      id: 'SHIFT_A', shopId: 'SHOP_A', cashierId: 'CASHIER_A', status: 'OPEN',
+      amountUnit: 'TOMAN', openingFloat: decimal(1000), closingFloat: null,
+      openedAt: new Date(), closedAt: null,
     } as any);
 
-    await shiftService.closeShift('SHOP_A', 'SHIFT_A', 'CASHIER_A', 140);
+    await expect(
+      shiftService.closeShift('SHOP_A', 'SHIFT_A', 'CASHIER_A', 1200, 'TOMAN'),
+    ).rejects.toThrow(/temporarily disabled/i);
+    expect(prisma.paymentAllocation.aggregate).not.toHaveBeenCalled();
+    expect(prisma.refund.aggregate).not.toHaveBeenCalled();
+    expect(prisma.shift.update).not.toHaveBeenCalled();
+  });
 
-    expect(prisma.paymentAllocation.aggregate).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        shopId: 'SHOP_A',
-        order: { is: { shopId: 'SHOP_A', shiftId: 'SHIFT_A' } },
-        payment: {
-          is: expect.objectContaining({
-            shopId: 'SHOP_A',
-            direction: 'INBOUND',
-            method: 'CASH',
-            status: 'CAPTURED',
-          }),
-        },
-      }),
-    }));
-    expect(prisma.refund.aggregate).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        shopId: 'SHOP_A',
-        status: 'COMPLETED',
-      }),
-    }));
-    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  it('should reject closing a shift with a different amount unit', async () => {
+    vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce({
+      id: 'SHIFT_A', shopId: 'SHOP_A', cashierId: 'CASHIER_A', status: 'OPEN', amountUnit: 'TOMAN',
+    } as any);
+    await expect(
+      shiftService.closeShift('SHOP_A', 'SHIFT_A', 'CASHIER_A', 1200, 'RIAL'),
+    ).rejects.toThrow(/must match/i);
+    expect(prisma.shift.update).not.toHaveBeenCalled();
+  });
+
+  it('should reject closing legacy shifts with an unknown unit', async () => {
+    vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce({
+      id: 'SHIFT_A', shopId: 'SHOP_A', cashierId: 'CASHIER_A', status: 'OPEN', amountUnit: null,
+    } as any);
+    await expect(
+      shiftService.closeShift('SHOP_A', 'SHIFT_A', 'CASHIER_A', 1200, 'RIAL'),
+    ).rejects.toThrow(/legacy shift/i);
+    expect(prisma.shift.update).not.toHaveBeenCalled();
+  });
+
+  it('should persist opening float in canonical Rial and retain the input unit', async () => {
+    vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(prisma.shift.create).mockResolvedValueOnce({
+      id: 'SHIFT_A', shopId: 'SHOP_A', cashierId: 'CASHIER_A', status: 'OPEN',
+      amountUnit: 'TOMAN', openingFloat: { toNumber: () => 250000 },
+      openedAt: new Date(), closedAt: null,
+    } as any);
+    await shiftService.openShift('SHOP_A', 'CASHIER_A', 25000, 'TOMAN');
+    expect(prisma.shift.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ amountUnit: 'TOMAN', openingFloat: 250000 }),
+    });
   });
 
   it('should prevent concurrent reservations on the same table', async () => {
