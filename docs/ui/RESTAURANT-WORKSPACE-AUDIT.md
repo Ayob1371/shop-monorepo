@@ -104,3 +104,12 @@ The live kitchen board now scopes its order query and mutations to the authentic
 - All menu lines in one order are now sent in one queue job and deducted inside one database transaction. The order changes to DEDUCTED only after every recipe line succeeds; a failure rolls back all stock movements for that order.
 
 This improves the POS-to-kitchen flow but does not yet provide a transactional database outbox: a process crash between committing the order and enqueueing the job remains a durability gap. A durable outbox and manager repair/retry workflow are still required before production rollout.
+
+## POS payment safety and receipt accuracy
+
+- Removed the simulated soft-POS success path from the cashier UI. No random RRN/PAN-like values are generated or used to mark an order paid.
+- Manual card and online settlement remain disabled until a real provider/device adapter can return a verifiable result. The legacy POS payment endpoint now rejects non-cash methods and any supplied RRN.
+- Cash receipt remains a provisional operational status update with an audit log; it is not yet posted through the Payments/Treasury ledger. Do not treat this interim path as complete accounting integration.
+- Added a direct print action from each POS order to the existing server-backed receipt page.
+- Live receipts now show the actual payment status. They no longer infer CARD from PAID or CASH from UNPAID because the current Order model does not persist a payment method.
+- Currency-unit reconciliation is still a prerequisite for wiring Order totals into Payments: current menu/order amounts are displayed as Toman, while accounting settings default to IRR and Order has no currency field. No conversion is assumed here.
