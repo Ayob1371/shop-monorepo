@@ -324,10 +324,13 @@ model ChartOfAccount {
   parent        ChartOfAccount?  @relation("AccountHierarchy", fields: [parentId], references: [id])
   children      ChartOfAccount[] @relation("AccountHierarchy")
   ledgerEntries LedgerEntry[]
+  allowPosting  Boolean          @default(true)
+  archivedAt    DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
   @@unique([shopId, code])
+  @@unique([shopId, id])
   @@index([code])
   @@index([parentId])
   @@index([shopId])
@@ -340,15 +343,38 @@ model JournalVoucher {
   shop        Shop?         @relation(fields: [shopId], references: [id])
   date        DateTime
   description String?
-  status      VoucherStatus @default(DRAFT)
-  reference   String?
-  entries     LedgerEntry[]
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  status          VoucherStatus @default(DRAFT)
+  reference       String?
+  fiscalPeriodId  String?
+  seriesCode      String        @default("MANUAL")
+  sequenceNumber  Int?
+  voucherType     String        @default("MANUAL")
+  sourceType      String?
+  sourceId        String?
+  sourceEventId   String?
+  idempotencyKey  String?
+  createdBy       String?
+  submittedAt     DateTime?
+  approvedBy      String?
+  approvedAt      DateTime?
+  postedBy        String?
+  postedAt        DateTime?
+  reversalOfId    String?       @unique
+  reversalReason  String?
+  entries         LedgerEntry[]
+  fiscalPeriod    FiscalPeriod? @relation(fields: [fiscalPeriodId], references: [id], onDelete: Restrict)
+  reversalOf      JournalVoucher? @relation("VoucherReversal", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversedBy      JournalVoucher? @relation("VoucherReversal")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
+  @@unique([shopId, id])
+  @@unique([shopId, idempotencyKey])
+  @@unique([shopId, fiscalPeriodId, seriesCode, sequenceNumber])
   @@index([date])
   @@index([status])
   @@index([shopId])
+  @@index([shopId, fiscalPeriodId, status])
 }
 
 model LedgerEntry {
@@ -375,9 +401,118 @@ enum AccountType {
 
 enum VoucherStatus {
   DRAFT
+  PENDING_APPROVAL
+  APPROVED
   POSTED
   REVERSED
 }
+
+enum AccountingPeriodStatus {
+  OPEN
+  CLOSING
+  CLOSED
+}
+
+// ==========================================
+// Accounting foundations — additive phase A
+// ==========================================
+
+model ShopAccountingSettings {
+  id                 String   @id @default(uuid())
+  shopId             String   @unique
+  baseCurrencyCode   String   @default("IRR")
+  timezone           String   @default("Asia/Tehran")
+  calendarType       String   @default("JALALI")
+  roundingMode       String   @default("HALF_UP")
+  fiscalYearStartMonth Int    @default(1)
+  fiscalYearStartDay   Int    @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+}
+
+model Branch {
+  id        String   @id @default(uuid())
+  shopId    String
+  code      String
+  name      String
+  isActive  Boolean  @default(true)
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, code])
+  @@unique([shopId, id])
+  @@index([shopId, isActive])
+}
+
+model FiscalYear {
+  id        String                 @id @default(uuid())
+  shopId    String
+  code      String
+  name      String
+  startsOn  DateTime               @db.Date
+  endsOn    DateTime               @db.Date
+  status    AccountingPeriodStatus @default(OPEN)
+  openedAt  DateTime               @default(now())
+  closedAt  DateTime?
+  closedBy  String?
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+
+  shop    Shop           @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  periods FiscalPeriod[]
+
+  @@unique([shopId, code])
+  @@unique([shopId, id])
+  @@index([shopId, startsOn, endsOn])
+}
+
+model FiscalPeriod {
+  id           String                 @id @default(uuid())
+  shopId       String
+  fiscalYearId String
+  periodNo     Int
+  name         String
+  startsOn     DateTime               @db.Date
+  endsOn       DateTime               @db.Date
+  status       AccountingPeriodStatus @default(OPEN)
+  openedAt     DateTime               @default(now())
+  closedAt     DateTime?
+  closedBy     String?
+  reopenedAt   DateTime?
+  reopenedBy   String?
+  reopenReason String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  fiscalYear      FiscalYear       @relation(fields: [shopId, fiscalYearId], references: [shopId, id], onDelete: Restrict)
+  vouchers        JournalVoucher[]
+  voucherSequences VoucherSequence[]
+
+  @@unique([shopId, fiscalYearId, periodNo])
+  @@unique([shopId, id])
+  @@index([shopId, startsOn, endsOn, status])
+}
+
+model VoucherSequence {
+  id             String   @id @default(uuid())
+  shopId         String
+  fiscalPeriodId String
+  seriesCode     String
+  lastNumber     Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  fiscalPeriod FiscalPeriod @relation(fields: [shopId, fiscalPeriodId], references: [shopId, id], onDelete: Restrict)
+
+  @@unique([shopId, fiscalPeriodId, seriesCode])
+  @@unique([shopId, id])
+}
+
 
 // ==========================================
 // Purchasing & Procurement Module
@@ -578,6 +713,9 @@ model Shop {
   journalVouchers JournalVoucher[]
   deliveryConfigs DeliveryConfig[]
   menuItems       MenuItem[]
+  accountingSettings ShopAccountingSettings?
+  branches          Branch[]
+  fiscalYears       FiscalYear[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
