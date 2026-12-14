@@ -2,7 +2,7 @@
 
 **Branch:** `docs/accounting-phase-1-audit`  
 **Implementation commit:** `cf946d619971c9cd6268b62d8d5bb9ad9608e655`  
-**Status:** Endpoint committed; CI and live service checks are not yet verified.
+**Status:** Endpoint committed; CI #146 passed for the preceding commit. Automated route coverage has now been added in `modules/runtime/__tests__/health.test.ts`; the new test commit still requires its own CI run. Live service checks remain outstanding.
 
 ## Endpoint
 
@@ -42,7 +42,9 @@ The endpoint does not prove that a database is local, that the WAN is disconnect
 
 ## Verification still required
 
-- CI typecheck/build/unit tests for the new route.
+- [x] CI #146: typecheck, Prisma generation/migration, and existing unit tests passed on commit `5d3019d`.
+- [x] Added automated route tests for healthy dependencies, PostgreSQL failure, Redis connection failure, sanitized error output, and Redis probe cleanup.
+- [ ] CI verification of the new route tests and live service checks.
 - Test with PostgreSQL and Redis both available.
 - Test with PostgreSQL available and Redis stopped: response must be 503 with database `ok` and Redis `unavailable`.
 - Test with Redis available and PostgreSQL stopped: response must be 503 with Redis `ok` and database `unavailable`.
@@ -50,4 +52,4 @@ The endpoint does not prove that a database is local, that the WAN is disconnect
 
 ## Next step
 
-Add automated route tests with mocked dependency probes, then create a repeatable local smoke-test profile that starts PostgreSQL and Redis and validates persistence across an app restart.
+Automated route tests with mocked dependencies are now committed. Next, verify them in CI, then create a repeatable local smoke-test profile that starts PostgreSQL and Redis and validates persistence across an app restart.
