@@ -15,6 +15,7 @@ import { router, publicProcedure, authedProcedure, getRolePermissions } from '@s
 import { prisma } from '@shop/database';
 import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
 import { getInventoryQueue } from '../../modules/inventory/queue';
+import { convertAmountUnitForDisplay } from '../../modules/core-finance/domain/amount-unit';
 
 // ── هلپرها ──────────────────────────────────────────────────
 
@@ -716,33 +717,52 @@ const posRouter = router({
   list: POS_GATE.query(async ({ ctx }) => {
     const shopId = ctx.user.shopId;
     if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
-    const orders = await prisma.order.findMany({
-      where: { shopId, status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
-      orderBy: { createdAt: 'desc' },
-      include: { items: true },
-      take: 60,
-    });
+    const [orders, accountingSettings] = await Promise.all([
+      prisma.order.findMany({
+        where: { shopId, status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
+        orderBy: { createdAt: 'desc' },
+        include: { items: true },
+        take: 60,
+      }),
+      prisma.shopAccountingSettings.findUnique({
+        where: { shopId },
+        select: { defaultAmountUnit: true },
+      }),
+    ]);
     const names = await menuNameMap([...new Set(orders.flatMap((o) => o.items.map((i) => i.productId)))]);
-    return orders.map((o) => ({
-      id: o.id,
-      code: '#' + o.id.slice(0, 4).toUpperCase(),
-      status: o.status === 'DEDUCTED' ? 'PENDING' : o.status,
-      paymentStatus: o.paymentStatus,
-      amountUnit: o.amountUnit,
-      subtotal: Number(o.subtotal),
-      tax: Number(o.tax),
-      total: Number(o.total),
-      createdAtISO: o.createdAt.toISOString(),
-      lines: o.items.map((i) => ({
-        productId: i.productId,
-        nameFa: names.get(i.productId)?.fa ?? i.productId,
-        nameEn: names.get(i.productId)?.en ?? '',
-        quantity: i.quantity,
-        unitPrice: Number(i.unitPrice),
-        notes: i.notes ?? undefined,
-      })),
-      tableLabel: o.tableId ?? undefined,
-    }));
+    return orders.map((o) => {
+      const displayAmountUnit = accountingSettings?.defaultAmountUnit ?? o.amountUnit;
+      const display = (amount: number) =>
+        convertAmountUnitForDisplay(amount, o.amountUnit, displayAmountUnit ?? 'RIAL') ?? amount;
+      return {
+        id: o.id,
+        code: '#' + o.id.slice(0, 4).toUpperCase(),
+        status: o.status === 'DEDUCTED' ? 'PENDING' : o.status,
+        paymentStatus: o.paymentStatus,
+        amountUnit: o.amountUnit,
+        displayAmountUnit,
+        subtotal: Number(o.subtotal),
+        tax: Number(o.tax),
+        total: Number(o.total),
+        displaySubtotal: display(Number(o.subtotal)),
+        displayTax: display(Number(o.tax)),
+        displayTotal: display(Number(o.total)),
+        createdAtISO: o.createdAt.toISOString(),
+        lines: o.items.map((i) => ({
+          productId: i.productId,
+          nameFa: names.get(i.productId)?.fa ?? i.productId,
+          nameEn: names.get(i.productId)?.en ?? '',
+          quantity: i.quantity,
+          unitPrice: Number(i.unitPrice),
+          notes: i.notes ?? undefined,
+        })),
+        displayLines: o.items.map((i) => ({
+          productId: i.productId,
+          unitPrice: display(Number(i.unitPrice)),
+        })),
+        tableLabel: o.tableId ?? undefined,
+      };
+    });
   }),
 
   /** تسویه نقدی/کارت‌خوان — مالکیت شعبه و تغییر وضعیت در یک تراکنش */
