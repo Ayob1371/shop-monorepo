@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import type { PaymentSettlement } from '@contracts';
 import { cx, formatPrice, useElapsedTick, useLang } from '@ui';
 import type { PosOrderRecord } from '../data/orders';
 import { applyManualDiscount, finalizeOrder, markPaid, previewDiscount } from '../data/posApi';
@@ -22,10 +21,8 @@ type Overlay =
   | null;
 
 /**
- * One counter order with its money actions. The soft-check wait is
- * CANCELABLE: awaitingDevice holds a cancel token and the async reply
- * is discarded if it lands after a cancel — a stale terminal response
- * can never paint a paid state. Discount is two-phase (amount →
+ * One counter order with its money actions. Card-terminal paths remain
+ * disabled until a real device/provider adapter is configured. Discount is two-phase (amount →
  * 9%-tax preview → apply), mirroring OrderService math exactly.
  */
 export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
