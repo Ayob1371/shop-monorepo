@@ -49,3 +49,21 @@ Adopt a hybrid enterprise UI:
 3. Complete purchasing and supplier workflows, including inventory linkage.
 4. Add integration and end-to-end coverage for role access, real data, offline behavior and responsive layouts.
 5. Keep the local-first architecture requirement explicit: UI availability does not imply offline persistence or sync correctness.
+
+
+## Follow-up security and navigation review
+
+A follow-up review found that the new `/dashboard` route initially relied on the client-side `StaffGate` only. Because the shared route guard and middleware matcher did not yet include `/dashboard`, the edge cookie gate was not applied there. This has now been corrected:
+- `/dashboard` is registered in the shared staff route-role map.
+- Middleware matcher now includes `/dashboard/:path*`.
+- The workspace is available to recognized staff roles; narrower module routes retain their own role rules.
+
+The workspace no longer links to `/orders` as an internal staff order-management screen. That route is currently a customer-facing order surface, not a staff order console.
+
+## POS and kitchen readiness caveat
+
+The current POS includes a dine-in/table-session workflow and demo in-memory session/hold seeds. It is not yet a generic restaurant POS with a complete menu cart, order-type selection, kitchen routing and durable offline transaction flow.
+
+The kitchen board also seeds demo tickets in an in-memory store. Its current screen must not be treated as a production live kitchen display until the demo store is replaced by server-backed ticket queries and mutation handling.
+
+These are functional gaps to address before positioning the existing screens as a complete restaurant product.
