@@ -14,7 +14,7 @@ import { Permission, SystemRole, CustomerTier, RatingTargetType, TicketState } f
 import { router, publicProcedure, authedProcedure, getRolePermissions } from '@shop/core';
 import { prisma } from '@shop/database';
 import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
-import { inventoryQueue } from '../../modules/inventory/queue';
+import { getInventoryQueue } from '../../modules/inventory/queue';
 
 // ── هلپرها ──────────────────────────────────────────────────
 
@@ -373,7 +373,7 @@ const dineInRouter = router({
       const kitchen = await prisma.warehouse.findFirst({ where: { locationType: 'kitchen' } });
       if (kitchen !== null) {
         for (const l of lines) {
-          await inventoryQueue
+          await getInventoryQueue()
             .add(
               'deduct-stock',
               {
