@@ -14,6 +14,7 @@ model Order {
   tableId         String?
   status          OrderStatus   @default(PENDING)
   paymentStatus   PaymentStatus @default(UNPAID)
+  currencyCode    String?
   subtotal        Decimal       @default(0)
   tax             Decimal       @default(0)
   total           Decimal       @default(0)
