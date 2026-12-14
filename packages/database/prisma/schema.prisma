@@ -15,6 +15,8 @@ model Order {
   status          OrderStatus   @default(PENDING)
   paymentStatus   PaymentStatus @default(UNPAID)
   currencyCode    String?
+  // Explicit unit of the stored order amounts; NULL marks ambiguous legacy records.
+  amountUnit      AmountUnit?
   subtotal        Decimal       @default(0)
   tax             Decimal       @default(0)
   total           Decimal       @default(0)
@@ -176,6 +178,8 @@ model MenuItem {
   msrp        Decimal?
   tags        String[]
   price  Decimal?
+  // NULL means legacy price unit is unknown; never infer from UI labels.
+  priceAmountUnit AmountUnit?
   recipe Recipe?
 
   @@index([shopId])
