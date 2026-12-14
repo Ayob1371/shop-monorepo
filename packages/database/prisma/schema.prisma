@@ -259,6 +259,11 @@ model RecipeIngredient {
 }
 
 // === ENUMS ===
+enum AmountUnit {
+  RIAL
+  TOMAN
+}
+
 enum OrderStatus {
   DRAFT
   HELD
@@ -500,6 +505,7 @@ model ShopAccountingSettings {
   id                 String   @id @default(uuid())
   shopId             String   @unique
   baseCurrencyCode   String   @default("IRR")
+  defaultAmountUnit  AmountUnit?
   timezone           String   @default("Asia/Tehran")
   calendarType       String   @default("JALALI")
   roundingMode       String   @default("HALF_UP")
