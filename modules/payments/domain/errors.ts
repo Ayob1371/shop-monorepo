@@ -1,0 +1,11 @@
+export class PaymentDomainError extends Error {
+  constructor(
+    message: string,
+    public readonly code: 'PAYMENT_NOT_FOUND' | 'FINANCIAL_ACCOUNT_NOT_FOUND' | 'ORDER_NOT_FOUND' |
+      'IDEMPOTENCY_CONFLICT' | 'INVALID_PAYMENT_STATE' | 'INVALID_PAYMENT_AMOUNT' |
+      'ALLOCATION_EXCEEDS_ORDER' | 'REFUND_EXCEEDS_CAPTURED'
+  ) {
+    super(message);
+    this.name = 'PaymentDomainError';
+  }
+}
