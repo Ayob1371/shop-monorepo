@@ -881,22 +881,28 @@ const posRouter = router({
 
   /** شیفت صندوق — بازکردن (حداکثر یک شیفت باز برای هر صندوقدار) */
   shiftOpen: POS_GATE
-    .input(z.object({ openingFloat: z.number().min(0) }))
+    .input(z.object({ openingFloat: z.number().min(0), amountUnit: z.nativeEnum(AmountUnit) }))
     .mutation(async ({ input, ctx }) => {
       const open = await prisma.shift.findFirst({ where: { status: 'OPEN', cashierId: ctx.user.id } });
       if (open !== null) return { id: open.id, status: 'OPEN' };
       const created = await prisma.shift.create({
-        data: { cashierId: ctx.user.id, status: 'OPEN', openingFloat: Math.round(input.openingFloat) },
+        data: { cashierId: ctx.user.id, status: 'OPEN', amountUnit: input.amountUnit, openingFloat: Math.round(input.openingFloat) },
       });
       return { id: created.id, status: created.status };
     }),
 
   shiftClose: POS_GATE
-    .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().min(0) }))
+    .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().min(0), amountUnit: z.nativeEnum(AmountUnit) }))
     .mutation(async ({ input, ctx }) => {
       const existing = await prisma.shift.findFirst({ where: { id: input.shiftId, cashierId: ctx.user.id } });
       if (existing === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'شیفت یافت نشد' });
       if (existing.status !== 'OPEN') throw new TRPCError({ code: 'BAD_REQUEST', message: 'این شیفت بسته شده است' });
+      if (existing.amountUnit === null) {
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'واحد مبلغ این شیفت قدیمی مشخص نیست؛ ابتدا باید واحد آن بررسی و تعیین شود' });
+      }
+      if (existing.amountUnit !== input.amountUnit) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'واحد مبلغ شمارش‌شده باید با واحد ثبت‌شده هنگام شروع شیفت یکسان باشد' });
+      }
       const closed = await prisma.shift.update({
         where: { id: existing.id },
         data: { status: 'CLOSED', closingFloat: Math.round(input.closingFloat), closedAt: new Date() },
