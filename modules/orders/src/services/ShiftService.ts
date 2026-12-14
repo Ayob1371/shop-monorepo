@@ -1,4 +1,5 @@
-import { Shift, ShiftStatus, PaymentStatus } from '../domain/types';
+import { PaymentDirection, PaymentMethod, PaymentRecordStatus, RefundStatus } from '@prisma/client';
+import { Shift, ShiftStatus } from '../domain/types';
 import { ShiftClosedError, ForbiddenError, ShiftAlreadyOpenError } from '../domain/errors';
 import { orderRepository } from '../infrastructure/prisma';
 import { toDomainShift } from '../domain/mappers';
@@ -42,13 +43,44 @@ export class ShiftService {
         throw new ForbiddenError('You can only close your own shift.');
       }
 
-      const cashSalesResult = await tx.order.aggregate({
-        where: { shiftId, shopId, paymentStatus: PaymentStatus.PAID },
-        _sum: { total: true },
+      // Only captured inbound CASH allocations count as cash received.
+      // Card, gateway and bank-transfer payments are intentionally excluded.
+      const cashReceivedResult = await tx.paymentAllocation.aggregate({
+        where: {
+          shopId,
+          order: { is: { shopId, shiftId } },
+          payment: {
+            is: {
+              shopId,
+              direction: PaymentDirection.INBOUND,
+              method: PaymentMethod.CASH,
+              status: PaymentRecordStatus.CAPTURED,
+            },
+          },
+        },
+        _sum: { allocatedAmount: true },
       });
-      
-      const cashSalesTotal = cashSalesResult._sum.total?.toNumber() ?? 0;
-      const expectedCash = shift.openingFloat.toNumber() + cashSalesTotal;
+
+      // Completed refunds of those cash payments reduce the drawer expectation.
+      const cashRefundResult = await tx.refund.aggregate({
+        where: {
+          shopId,
+          status: RefundStatus.COMPLETED,
+          payment: {
+            is: {
+              shopId,
+              direction: PaymentDirection.INBOUND,
+              method: PaymentMethod.CASH,
+              allocations: { some: { shopId, order: { is: { shopId, shiftId } } } },
+            },
+          },
+        },
+        _sum: { amount: true },
+      });
+
+      const cashReceived = cashReceivedResult._sum.allocatedAmount?.toNumber() ?? 0;
+      const cashRefunded = cashRefundResult._sum.amount?.toNumber() ?? 0;
+      const expectedCash = shift.openingFloat.toNumber() + cashReceived - cashRefunded;
       const discrepancy = closingFloat - expectedCash;
 
       const updatedShift = await tx.shift.update({
