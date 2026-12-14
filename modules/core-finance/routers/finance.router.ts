@@ -35,12 +35,13 @@ export const financeRouter = router({
   createVoucher: scopedProcedure('finance:accounts:manage')
     .input(z.object({
       date: z.date(),
+      amountUnit: z.enum(['RIAL', 'TOMAN']),
       description: z.string().optional(),
       reference: z.string().optional(),
       entries: z.array(z.object({
         accountCode: z.string(),
-        debit: z.number().nonnegative(),
-        credit: z.number().nonnegative(),
+        debit: z.number().int().nonnegative().safe(),
+        credit: z.number().int().nonnegative().safe(),
       })).min(2)
     }))
     .mutation(async ({ ctx, input }) => {
@@ -50,6 +51,9 @@ export const financeRouter = router({
         mapFinanceError(error);
       }
     }),
+
+  getPostingAccounts: scopedProcedure('finance:accounts:read')
+    .query(async ({ ctx }) => financeService.getPostingAccounts(requireShopId(ctx.user.shopId))),
 
   getTrialBalance: scopedProcedure('finance:accounts:read')
     .query(async ({ ctx }) => financeService.getTrialBalance(requireShopId(ctx.user.shopId))),
