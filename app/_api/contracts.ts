@@ -307,12 +307,12 @@ export interface PosOrderContract {
   /** Explicit unit snapshot persisted on the order; null means legacy/unknown. */
   amountUnit: 'RIAL' | 'TOMAN' | null;
   /** Current shop display preference; null means keep the source unit/unknown label. */
-  displayAmountUnit: 'RIAL' | 'TOMAN' | null;
+  displayAmountUnit?: 'RIAL' | 'TOMAN' | null;
   /** Presentation-only amounts in displayAmountUnit; source fields below remain authoritative for mutations. */
-  displaySubtotal: number;
-  displayTax: number;
-  displayTotal: number;
-  displayLines: Array<{ productId: string; unitPrice: number }>; 
+  displaySubtotal?: number;
+  displayTax?: number;
+  displayTotal?: number;
+  displayLines?: Array<{ productId: string; unitPrice: number }>; 
   /** Pre-tax amount in amountUnit — mirrors Order.subtotal; the discount math needs it. */
   subtotal: number;
   /** 9% VAT in amountUnit — mirrors Order.tax. */
