@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Button, LanguageToggle } from '@ui';
+import { Button, LanguageToggle, formatNumber } from '@ui';
 import {
   buildEscPosReceipt,
   connectThermalPrinter,
@@ -10,6 +10,11 @@ import {
   type ReceiptData,
 } from '../data/receiptApi';
 import styles from '../receipt.module.css';
+
+function formatReceiptAmount(amount: number, unit: 'RIAL' | 'TOMAN' | null): string {
+  const suffix = unit === 'RIAL' ? 'ریال' : unit === 'TOMAN' ? 'تومان' : 'واحد نامشخص';
+  return `${formatNumber(amount, 'fa-IR')} ${suffix}`;
+}
 
 export interface ReceiptViewProps {
   orderId: string;
@@ -131,7 +136,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
               <tr>
                 <th>قلم</th>
                 <th>تعداد</th>
-                <th>فی (تومان)</th>
+                <th>فی ({receipt.amountUnit === 'RIAL' ? 'ریال' : receipt.amountUnit === 'TOMAN' ? 'تومان' : 'واحد نامشخص'})</th>
                 <th>جمع</th>
               </tr>
             </thead>
@@ -143,17 +148,17 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
                     {line.notes ? <em className={styles.itemNote}>{line.notes}</em> : null}
                   </td>
                   <td dir="ltr">{line.quantity.toLocaleString('fa-IR')}</td>
-                  <td dir="ltr">{line.unitPrice.toLocaleString('fa-IR')}</td>
-                  <td dir="ltr">{(line.unitPrice * line.quantity).toLocaleString('fa-IR')}</td>
+                  <td dir="ltr">{formatReceiptAmount(line.unitPrice, receipt.amountUnit)}</td>
+                  <td dir="ltr">{formatReceiptAmount(line.unitPrice * line.quantity, receipt.amountUnit)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
           <div className={styles.paperTotals}>
-            <div><span>جمع اقلام</span><b dir="ltr">{receipt.subtotal.toLocaleString('fa-IR')}</b></div>
-            <div><span>مالیات و خدمات ۹٪</span><b dir="ltr">{receipt.tax.toLocaleString('fa-IR')}</b></div>
-            <div className={styles.grandRow}><span>مبلغ قابل پرداخت</span><b dir="ltr">{receipt.total.toLocaleString('fa-IR')} تومان</b></div>
+            <div><span>جمع اقلام</span><b dir="ltr">{formatReceiptAmount(receipt.subtotal, receipt.amountUnit)}</b></div>
+            <div><span>مالیات و خدمات ۹٪</span><b dir="ltr">{formatReceiptAmount(receipt.tax, receipt.amountUnit)}</b></div>
+            <div className={styles.grandRow}><span>مبلغ قابل پرداخت</span><b dir="ltr">{formatReceiptAmount(receipt.total, receipt.amountUnit)}</b></div>
           </div>
 
           <div className={styles.paperFoot}>
