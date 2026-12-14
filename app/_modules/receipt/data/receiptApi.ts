@@ -20,6 +20,7 @@ export interface ReceiptData {
   subtotal: number;
   tax: number;
   total: number;
+  amountUnit: 'RIAL' | 'TOMAN' | null;
   tableLabel: string | null;
   address: string | null;
   paymentMethod: string;
@@ -52,6 +53,7 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
         subtotal: r.subtotal,
         tax: r.tax,
         total: r.total,
+        amountUnit: r.amountUnit,
         tableLabel: r.tableId,
         address: r.deliveryAddress,
         paymentMethod: r.paymentStatus === 'PAID' ? 'پرداخت‌شده (روش پرداخت ثبت نشده)' : r.paymentStatus === 'PARTIALLY_PAID' ? 'پرداخت جزئی' : r.paymentStatus === 'REFUNDED' ? 'مسترد شده' : 'پرداخت نشده',
@@ -80,6 +82,7 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
       subtotal,
       tax,
       total: subtotal + tax,
+      amountUnit: null,
       tableLabel: local.channel === 'dine-in' ? local.address.label : null,
       address: local.channel === 'delivery' ? local.address.label : null,
       paymentMethod: local.paymentMethod,
