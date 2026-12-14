@@ -60,6 +60,9 @@ export class PaymentsService {
 
     const amount = this.parseAmount(input.amount);
     const currencyCode = input.currencyCode.toUpperCase();
+    if (currencyCode !== 'IRR' && input.amountUnit) {
+      throw new PaymentDomainError('Rial/Toman amount units are only valid for IRR payments.', 'INVALID_PAYMENT_AMOUNT');
+    }
     if (!/^[A-Z]{3}$/.test(currencyCode)) {
       throw new PaymentDomainError('Currency code must be a 3-letter ISO-style code.', 'INVALID_PAYMENT_AMOUNT');
     }
