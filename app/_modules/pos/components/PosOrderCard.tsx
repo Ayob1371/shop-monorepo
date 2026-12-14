@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { cx, formatPrice, useElapsedTick, useLang } from '@ui';
+import { cx, formatNumber, useElapsedTick, useLang } from '@ui';
 import type { PosOrderRecord } from '../data/orders';
 import { applyManualDiscount, finalizeOrder, markPaid, previewDiscount } from '../data/posApi';
 import { getPosStrings } from '../lib/i18n';
@@ -14,6 +14,16 @@ export interface PosOrderCardProps {
 }
 
 /** Card-local action overlay; null = just show the order. */
+function formatOrderAmount(amount: number, unit: 'RIAL' | 'TOMAN' | null, lang: string): string {
+  const locale = lang === 'en' ? 'en-US' : 'fa-IR';
+  const number = formatNumber(amount, locale);
+  if (unit === null) return lang === 'en' ? `${number} (unit unknown)` : `${number} (واحد نامشخص)`;
+  const label = unit === 'RIAL'
+    ? (lang === 'en' ? 'Rial' : 'ریال')
+    : (lang === 'en' ? 'Toman' : 'تومان');
+  return `${number} ${label}`;
+}
+
 type Overlay =
   | { kind: 'pay' }
   | { kind: 'discount' }
@@ -93,7 +103,7 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
           <li key={line.productId} className={styles.line}>
             <span className={styles.qty}>{line.quantity}×</span>
             <span dir="auto">{lang === 'en' ? line.nameEn : line.nameFa}</span>
-            <span className={styles.linePrice}>{formatPrice(line.unitPrice * line.quantity)}</span>
+            <span className={styles.linePrice}>{formatOrderAmount(line.unitPrice * line.quantity, order.amountUnit, lang)}</span>
           </li>
         ))}
       </ul>
@@ -111,10 +121,10 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
         <span className={styles.total}>
           {order.subtotal !== order.total && (
             <span className={styles.taxHint}>
-              {formatPrice(order.subtotal)} + {formatPrice(order.tax)}
+              {formatOrderAmount(order.subtotal, order.amountUnit, lang)} + {formatOrderAmount(order.tax, order.amountUnit, lang)}
             </span>
           )}
-          {formatPrice(order.total)}
+          {formatOrderAmount(order.total, order.amountUnit, lang)}
         </span>
       </div>
 
@@ -179,8 +189,8 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
             <p className={styles.previewRow}>
               {strings.discount.newTotal}:{' '}
               <strong>
-                {formatPrice(preview.newSubtotal)} + {formatPrice(preview.newTax)} ={' '}
-                {formatPrice(preview.newTotal)}
+                {formatOrderAmount(preview.newSubtotal, order.amountUnit, lang)} + {formatOrderAmount(preview.newTax, order.amountUnit, lang)} ={' '}
+                {formatOrderAmount(preview.newTotal, order.amountUnit, lang)}
               </strong>
             </p>
           )}
