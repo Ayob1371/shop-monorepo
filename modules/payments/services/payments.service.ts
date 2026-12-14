@@ -145,10 +145,37 @@ export class PaymentsService {
             );
           }
 
+          // Never combine allocations whose numeric denomination is unknown
+          // or differs from this order. A legacy allocation blocks further
+          // allocation until it has been audited rather than being ignored.
+          if (currencyCode === 'IRR') {
+            const ambiguousAllocation = await tx.paymentAllocation.findFirst({
+              where: {
+                shopId,
+                orderId: input.orderId,
+                OR: [
+                  { amountUnit: null },
+                  { amountUnit: { not: input.amountUnit! } },
+                ],
+                payment: {
+                  is: { status: { in: [PaymentRecordStatus.PENDING, PaymentRecordStatus.CAPTURED] } },
+                },
+              },
+              select: { id: true },
+            });
+            if (ambiguousAllocation) {
+              throw new PaymentDomainError(
+                'Existing order allocations contain an unknown or different amount unit.',
+                'ORDER_AMOUNT_UNIT_UNCONFIGURED',
+              );
+            }
+          }
+
           const allocated = await tx.paymentAllocation.aggregate({
             where: {
               shopId,
               orderId: input.orderId,
+              ...(currencyCode === 'IRR' ? { amountUnit: input.amountUnit } : {}),
               payment: {
                 is: { status: { in: [PaymentRecordStatus.PENDING, PaymentRecordStatus.CAPTURED] } },
               },
@@ -302,14 +329,15 @@ export class PaymentsService {
       for (const allocation of payment.allocations) {
         const order = await tx.order.findFirst({
           where: { id: allocation.orderId, shopId },
-          select: { id: true, total: true },
+          select: { id: true, total: true, amountUnit: true },
         });
-        if (!order) continue;
+        if (!order || !allocation.amountUnit || allocation.amountUnit !== order.amountUnit) continue;
 
         const paid = await tx.paymentAllocation.aggregate({
           where: {
             shopId,
             orderId: order.id,
+            amountUnit: allocation.amountUnit,
             payment: { is: { status: PaymentRecordStatus.CAPTURED } },
           },
           _sum: { allocatedAmount: true },
