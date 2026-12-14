@@ -302,3 +302,12 @@ ALTER TABLE "TreasuryMovement"
   FOREIGN KEY ("shopId", "fromFinancialAccountId") REFERENCES "FinancialAccount"("shopId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT "TreasuryMovement_shopId_toFinancialAccountId_fkey"
   FOREIGN KEY ("shopId", "toFinancialAccountId") REFERENCES "FinancialAccount"("shopId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+
+-- Composite constraints prevent cross-tenant references even if application validation regresses.
+CREATE UNIQUE INDEX "Order_shopId_id_key" ON "Order"("shopId", "id");
+
+ALTER TABLE "PaymentAllocation"
+  ADD CONSTRAINT "PaymentAllocation_shopId_orderId_fkey"
+  FOREIGN KEY ("shopId", "orderId") REFERENCES "Order"("shopId", "id")
+  ON DELETE RESTRICT ON UPDATE CASCADE;
