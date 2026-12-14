@@ -369,28 +369,33 @@ const dineInRouter = router({
           items: { create: lines },
         },
       });
-      // کسر مواد اولیه — بهترین‌تلاش؛ نبود انبار/رسپی سفارش را نمی‌شکند
-      const kitchen = await prisma.warehouse.findFirst({ where: { locationType: 'kitchen' } });
-      if (kitchen !== null) {
-        for (const l of lines) {
-          await getInventoryQueue()
-            .add(
-              'deduct-stock',
-              {
-                menuItemId: l.productId,
-                quantityOrdered: l.quantity,
-                kitchenWarehouseId: kitchen.id,
-                referenceId: order.id,
-                shopId: kitchen.shopId,
-              },
-              {
-                attempts: 3,
-                backoff: { type: 'exponential', delay: 1000 },
-                removeOnComplete: { age: 3600, count: 1000 },
-                removeOnFail: { age: 86400, count: 5000 },
-              },
-            )
-            .catch(() => undefined);
+      // یک job برای تمام اقلام سفارش؛ کسر موجودی در Worker به‌صورت اتمیک انجام می‌شود.
+      const dineInShopId = 'aram-main';
+      const kitchen = await prisma.warehouse.findFirst({ where: { shopId: dineInShopId, locationType: 'kitchen' } });
+      if (!kitchen) {
+        await prisma.order.updateMany({
+          where: { id: order.id, shopId: dineInShopId, status: 'PENDING' },
+          data: { status: 'DEDUCTION_FAILED', failureReason: 'انبار آشپزخانه برای این فروشگاه تعریف نشده است' },
+        });
+      } else {
+        try {
+          await getInventoryQueue().add('deduct-stock', {
+            items: lines.map((line) => ({ menuItemId: line.productId, quantityOrdered: line.quantity })),
+            kitchenWarehouseId: kitchen.id,
+            referenceId: order.id,
+            shopId: dineInShopId,
+          }, {
+            jobId: `order-${order.id}`,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 1000 },
+            removeOnComplete: { age: 3600, count: 1000 },
+            removeOnFail: { age: 86400, count: 5000 },
+          });
+        } catch (queueError) {
+          await prisma.order.updateMany({
+            where: { id: order.id, shopId: dineInShopId, status: 'PENDING' },
+            data: { status: 'DEDUCTION_FAILED', failureReason: 'ارسال درخواست کسر موجودی به صف ناموفق بود' },
+          });
         }
       }
       return { orderId: order.id, subtotal, tax, total };
@@ -602,22 +607,32 @@ const posRouter = router({
         return { order, lines };
       });
 
-      // کسر مواد اولیه پس از ثبت موفق سفارش؛ خطای صف سفارش ثبت‌شده را از بین نمی‌برد.
+      // یک job برای تمام اقلام سفارش؛ Worker همهٔ رسپی‌ها را در یک تراکنش کسر می‌کند.
       const kitchen = await prisma.warehouse.findFirst({ where: { shopId, locationType: 'kitchen' } });
-      if (kitchen) {
-        for (const line of created.lines) {
+      if (!kitchen) {
+        await prisma.order.updateMany({
+          where: { id: created.order.id, shopId, status: 'PENDING' },
+          data: { status: 'DEDUCTION_FAILED', failureReason: 'انبار آشپزخانه برای این فروشگاه تعریف نشده است' },
+        });
+      } else {
+        try {
           await getInventoryQueue().add('deduct-stock', {
-            menuItemId: line.productId,
-            quantityOrdered: line.quantity,
+            items: created.lines.map((line) => ({ menuItemId: line.productId, quantityOrdered: line.quantity })),
             kitchenWarehouseId: kitchen.id,
             referenceId: created.order.id,
             shopId,
           }, {
+            jobId: `order-${created.order.id}`,
             attempts: 3,
             backoff: { type: 'exponential', delay: 1000 },
             removeOnComplete: { age: 3600, count: 1000 },
             removeOnFail: { age: 86400, count: 5000 },
-          }).catch(() => undefined);
+          });
+        } catch (queueError) {
+          await prisma.order.updateMany({
+            where: { id: created.order.id, shopId, status: 'PENDING' },
+            data: { status: 'DEDUCTION_FAILED', failureReason: 'ارسال درخواست کسر موجودی به صف ناموفق بود' },
+          });
         }
       }
       return {
