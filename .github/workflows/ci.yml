@@ -14,9 +14,25 @@ env:
 
 jobs:
   verify:
-    name: typecheck + test
+    name: typecheck + test + migration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: shop_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shop_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_test?schema=public
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,6 +53,9 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
+
+      - name: Apply migrations to clean PostgreSQL
+        run: pnpm exec prisma migrate deploy --schema=packages/database/prisma/schema.prisma
 
       - name: Typecheck
         run: pnpm exec tsc --noEmit
