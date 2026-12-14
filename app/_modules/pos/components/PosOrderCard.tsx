@@ -61,11 +61,11 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
   const displayPreview = preview && order.amountUnit !== null && displayUnit !== null
     ? {
         newSubtotal: convertAmountUnitForDisplay(preview.newSubtotal, order.amountUnit, displayUnit),
-        newTax: convertAmountUnitForDisplay(preview.newTax, order.amountUnit, order.displayAmountUnit),
-        newTotal: convertAmountUnitForDisplay(preview.newTotal, order.amountUnit, order.displayAmountUnit),
+        newTax: convertAmountUnitForDisplay(preview.newTax, order.amountUnit, displayUnit),
+        newTotal: convertAmountUnitForDisplay(preview.newTotal, order.amountUnit, displayUnit),
       }
     : null;
-  const exceeds = amountValid && preview === null;
+  const exceeds = amountValid && sourceDiscount !== null && preview === null;
 
   const payCash = async () => {
     try {
