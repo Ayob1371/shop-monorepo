@@ -23,6 +23,7 @@ export const STAFF_ROUTE_ROLES: Record<string, string[]> = {
   // narrower role rules below.
   '/dashboard': [...ALL_STAFF_ROLES],
   '/admin': ['ADMIN', 'SUPER_ADMIN', 'MANAGER'],
+  '/accounting': ['ADMIN', 'SUPER_ADMIN', 'MANAGER'],
   '/pos': ['CASHIER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'],
   '/kitchen': ['KITCHEN', 'WAITER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'],
   '/inventory': ['INVENTORY_MANAGER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'],
