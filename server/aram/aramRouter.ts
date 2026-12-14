@@ -15,7 +15,7 @@ import { router, publicProcedure, authedProcedure, getRolePermissions } from '@s
 import { prisma } from '@shop/database';
 import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
 import { getInventoryQueue } from '../../modules/inventory/queue';
-import { convertAmountUnitForDisplay } from '../../modules/core-finance/domain/amount-unit';
+import { convertAmountUnitForDisplay, toCanonicalRial } from '../../modules/core-finance/domain/amount-unit';
 
 // ── هلپرها ──────────────────────────────────────────────────
 
@@ -881,18 +881,24 @@ const posRouter = router({
 
   /** شیفت صندوق — بازکردن (حداکثر یک شیفت باز برای هر صندوقدار) */
   shiftOpen: POS_GATE
-    .input(z.object({ openingFloat: z.number().min(0), amountUnit: z.nativeEnum(AmountUnit) }))
+    .input(z.object({ openingFloat: z.number().int().nonnegative().safe(), amountUnit: z.nativeEnum(AmountUnit) }))
     .mutation(async ({ input, ctx }) => {
       const open = await prisma.shift.findFirst({ where: { status: 'OPEN', cashierId: ctx.user.id } });
       if (open !== null) return { id: open.id, status: 'OPEN' };
+      let openingFloatRial: number;
+      try {
+        openingFloatRial = toCanonicalRial(input.openingFloat, input.amountUnit);
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبلغ موجودی اولیه معتبر نیست یا از محدوده مجاز خارج است' });
+      }
       const created = await prisma.shift.create({
-        data: { cashierId: ctx.user.id, status: 'OPEN', amountUnit: input.amountUnit, openingFloat: Math.round(input.openingFloat) },
+        data: { cashierId: ctx.user.id, status: 'OPEN', amountUnit: input.amountUnit, openingFloat: openingFloatRial },
       });
       return { id: created.id, status: created.status };
     }),
 
   shiftClose: POS_GATE
-    .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().min(0), amountUnit: z.nativeEnum(AmountUnit) }))
+    .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().int().nonnegative().safe(), amountUnit: z.nativeEnum(AmountUnit) }))
     .mutation(async ({ input, ctx }) => {
       const existing = await prisma.shift.findFirst({ where: { id: input.shiftId, cashierId: ctx.user.id } });
       if (existing === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'شیفت یافت نشد' });
@@ -903,9 +909,15 @@ const posRouter = router({
       if (existing.amountUnit !== input.amountUnit) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'واحد مبلغ شمارش‌شده باید با واحد ثبت‌شده هنگام شروع شیفت یکسان باشد' });
       }
+      let closingFloatRial: number;
+      try {
+        closingFloatRial = toCanonicalRial(input.closingFloat, input.amountUnit);
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبلغ شمارش‌شده معتبر نیست یا از محدوده مجاز خارج است' });
+      }
       const closed = await prisma.shift.update({
         where: { id: existing.id },
-        data: { status: 'CLOSED', closingFloat: Math.round(input.closingFloat), closedAt: new Date() },
+        data: { status: 'CLOSED', closingFloat: closingFloatRial, closedAt: new Date() },
       });
       return { id: closed.id, status: closed.status };
     }),
