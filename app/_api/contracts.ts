@@ -304,9 +304,11 @@ export interface PosOrderContract {
   code: string;
   status: TicketStatus;
   paymentStatus: PaymentStatus;
-  /** Pre-tax amount (Toman) — mirrors Order.subtotal; the discount math needs it. */
+  /** Explicit unit snapshot persisted on the order; null means legacy/unknown. */
+  amountUnit: 'RIAL' | 'TOMAN' | null;
+  /** Pre-tax amount in amountUnit — mirrors Order.subtotal; the discount math needs it. */
   subtotal: number;
-  /** 9% VAT (Toman) — mirrors Order.tax. */
+  /** 9% VAT in amountUnit — mirrors Order.tax. */
   tax: number;
   total: number;
   createdAtISO: string;
