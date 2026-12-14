@@ -3,6 +3,7 @@ import {
   PaymentAttemptStatus,
   PaymentMethod,
   PaymentRecordStatus,
+  RefundStatus,
   PaymentStatus as OrderPaymentStatus,
   Prisma,
   TreasuryMovementStatus,
@@ -197,7 +198,12 @@ export class PaymentsService {
       if (payment.status !== PaymentRecordStatus.PENDING) {
         throw new PaymentDomainError('Only pending payments can be captured.', 'INVALID_PAYMENT_STATE');
       }
-      if (![PaymentMethod.CASH, PaymentMethod.POS_CARD, PaymentMethod.BANK_TRANSFER].includes(payment.method)) {
+      const manualCaptureMethods: PaymentMethod[] = [
+        PaymentMethod.CASH,
+        PaymentMethod.POS_CARD,
+        PaymentMethod.BANK_TRANSFER,
+      ];
+      if (!manualCaptureMethods.includes(payment.method)) {
         throw new PaymentDomainError(
           'This payment method must be confirmed by its provider or a dedicated adapter.',
           'INVALID_PAYMENT_STATE',
@@ -330,7 +336,7 @@ export class PaymentsService {
             idempotencyKey,
             requestHash,
             requestedBy: actorId,
-            status: 'REQUESTED',
+            status: RefundStatus.REQUESTED,
           },
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
