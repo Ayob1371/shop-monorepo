@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shop-local-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shop_local
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop_local_dev_password
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - shop_local_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop_local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: shop-local-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:6389:6379"
+    volumes:
+      - shop_local_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  shop_local_postgres_data:
+  shop_local_redis_data:
