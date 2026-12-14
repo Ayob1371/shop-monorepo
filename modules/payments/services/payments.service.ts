@@ -309,7 +309,11 @@ export class PaymentsService {
         const payment = await tx.payment.findFirst({
           where: { id: paymentId, shopId },
         });
-        if (!payment || ![PaymentRecordStatus.CAPTURED, PaymentRecordStatus.PARTIALLY_REFUNDED].includes(payment.status)) {
+        const refundableStatuses: PaymentRecordStatus[] = [
+          PaymentRecordStatus.CAPTURED,
+          PaymentRecordStatus.PARTIALLY_REFUNDED,
+        ];
+        if (!payment || !refundableStatuses.includes(payment.status)) {
           throw new PaymentDomainError('Only captured payments can be refunded.', 'INVALID_PAYMENT_STATE');
         }
 
