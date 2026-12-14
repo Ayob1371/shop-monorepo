@@ -7,10 +7,10 @@ import {
   connectThermalPrinter,
   fetchReceipt,
   paymentFa,
+  toReceiptDisplayUnit,
   type ReceiptData,
 } from '../data/receiptApi';
 import styles from '../receipt.module.css';
-import { toReceiptDisplayUnit } from '../data/receiptApi';
 import type { AmountUnit } from '../../../../modules/core-finance/domain/amount-unit';
 
 function formatReceiptAmount(amount: number, unit: 'RIAL' | 'TOMAN' | null): string {
@@ -55,7 +55,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
     };
   }, [orderId, auto]);
 
-  const displayReceipt = receipt && displayUnit && displayReceipt.amountUnit !== null
+  const displayReceipt = receipt && displayUnit && receipt.amountUnit !== null
     ? toReceiptDisplayUnit(receipt, displayUnit) ?? receipt
     : receipt;
 
@@ -113,6 +113,15 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
       </div>
 
       <div className={styles.actions}>
+        {displayReceipt.amountUnit !== null ? (
+          <div role="group" aria-label="واحد نمایش فاکتور" className={styles.actions}>
+            <span>واحد نمایش:</span>
+            <Button variant="secondary" onClick={() => setDisplayUnit('RIAL')}>ریال{displayUnit === 'RIAL' ? ' ✓' : ''}</Button>
+            <Button variant="secondary" onClick={() => setDisplayUnit('TOMAN')}>تومان{displayUnit === 'TOMAN' ? ' ✓' : ''}</Button>
+          </div>
+        ) : (
+          <p role="note">واحد مبلغ این سفارش مشخص نیست؛ تبدیل ریال/تومان برای آن فعال نیست.</p>
+        )}
         <Button onClick={handleBrowserPrint} size="lg">🖨️ چاپ فاکتور (فارسی)</Button>
         <Button variant="secondary" onClick={handleDirectPrint} loading={busy}>
           چاپ مستقیم روی پرینتر حرارتی
@@ -133,10 +142,10 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
           <div className={styles.paperMeta}>
             <span>شماره سفارش: <b dir="ltr">{displayReceipt.id}</b></span>
             <span>تاریخ: {new Date(displayReceipt.createdAtISO).toLocaleString('fa-IR')}</span>
-            {displayReceipt.tableLabel ? <span>میز/آلاچیق: {receipt.tableLabel}</span> : null}
-            {displayReceipt.address ? <span>نشانی ارسال: {receipt.address}</span> : null}
-            {displayReceipt.customerName ? <span>مهمان: {receipt.customerName}</span> : null}
-            <span>وضعیت پرداخت: {receipt.source === 'LIVE' ? displayReceipt.paymentMethod : paymentFa(receipt.paymentMethod)}</span>
+            {displayReceipt.tableLabel ? <span>میز/آلاچیق: {displayReceipt.tableLabel}</span> : null}
+            {displayReceipt.address ? <span>نشانی ارسال: {displayReceipt.address}</span> : null}
+            {displayReceipt.customerName ? <span>مهمان: {displayReceipt.customerName}</span> : null}
+            <span>وضعیت پرداخت: {displayReceipt.source === 'LIVE' ? displayReceipt.paymentMethod : paymentFa(displayReceipt.paymentMethod)}</span>
           </div>
 
           <table className={styles.paperTable}>
@@ -144,7 +153,7 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
               <tr>
                 <th>قلم</th>
                 <th>تعداد</th>
-                <th>فی ({receipt.amountUnit === 'RIAL' ? 'ریال' : receipt.amountUnit === 'TOMAN' ? 'تومان' : 'واحد نامشخص'})</th>
+                <th>فی ({displayReceipt.amountUnit === 'RIAL' ? 'ریال' : displayReceipt.amountUnit === 'TOMAN' ? 'تومان' : 'واحد نامشخص'})</th>
                 <th>جمع</th>
               </tr>
             </thead>
@@ -156,21 +165,21 @@ export function ReceiptView({ orderId, auto }: ReceiptViewProps) {
                     {line.notes ? <em className={styles.itemNote}>{line.notes}</em> : null}
                   </td>
                   <td dir="ltr">{line.quantity.toLocaleString('fa-IR')}</td>
-                  <td dir="ltr">{formatReceiptAmount(line.unitPrice, receipt.amountUnit)}</td>
-                  <td dir="ltr">{formatReceiptAmount(line.unitPrice * line.quantity, receipt.amountUnit)}</td>
+                  <td dir="ltr">{formatReceiptAmount(line.unitPrice, displayReceipt.amountUnit)}</td>
+                  <td dir="ltr">{formatReceiptAmount(line.unitPrice * line.quantity, displayReceipt.amountUnit)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
 
           <div className={styles.paperTotals}>
-            <div><span>جمع اقلام</span><b dir="ltr">{formatReceiptAmount(displayReceipt.subtotal, receipt.amountUnit)}</b></div>
-            <div><span>مالیات و خدمات ۹٪</span><b dir="ltr">{formatReceiptAmount(displayReceipt.tax, receipt.amountUnit)}</b></div>
-            <div className={styles.grandRow}><span>مبلغ قابل پرداخت</span><b dir="ltr">{formatReceiptAmount(displayReceipt.total, receipt.amountUnit)}</b></div>
+            <div><span>جمع اقلام</span><b dir="ltr">{formatReceiptAmount(displayReceipt.subtotal, displayReceipt.amountUnit)}</b></div>
+            <div><span>مالیات و خدمات ۹٪</span><b dir="ltr">{formatReceiptAmount(displayReceipt.tax, displayReceipt.amountUnit)}</b></div>
+            <div className={styles.grandRow}><span>مبلغ قابل پرداخت</span><b dir="ltr">{formatReceiptAmount(displayReceipt.total, displayReceipt.amountUnit)}</b></div>
           </div>
 
           <div className={styles.paperFoot}>
-            <span className={styles.trackCode}>کد پیگیری: {receipt.id}</span>
+            <span className={styles.trackCode}>کد پیگیری: {displayReceipt.id}</span>
             <span>ممنون از همراهی‌تان — منتظر دیدارتان در حیاط آرام هستیم 🌿</span>
           </div>
         </div>
