@@ -55,11 +55,12 @@ Router در \`server/router.ts\` با namespace \`payments\` ثبت شده اس�
 2. حساب مالی با shopId، وضعیت فعال و ارز یکسان کنترل می‌شود.
 3. اگر orderId ارائه شده باشد، سفارش باید متعلق به همان Shop و قابل پرداخت باشد.
 4. ارز سفارش باید صریحاً ثبت شده و با currencyCode پرداخت برابر باشد؛ سفارش legacy با ارز نامشخص قابل تخصیص نیست.
-4. مجموع تخصیص‌های Paymentهای PENDING و CAPTURED به سفارش به‌علاوه مبلغ جدید نباید از total سفارش بیشتر شود.
-5. Payment با وضعیت PENDING ایجاد می‌شود.
-6. PaymentAllocation به‌صورت تراکنشی ایجاد می‌شود.
-7. برای GATEWAY یک PaymentAttempt با وضعیت STARTED ساخته می‌شود.
-8. تکرار idempotencyKey با همان requestHash همان Payment را برمی‌گرداند؛ همان کلید با ورودی متفاوت conflict می‌دهد.
+5. برای سفارش IRR، هم Payment و هم Order باید amountUnit صریح و یکسان RIAL/TOMAN داشته باشند؛ currencyCode به‌تنهایی کافی نیست.
+6. مجموع تخصیص‌های Paymentهای PENDING و CAPTURED به سفارش به‌علاوه مبلغ جدید نباید از total سفارش بیشتر شود.
+7. Payment با وضعیت PENDING و واحد ورودی ثبت‌شده (در صورت معلوم بودن) ایجاد می‌شود.
+8. PaymentAllocation به‌صورت تراکنشی ایجاد و همان واحد را نگهداری می‌کند.
+9. برای GATEWAY یک PaymentAttempt با وضعیت STARTED ساخته می‌شود.
+10. تکرار idempotencyKey با همان requestHash همان Payment را برمی‌گرداند؛ همان کلید با ورودی متفاوت conflict می‌دهد.
 
 ### 3.2 captureManual
 
@@ -130,7 +131,7 @@ Mapping:
 - `Order.amountUnit` و `Shift.amountUnit` صریح و nullable هستند؛ NULL به معنی legacy مبهم است.
 - `Payment.amount`، `PaymentAllocation.allocatedAmount` و `Refund.amount` فقط Decimal هستند و واحد ریال/تومان را ثبت نمی‌کنند.
 - `currencyCode = IRR` به تنهایی مشخص نمی‌کند عدد ورودی ریال بوده یا تومان.
-- سرویس پرداخت فعلی مبلغ Decimal را بدون تبدیل ریال/تومان می‌پذیرد؛ بنابراین نباید اعداد Payment یا Allocation را در محاسبه صندوق با مبالغ canonical Rial شیفت جمع کرد.
+- سرویس پرداخت مبلغ Decimal را در همان واحد اعلام‌شده ذخیره می‌کند و هنوز تبدیل به canonical Rial انجام نمی‌دهد؛ بنابراین نباید اعداد Payment یا Allocation را در محاسبه صندوق با مبالغ canonical Rial شیفت جمع کرد.
 
 فرمول مفهومی آینده، پس از استانداردسازی و افزودن پوشش تمام گردش‌های نقدی، خواهد بود:
 [
@@ -142,7 +143,7 @@ ExpectedCash = OpeningFloat_{IRR} + CapturedCashAllocations_{IRR} - CompletedCas
 ## 6.1. قرارداد واحد مبلغ — شکاف‌های باز
 
 قبل از فعال‌سازی پرداخت و تطبیق کامل:
-1. قرارداد واحد مبلغ برای Payment، PaymentAllocation، Refund، Settlement و TreasuryMovement باید صریح شود؛ پیشنهاد پایه، ذخیره canonical Rial و ثبت واحد ورودی/نمایش به‌صورت metadata ممیزی است.
+1. قرارداد canonical Rial برای Payment، PaymentAllocation، Refund، Settlement و TreasuryMovement باید پیاده‌سازی شود؛ metadata واحد ورودی در Payment، Allocation، Refund و TreasuryMovement اضافه شده اما تبدیل canonical هنوز انجام نشده است.
 2. مرز API باید واحد ورودی را صریح بگیرد و تبدیل را فقط یک بار در backend انجام دهد؛ کلاینت مجاز به تعیین مقدار canonical نهایی نیست.
 3. سفارش فقط وقتی قابل تخصیص است که amountUnit آن معلوم باشد و مبلغ سفارش به canonical Rial قابل تبدیل باشد. صرف وجود currencyCode کافی نیست.
 4. refund باید واحد و مبلغ canonical پرداخت اصلی را به ارث ببرد؛ جمع refundهای legacy بدون واحد نباید برای سقف بازپرداخت قابل اعتماد تلقی شود.
@@ -189,6 +190,7 @@ Router مستقل financialAccounts در server/router.ts ثبت شده است:
 
 در Unit Tests:
 - tenant scope در lookup پرداخت بررسی می‌شود.
+- تخصیص به سفارش IRR بدون واحد مشخص صریح رد می‌شود.
 - GATEWAY از capture دستی رد می‌شود.
 - تکرار idempotencyKey با request متفاوت conflict می‌دهد.
 - مسیر legacy بستن شیفت به‌صورت fail-closed تست شده است؛ این تست تأییدکنندهٔ محاسبهٔ cash drawer نیست.
