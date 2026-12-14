@@ -272,6 +272,9 @@ ALTER TABLE "TreasuryMovement"
   ADD CONSTRAINT "TreasuryMovement_toFinancialAccountId_fkey"
   FOREIGN KEY ("toFinancialAccountId") REFERENCES "FinancialAccount"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- Required unique target for the tenant-scoped PaymentAllocation -> Order FK.
+CREATE UNIQUE INDEX "Order_shopId_id_key" ON "Order"("shopId", "id");
+
 -- Additional database-level tenant guarantees for relations whose Prisma relation is represented by a simple id.
 ALTER TABLE "FinancialAccount"
   ADD CONSTRAINT "FinancialAccount_shopId_chartOfAccountId_fkey"
@@ -303,11 +306,3 @@ ALTER TABLE "TreasuryMovement"
   ADD CONSTRAINT "TreasuryMovement_shopId_toFinancialAccountId_fkey"
   FOREIGN KEY ("shopId", "toFinancialAccountId") REFERENCES "FinancialAccount"("shopId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
-
--- Composite constraints prevent cross-tenant references even if application validation regresses.
-CREATE UNIQUE INDEX "Order_shopId_id_key" ON "Order"("shopId", "id");
-
-ALTER TABLE "PaymentAllocation"
-  ADD CONSTRAINT "PaymentAllocation_shopId_orderId_fkey"
-  FOREIGN KEY ("shopId", "orderId") REFERENCES "Order"("shopId", "id")
-  ON DELETE RESTRICT ON UPDATE CASCADE;
