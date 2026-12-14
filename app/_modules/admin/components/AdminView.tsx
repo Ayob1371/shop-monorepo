@@ -14,6 +14,7 @@ import { ChangePasswordCard, LogoutButton } from '@/app/_modules/auth';
 import { HeroManager } from './HeroManager';
 import { ManageOrders } from './ManageOrders';
 import { ManageSpaces } from './ManageSpaces';
+import { MenuPriceUnitManager } from './MenuPriceUnitManager';
 import { SettingsForm } from './SettingsForm';
 import { getAdminStrings } from '../lib/i18n';
 import styles from './admin.module.css';
@@ -81,6 +82,11 @@ export function AdminView() {
       </section>
 
       <SettingsForm />
+
+      <section className={styles.zone}>
+        <h2 className={styles.heading}>{lang === 'fa' ? 'تعیین واحد قیمت اقلام منو' : 'Set menu item price units'}</h2>
+        <MenuPriceUnitManager />
+      </section>
 
       <section className={styles.zone}>
         <h2 className={styles.heading}>{lang === 'fa' ? 'بنر سینمایی صفحه اول' : 'Home cinematic banner'}</h2>
