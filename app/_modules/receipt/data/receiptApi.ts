@@ -5,6 +5,7 @@
  */
 import { trpcClient } from '@api';
 import { getOrderById } from '@orders';
+import { convertAmountUnitForDisplay, type AmountUnit } from '../../../../modules/core-finance/domain/amount-unit';
 
 export interface ReceiptLine {
   name: string;
@@ -20,7 +21,10 @@ export interface ReceiptData {
   subtotal: number;
   tax: number;
   total: number;
-  amountUnit: 'RIAL' | 'TOMAN' | null;
+  /** Unit in which the order snapshot was persisted; null means legacy ambiguity. */
+  amountUnit: AmountUnit | null;
+  /** Current shop-wide display preference, falling back to the explicit source unit. */
+  displayAmountUnit: AmountUnit | null;
   tableLabel: string | null;
   address: string | null;
   paymentMethod: string;
@@ -54,6 +58,7 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
         tax: r.tax,
         total: r.total,
         amountUnit: r.amountUnit,
+        displayAmountUnit: r.displayAmountUnit,
         tableLabel: r.tableId,
         address: r.deliveryAddress,
         paymentMethod: r.paymentStatus === 'PAID' ? 'پرداخت‌شده (روش پرداخت ثبت نشده)' : r.paymentStatus === 'PARTIALLY_PAID' ? 'پرداخت جزئی' : r.paymentStatus === 'REFUNDED' ? 'مسترد شده' : 'پرداخت نشده',
@@ -83,6 +88,7 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
       tax,
       total: subtotal + tax,
       amountUnit: null,
+      displayAmountUnit: null,
       tableLabel: local.channel === 'dine-in' ? local.address.label : null,
       address: local.channel === 'delivery' ? local.address.label : null,
       paymentMethod: local.paymentMethod,
@@ -212,4 +218,30 @@ export function buildEscPosReceipt(receipt: ReceiptData): Uint8Array {
   push(0x1d, 0x56, 0x42, 0x00); // GS V B — partial cut
 
   return new Uint8Array(bytes);
+}
+
+/** Build a presentation-only copy for a requested invoice unit. */
+export function toReceiptDisplayUnit(
+  receipt: ReceiptData,
+  targetUnit: AmountUnit,
+): ReceiptData | null {
+  if (receipt.amountUnit === null) return null;
+  const convert = (amount: number) =>
+    convertAmountUnitForDisplay(amount, receipt.amountUnit, targetUnit);
+  const subtotal = convert(receipt.subtotal);
+  const tax = convert(receipt.tax);
+  const total = convert(receipt.total);
+  const lines = receipt.lines.map((line) => ({ ...line, unitPrice: convert(line.unitPrice) }));
+  if (subtotal === null || tax === null || total === null || lines.some((line) => line.unitPrice === null)) {
+    return null;
+  }
+  return {
+    ...receipt,
+    subtotal,
+    tax,
+    total,
+    amountUnit: targetUnit,
+    displayAmountUnit: targetUnit,
+    lines: lines.map((line) => ({ ...line, unitPrice: line.unitPrice as number })),
+  };
 }
