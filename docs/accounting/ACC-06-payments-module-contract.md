@@ -1,0 +1,187 @@
+# ACC-06 — قرارداد ماژول پرداخت و خزانه‌داری
+
+- پروژه: Ayob1371/shop-monorepo
+- تاریخ: 2026-12-14
+- نسخه: 0.1
+- وضعیت: قرارداد پیاده‌سازی فعلی و مرزهای قابلیت؛ درگاه واقعی و گردش بازپرداخت نهایی هنوز فعال نیست.
+- وابستگی: ACC-03 معماری، ACC-04 طرح دیتابیس و ACC-05 تصمیمات MVP.
+- شاخه پیاده‌سازی: docs/accounting-phase-1-audit
+
+## 1. هدف و مرز مسئولیت
+
+ماژول مستقل \`modules/payments\` چرخه تراکنش دریافت وجه را از چرخه سفارش و دفتر کل جدا می‌کند.
+
+### مالکیت‌ها
+- **Payments:** ایجاد Payment، PaymentAttempt، تخصیص به سفارش، ثبت درخواست refund و دریافت وضعیت پرداخت.
+- **Finance/Treasury:** نگهداری FinancialAccount و TreasuryMovement، دفتر صندوق/بانک و در مرحله بعد سند حسابداری و تطبیق.
+- **Orders:** مالک سفارش و وضعیت fulfillment؛ paymentStatus فقط وضعیت تجمیعی سفارش است.
+- **Provider Adapter:** درگاه بانکی، callback، امضای پاسخ و تسویه در فاز بعد.
+
+Payments مجاز نیست مستقیماً JournalVoucher یا LedgerEntry بسازد.
+
+## 2. مدل داده پیاده‌سازی‌شده
+
+| مدل | مسئولیت | وضعیت |
+|---|---|---|
+| FinancialAccount | صندوق، بانک، درگاه واسط و کیف پول | schema موجود |
+| Payment | تراکنش دریافت وجه، وضعیت و idempotency | schema + service |
+| PaymentAttempt | تلاش‌های پرداخت provider | schema + ایجاد attempt برای gateway intent |
+| PaymentAllocation | تخصیص پرداخت به Order | schema + service |
+| Refund | درخواست بازپرداخت | schema + ایجاد درخواست |
+| Settlement | سربرگ تسویه provider | schema |
+| SettlementLine | ردیف‌های تطبیق تسویه و پرداخت/بازپرداخت | schema |
+| TreasuryMovement | گردش خزانه‌داری | schema + ثبت دریافت در capture دستی |
+
+مبالغ Payment، Refund، Settlement و TreasuryMovement با \`NUMERIC(24,4)\` ذخیره می‌شوند. API مبلغ را به‌صورت string با حداکثر چهار رقم اعشار می‌پذیرد و در سرویس از Prisma Decimal استفاده می‌شود.
+
+## 3. قرارداد API فعلی
+
+Router در \`server/router.ts\` با namespace \`payments\` ثبت شده است.
+
+### 3.1 createIntent
+
+ورودی:
+- \`method\`: CASH، POS_CARD، GATEWAY یا BANK_TRANSFER در مسیر UI فعلی
+- \`amount\`: رشته مثبت ده‌دهی با حداکثر چهار رقم اعشار
+- \`currencyCode\`: کد سه‌حرفی ارز
+- \`financialAccountId\`: حساب مالی فعال متعلق به Shop جاری
+- \`orderId\`: اختیاری؛ در صورت وجود، تخصیص به همان سفارش
+- \`provider\`: برای روش GATEWAY الزامی
+- \`idempotencyKey\`: کلید یکتا برای درخواست
+- \`description\`: شرح اختیاری
+
+رفتار:
+1. shopId فقط از context کاربر احراز‌شده گرفته می‌شود.
+2. حساب مالی با shopId، وضعیت فعال و ارز یکسان کنترل می‌شود.
+3. اگر orderId ارائه شده باشد، سفارش باید متعلق به همان Shop و قابل پرداخت باشد.
+4. مجموع تخصیص‌های Paymentهای PENDING و CAPTURED به سفارش به‌علاوه مبلغ جدید نباید از total سفارش بیشتر شود.
+5. Payment با وضعیت PENDING ایجاد می‌شود.
+6. PaymentAllocation به‌صورت تراکنشی ایجاد می‌شود.
+7. برای GATEWAY یک PaymentAttempt با وضعیت STARTED ساخته می‌شود.
+8. تکرار idempotencyKey با همان requestHash همان Payment را برمی‌گرداند؛ همان کلید با ورودی متفاوت conflict می‌دهد.
+
+### 3.2 captureManual
+
+این عملیات فقط برای CASH، POS_CARD و BANK_TRANSFER مجاز است. روش GATEWAY نباید از این endpoint به‌صورت دستی capture شود.
+
+رفتار:
+1. Payment با ترکیب id و shopId واکشی می‌شود.
+2. Payment باید PENDING باشد؛ CAPTURED تکراری به‌صورت idempotent همان نتیجه را برمی‌گرداند.
+3. FinancialAccount باید متعلق به Shop، فعال و هم‌ارز Payment باشد.
+4. Payment در همان transaction به CAPTURED تغییر می‌کند.
+5. TreasuryMovement از نوع RECEIVE با مقصد حساب مالی ساخته می‌شود.
+6. کلید movement به‌صورت deterministic از Payment ساخته می‌شود تا حرکت تکراری تولید نشود.
+7. برای سفارش‌های تخصیص‌یافته، paymentStatus از جمع allocationهای CAPTURED محاسبه و به PAID یا PARTIALLY_PAID تغییر می‌کند.
+
+Payment capture و TreasuryMovement در یک transaction انجام می‌شوند؛ در صورت rollback، هر دو rollback می‌شوند.
+
+### 3.3 requestRefund
+
+این endpoint فقط درخواست refund را ثبت می‌کند:
+- Payment باید CAPTURED یا PARTIALLY_REFUNDED باشد.
+- reason و idempotencyKey الزامی‌اند.
+- مبلغ refund مثبت و حداکثر چهار رقم اعشار است.
+- مجموع refundهای REQUESTED، PENDING و COMPLETED از مبلغ Payment بیشتر نمی‌شود.
+- رکورد Refund با وضعیت REQUESTED ساخته می‌شود.
+- پول به provider یا بانک برگردانده نمی‌شود و PaymentStatus سفارش تا تکمیل واقعی refund تغییر نمی‌کند.
+
+### 3.4 getById
+
+Payment فقط با شرط \`{ id, shopId }\` خوانده می‌شود و allocations، attempts، refunds و settlement lines را برمی‌گرداند.
+
+## 4. مجوزها
+
+Permissionهای جدید:
+- \`PAYMENTS_READ\`
+- \`PAYMENTS_CREATE\`
+- \`PAYMENTS_REFUND\`
+
+Mapping:
+- \`payments:read\` → PAYMENTS_READ
+- \`payments:create\` → PAYMENTS_CREATE
+- \`payments:refund\` → PAYMENTS_REFUND
+
+سیاست فعلی نقش‌ها:
+- CASHIER: خواندن و ایجاد/ثبت پرداخت
+- MANAGER: خواندن، ایجاد/ثبت و درخواست refund
+- ADMIN / SUPER_ADMIN: مطابق ALL_PERMISSIONS
+- سایر نقش‌ها دسترسی پرداخت ندارند مگر در تغییر آتی RBAC مجوز جدید دریافت کنند.
+
+این مجوزها در scopedProcedure اعمال می‌شوند؛ UI نباید تنها لایه کنترل امنیت باشد.
+
+## 5. قیود tenant در دیتابیس
+
+- Payment دارای shopId اجباری و یکتایی \`(shopId,id)\` است.
+- PaymentAttempt، PaymentAllocation و Refund با FK مرکب \`(shopId,paymentId)\` به Payment متصل می‌شوند.
+- PaymentAllocation علاوه بر FK مستقیم Order، با FK مرکب \`(shopId,orderId)\` به Order همان فروشگاه محدود شده است.
+- FinancialAccount، Payment، Settlement و TreasuryMovement به Shop متصل‌اند.
+- FinancialAccount و حساب‌های متصل، از طریق قید مرکب به Shop مربوط محدود می‌شوند.
+- SettlementLine با FK مرکب به Settlement، Payment یا Refund همان Shop محدود می‌شود.
+- TreasuryMovement از طریق FK مرکب مبدأ و مقصد را به FinancialAccount همان Shop محدود می‌کند.
+- یکتایی idempotency در محدوده Shop اعمال می‌شود.
+- CHECKهای SQL مبلغ مثبت، currencyCode، شکل گردش خزانه‌داری، و دقیقاً یک منبع برای SettlementLine را کنترل می‌کنند.
+
+## 6. محاسبه صندوق و ارتباط با Shift
+
+\`ShiftService.closeShift\` اکنون:
+- فقط Paymentهای INBOUND، CASH و CAPTURED را از طریق PaymentAllocation سفارش‌های همان Shift و Shop جمع می‌کند.
+- Refundهای نقدی COMPLETED مرتبط را کسر می‌کند.
+- پرداخت POS_CARD، GATEWAY و BANK_TRANSFER را نقد صندوق فرض نمی‌کند.
+- lookup، aggregate، refund query و update را به shopId محدود می‌کند.
+
+فرمول فعلی:
+\[
+ExpectedCash = OpeningFloat + CapturedCashAllocations - CompletedCashRefunds
+\]
+
+محدودیت: TreasuryMovementهای خارج از سفارش/فروش که به Shift متصل نشده‌اند (مثل پرداخت دستی هزینه یا برداشت صندوق) هنوز در محاسبه expected cash لحاظ نمی‌شوند. برای بستن کامل صندوق باید TreasuryMovement دارای shiftId اختیاری یا رابطه به Shift شود و گردش‌های خارج از سفارش هم وارد تطبیق شوند.
+
+## 7. مرزهای عمداً غیرفعال
+
+موارد زیر هنوز پیاده‌سازی/فعال نشده‌اند و نباید در UI یا قرارداد محصول به‌عنوان قابلیت آماده معرفی شوند:
+
+1. callback واقعی درگاه، اعتبارسنجی امضا، verify server-to-server و capture خودکار.
+2. تکمیل Refund از طریق provider یا ثبت دستی تأییدشده، ایجاد TreasuryMovement خروجی و تغییر وضعیت Payment به PARTIALLY_REFUNDED/REFUNDED.
+3. انتقال وجه، ثبت پرداخت خروجی به Supplier، کیف پول و ON_ACCOUNT.
+4. import فایل تسویه provider، تطبیق SettlementLine و ثبت کارمزد/مبلغ خالص.
+5. اتصال TreasuryMovement به PostingRule و ایجاد JournalVoucher خودکار.
+6. پشتیبانی چندارزی عملیاتی و تسعیر.
+7. گزارش مغایرت بانک/درگاه و reconcile اتوماتیک.
+8. ایجاد/مدیریت FinancialAccount از API/پنل؛ مدل دیتابیس موجود است اما router مدیریت حساب هنوز در scope این commit نیست.
+
+برای جلوگیری از جعل وضعیت:
+- client نمی‌تواند Payment را مستقیماً CAPTURED اعلام کند؛ فقط endpoint دستی روش‌های مجاز یا adapter مورد اعتماد آینده مجاز است.
+- Refund از REQUESTED بدون تأیید واقعی provider به COMPLETED تبدیل نمی‌شود.
+- هیچ callback عمومی و بدون امضای معتبر نباید state مالی را تغییر دهد.
+
+## 8. تست و اعتبارسنجی
+
+در Unit Tests:
+- tenant scope در lookup پرداخت بررسی می‌شود.
+- GATEWAY از capture دستی رد می‌شود.
+- تکرار idempotencyKey با request متفاوت conflict می‌دهد.
+- cash drawer فقط دریافت نقدی قطعی‌شده و refund تکمیل‌شده نقدی را لحاظ می‌کند.
+
+CI برای commit کد \`6d31bfcf\` موفق شد:
+- pnpm install --frozen-lockfile
+- Prisma generate
+- migrate deploy روی PostgreSQL 16 تمیز
+- TypeScript typecheck
+- Unit tests
+
+این نتیجه تست end-to-end درگاه، محیط بانکی، داده production یا تست کارایی نیست.
+
+## 9. گام‌های بعدی
+
+1. ایجاد مدیریت FinancialAccount و تنظیم حساب نقد/بانک برای هر Shop.
+2. اضافه‌کردن provider adapter با callback signed و verify server-to-server.
+3. تکمیل refund lifecycle و TreasuryMovement خروجی.
+4. اتصال Settlement و SettlementLine به import/reconciliation واقعی.
+5. افزودن shiftId به TreasuryMovement و پوشش هزینه‌های نقدی خارج از فروش.
+6. افزودن Outbox/Posting Worker برای تبدیل Payment و TreasuryMovement به اسناد حسابداری.
+7. تست integration با PostgreSQL و provider sandbox.
+8. افزودن build/lint و تست‌های tenant/performance پیش از خروج از Draft.
+
+---
+
+**وضعیت:** هسته مدل داده، APIهای پایه، ثبت دریافت نقدی و کنترل‌های اولیه tenant/idempotency در شاخه پیشنهادی قرار دارند. دریافت واقعی درگاه، refund واقعی و ثبت حسابداری خودکار هنوز خارج از دامنه پیاده‌سازی فعلی‌اند.
