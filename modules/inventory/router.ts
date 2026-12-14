@@ -4,8 +4,9 @@ import { TRPCError } from '@trpc/server';
 
 // Workspace Internal Imports
 import { router, protectedProcedure } from '@shop/core';
-import { inventoryQueue } from './queue';
+import { getInventoryQueue } from './queue';
 import { prisma } from '@shop/database';
+
 // Main Logic Implementation
 export const inventoryRouter = router({
   enqueueOrderDeduction: protectedProcedure
@@ -31,7 +32,7 @@ export const inventoryRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Order not found in this shop.' });
       }
 
-      const job = await inventoryQueue.add('deduct-stock', {
+      const job = await getInventoryQueue().add('deduct-stock', {
         ...input,
         shopId: ctx.user.shopId,
       }, {
@@ -41,10 +42,10 @@ export const inventoryRouter = router({
         removeOnFail: { age: 86400, count: 5000 },
       });
 
-      return { 
-        success: true, 
-        jobId: job.id, 
-        message: "Order queued for inventory deduction." 
+      return {
+        success: true,
+        jobId: job.id,
+        message: "Order queued for inventory deduction."
       };
     }),
 
@@ -56,7 +57,7 @@ export const inventoryRouter = router({
       }
 
       const order = await prisma.order.findFirst({
-        where: { 
+        where: {
           id: input.referenceId,
           shopId: ctx.user.shopId // ایزوله‌سازی وضعیت سفارش
         },
@@ -72,9 +73,9 @@ export const inventoryRouter = router({
       }
 
       if (order.status === 'DEDUCTION_FAILED') {
-        return { 
-          status: 'failed' as const, 
-          reason: order.failureReason || 'Unknown error' 
+        return {
+          status: 'failed' as const,
+          reason: order.failureReason || 'Unknown error'
         };
       }
 
