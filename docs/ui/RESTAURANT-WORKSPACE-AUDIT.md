@@ -93,3 +93,14 @@ Added a staff-only, shop-scoped POS catalog query and order creation mutation, p
 - After commit, recipe-based inventory deduction is enqueued best-effort when a kitchen warehouse exists.
 
 Not yet included: standalone modifiers/add-ons and modifier pricing (schema/API contract not present), customer/phone capture, delivery fee, discounts at order creation, printer integration, terminal integration, durable transactional inventory outbox, and true offline/local persistence. The existing legacy table/session demo remains elsewhere on the POS page and has not been represented as production-ready.
+
+## Kitchen inventory gate and order-level deduction
+
+The live kitchen board now scopes its order query and mutations to the authenticated user's shop. Stock deduction is an explicit gate:
+- Orders remain visibly pending while recipe-based stock deduction is queued; the kitchen cannot start preparation until the backend confirms deduction.
+- Failed deductions are shown as inventory exceptions with the failure reason, and require manager review rather than silently bypassing stock control.
+- Orders without a kitchen warehouse, or whose inventory job cannot be enqueued, are marked as deduction failures instead of remaining indefinitely pending.
+- Cancellation is scoped to the same shop and uses a conditional status update. The inventory worker only processes orders still in PENDING, so a late job cannot deduct stock for an order already cancelled.
+- All menu lines in one order are now sent in one queue job and deducted inside one database transaction. The order changes to DEDUCTED only after every recipe line succeeds; a failure rolls back all stock movements for that order.
+
+This improves the POS-to-kitchen flow but does not yet provide a transactional database outbox: a process crash between committing the order and enqueueing the job remains a durability gap. A durable outbox and manager repair/retry workflow are still required before production rollout.
