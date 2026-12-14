@@ -883,8 +883,10 @@ const posRouter = router({
   shiftOpen: POS_GATE
     .input(z.object({ openingFloat: z.number().int().nonnegative().safe(), amountUnit: z.nativeEnum(AmountUnit) }))
     .mutation(async ({ input, ctx }) => {
-      const open = await prisma.shift.findFirst({ where: { status: 'OPEN', cashierId: ctx.user.id } });
-      if (open !== null) return { id: open.id, status: 'OPEN' };
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'کاربر به فروشگاه معتبری متصل نیست' });
+      const open = await prisma.shift.findFirst({ where: { shopId, status: 'OPEN', cashierId: ctx.user.id } });
+      if (open !== null) return { id: open.id, status: 'OPEN', amountUnit: open.amountUnit };
       let openingFloatRial: number;
       try {
         openingFloatRial = toCanonicalRial(input.openingFloat, input.amountUnit);
@@ -892,7 +894,7 @@ const posRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبلغ موجودی اولیه معتبر نیست یا از محدوده مجاز خارج است' });
       }
       const created = await prisma.shift.create({
-        data: { cashierId: ctx.user.id, status: 'OPEN', amountUnit: input.amountUnit, openingFloat: openingFloatRial },
+        data: { shopId, cashierId: ctx.user.id, status: 'OPEN', amountUnit: input.amountUnit, openingFloat: openingFloatRial },
       });
       return { id: created.id, status: created.status };
     }),
@@ -900,7 +902,9 @@ const posRouter = router({
   shiftClose: POS_GATE
     .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().int().nonnegative().safe(), amountUnit: z.nativeEnum(AmountUnit) }))
     .mutation(async ({ input, ctx }) => {
-      const existing = await prisma.shift.findFirst({ where: { id: input.shiftId, cashierId: ctx.user.id } });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'کاربر به فروشگاه معتبری متصل نیست' });
+      const existing = await prisma.shift.findFirst({ where: { id: input.shiftId, shopId, cashierId: ctx.user.id } });
       if (existing === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'شیفت یافت نشد' });
       if (existing.status !== 'OPEN') throw new TRPCError({ code: 'BAD_REQUEST', message: 'این شیفت بسته شده است' });
       if (existing.amountUnit === null) {
@@ -916,7 +920,7 @@ const posRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبلغ شمارش‌شده معتبر نیست یا از محدوده مجاز خارج است' });
       }
       const closed = await prisma.shift.update({
-        where: { id: existing.id },
+        where: { id: existing.id, shopId },
         data: { status: 'CLOSED', closingFloat: closingFloatRial, closedAt: new Date() },
       });
       return { id: closed.id, status: closed.status };
