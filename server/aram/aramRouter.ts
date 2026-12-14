@@ -482,10 +482,12 @@ const kitchenRouter = router({
 });
 
 const posRouter = router({
-  /** سفارش‌های فعال صندوق با مبالغ واقعی */
-  list: POS_GATE.query(async () => {
+  /** سفارش‌های فعال صندوق — فقط سفارش‌های متعلق به فروشگاه کاربر */
+  list: POS_GATE.query(async ({ ctx }) => {
+    const shopId = ctx.user.shopId;
+    if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
     const orders = await prisma.order.findMany({
-      where: { status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
+      where: { shopId, status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
       orderBy: { createdAt: 'desc' },
       include: { items: true },
       take: 60,
@@ -512,7 +514,7 @@ const posRouter = router({
     }));
   }),
 
-  /** تسویه نقدی/کارت‌خوان + لاگ حسابرسی */
+  /** تسویه نقدی/کارت‌خوان — مالکیت شعبه و تغییر وضعیت در یک تراکنش */
   markPaid: POS_GATE
     .input(
       z.object({
@@ -522,61 +524,103 @@ const posRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
-      if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
-      if (o.paymentStatus === 'PAID') return { id: o.id, paymentStatus: 'PAID' };
-      const u = await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } });
-      await prisma.auditLog.create({
-        data: {
-          entityType: 'Order',
-          entityId: o.id,
-          userId: ctx.user.id,
-          reason: `تسویه صندوق (${input.method})${input.rrn ? ' — RRN ' + input.rrn : ''}`,
-          severity: 'INFO',
-        },
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      return prisma.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({ where: { id: input.orderId, shopId } });
+        if (order === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
+        if (order.paymentStatus === 'PAID') return { id: order.id, paymentStatus: 'PAID' as const };
+        if (order.status === 'CANCELLED') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'سفارش لغوشده قابل تسویه نیست' });
+        }
+        const changed = await tx.order.updateMany({
+          where: { id: order.id, shopId, paymentStatus: 'UNPAID' },
+          data: { paymentStatus: 'PAID' },
+        });
+        if (changed.count !== 1) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'وضعیت پرداخت سفارش تغییر کرده است؛ دوباره بررسی کنید' });
+        }
+        await tx.auditLog.create({
+          data: {
+            entityType: 'Order',
+            entityId: order.id,
+            userId: ctx.user.id,
+            reason: `تسویه صندوق (${input.method})${input.rrn ? ' — RRN ' + input.rrn : ''}`,
+            severity: 'INFO',
+          },
+        });
+        return { id: order.id, paymentStatus: 'PAID' as const };
       });
-      return { id: u.id, paymentStatus: u.paymentStatus };
     }),
 
-  /** تخفیف دستی — همان ریاضی OrderService (مالیات ۹٪ بعد از تخفیف) + لاگ حسابرسی */
+  /** تخفیف دستی — محدود به فروشگاه، سفارش تسویه‌نشده و ثبت اتمیک لاگ */
   discount: POS_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), amount: z.number().positive() }))
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
-      if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
-      const subtotal = Number(o.subtotal);
-      if (input.amount > subtotal) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'تخفیف نمی‌تواند از مبلغ سفارش بیشتر شود' });
-      }
-      const newSubtotal = subtotal - Math.round(input.amount);
-      const newTax = Math.round(newSubtotal * 0.09);
-      const u = await prisma.order.update({
-        where: { id: o.id },
-        data: { subtotal: newSubtotal, tax: newTax, total: newSubtotal + newTax },
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      return prisma.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({ where: { id: input.orderId, shopId } });
+        if (order === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
+        if (order.paymentStatus === 'PAID' || order.status === 'CANCELLED' || order.status === 'COMPLETED') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'برای سفارش تسویه‌شده، تکمیل‌شده یا لغوشده تخفیف قابل اعمال نیست' });
+        }
+        const subtotal = Number(order.subtotal);
+        if (input.amount > subtotal) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'تخفیف نمی‌تواند از مبلغ سفارش بیشتر شود' });
+        }
+        const newSubtotal = subtotal - Math.round(input.amount);
+        const newTax = Math.round(newSubtotal * 0.09);
+        const updated = await tx.order.updateMany({
+          where: { id: order.id, shopId, paymentStatus: 'UNPAID' },
+          data: { subtotal: newSubtotal, tax: newTax, total: newSubtotal + newTax },
+        });
+        if (updated.count !== 1) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'وضعیت سفارش تغییر کرده است؛ دوباره تلاش کنید' });
+        }
+        await tx.auditLog.create({
+          data: {
+            entityType: 'Order',
+            entityId: order.id,
+            userId: ctx.user.id,
+            reason: `تخفیف دستی ${Math.round(input.amount)} تومان`,
+            severity: 'WARNING',
+          },
+        });
+        return { id: order.id, subtotal: newSubtotal, tax: newTax, total: newSubtotal + newTax };
       });
-      await prisma.auditLog.create({
-        data: {
-          entityType: 'Order',
-          entityId: o.id,
-          userId: ctx.user.id,
-          reason: `تخفیف دستی ${Math.round(input.amount)} تومان`,
-          severity: 'WARNING',
-        },
-      });
-      return { id: u.id, subtotal: Number(u.subtotal), tax: Number(u.tax), total: Number(u.total) };
     }),
 
-  /** نهایی‌سازی — فقط READY → COMPLETED (قرارداد OrderService) */
+  /** نهایی‌سازی — فقط سفارش READY متعلق به همین فروشگاه */
   finalize: POS_GATE
     .input(z.object({ orderId: z.string().min(4).max(64) }))
-    .mutation(async ({ input }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
-      if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
-      if (o.status !== 'READY') {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'فقط سفارش آماده نهایی می‌شود' });
-      }
-      const u = await prisma.order.update({ where: { id: o.id }, data: { status: 'COMPLETED' } });
-      return { id: u.id, status: u.status };
+    .mutation(async ({ input, ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      return prisma.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({ where: { id: input.orderId, shopId } });
+        if (order === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
+        if (order.status !== 'READY') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'فقط سفارش آماده نهایی می‌شود' });
+        }
+        const changed = await tx.order.updateMany({
+          where: { id: order.id, shopId, status: 'READY' },
+          data: { status: 'COMPLETED' },
+        });
+        if (changed.count !== 1) {
+          throw new TRPCError({ code: 'CONFLICT', message: 'وضعیت سفارش تغییر کرده است؛ دوباره بررسی کنید' });
+        }
+        await tx.auditLog.create({
+          data: {
+            entityType: 'Order',
+            entityId: order.id,
+            userId: ctx.user.id,
+            reason: 'نهایی‌سازی سفارش از صندوق',
+            severity: 'INFO',
+          },
+        });
+        return { id: order.id, status: 'COMPLETED' as const };
+      });
     }),
 
   /** شیفت صندوق — بازکردن (حداکثر یک شیفت باز برای هر صندوقدار) */
@@ -593,8 +637,8 @@ const posRouter = router({
 
   shiftClose: POS_GATE
     .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().min(0) }))
-    .mutation(async ({ input }) => {
-      const existing = await prisma.shift.findUnique({ where: { id: input.shiftId } });
+    .mutation(async ({ input, ctx }) => {
+      const existing = await prisma.shift.findFirst({ where: { id: input.shiftId, cashierId: ctx.user.id } });
       if (existing === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'شیفت یافت نشد' });
       if (existing.status !== 'OPEN') throw new TRPCError({ code: 'BAD_REQUEST', message: 'این شیفت بسته شده است' });
       const closed = await prisma.shift.update({
