@@ -731,7 +731,9 @@ const posRouter = router({
     ]);
     const names = await menuNameMap([...new Set(orders.flatMap((o) => o.items.map((i) => i.productId)))]);
     return orders.map((o) => {
-      const displayAmountUnit = accountingSettings?.defaultAmountUnit ?? o.amountUnit;
+      const displayAmountUnit = o.amountUnit === null
+        ? null
+        : accountingSettings?.defaultAmountUnit ?? o.amountUnit;
       const display = (amount: number) =>
         convertAmountUnitForDisplay(amount, o.amountUnit, displayAmountUnit ?? 'RIAL') ?? amount;
       return {
