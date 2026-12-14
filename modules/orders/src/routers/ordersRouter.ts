@@ -83,7 +83,10 @@ export const ordersRouter = router({
     }))
     .mutation(async ({ input, ctx }) => {
       try {
-        return await shiftService.closeShift(input.shiftId, ctx.user.id, input.closingFloat);
+        if (!ctx.user.shopId) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+        }
+        return await shiftService.closeShift(ctx.user.shopId, input.shiftId, ctx.user.id, input.closingFloat);
       } catch (err) { mapDomainError(err); }
     }),
 
