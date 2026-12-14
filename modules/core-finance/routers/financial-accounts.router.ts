@@ -26,8 +26,7 @@ function mapError(error: unknown): never {
 
 export const financialAccountsRouter = router({
   list: scopedProcedure('finance:accounts:read')
-    .input(z.object({ includeInactive: z.boolean().optional().default(false) }).optional())
-    .query(async ({ ctx, input }) => service.list(shopIdOrThrow(ctx.user.shopId), input?.includeInactive ?? false)),
+    .query(async ({ ctx }) => service.list(shopIdOrThrow(ctx.user.shopId))),
 
   create: scopedProcedure('finance:accounts:manage')
     .input(z.object({

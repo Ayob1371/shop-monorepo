@@ -13,9 +13,9 @@ export interface CreateFinancialAccountInput {
 export class FinancialAccountsService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async list(shopId: string, includeInactive = false) {
+  async list(shopId: string) {
     return this.prisma.financialAccount.findMany({
-      where: { shopId, ...(includeInactive ? {} : { isActive: true }) },
+      where: { shopId, isActive: true },
       orderBy: [{ kind: 'asc' }, { currencyCode: 'asc' }, { code: 'asc' }],
     });
   }

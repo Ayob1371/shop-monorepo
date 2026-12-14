@@ -17,6 +17,7 @@ const ROLE_PERMISSION_MATRIX: Record<SystemRole, Permission[]> = {
   CASHIER: [
     Permission.INVENTORY_READ, Permission.ORDERS_CREATE,
     Permission.PAYMENTS_READ, Permission.PAYMENTS_CREATE,
+    Permission.FINANCIAL_ACCOUNTS_READ,
   ],
   WAITER: [Permission.READ, Permission.ORDERS_CREATE],
   KITCHEN: [Permission.READ],
