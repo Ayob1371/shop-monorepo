@@ -44,6 +44,11 @@ export function TicketCard({ ticket, onAdvance, onCancel }: TicketCardProps) {
   const elapsedClass =
     minutes >= 10 ? styles.elapsedUrgent : minutes >= 5 ? styles.elapsedWarm : '';
 
+  const inventoryBlocked = ticket.status === 'PENDING' && ticket.inventoryState !== 'READY';
+  const inventoryMessage = ticket.inventoryState === 'FAILED'
+    ? strings.inventory.failed
+    : ticket.inventoryState === 'WAITING' ? strings.inventory.waiting : null;
+
   const nextAction =
     ticket.status === 'PENDING'
       ? strings.actions.start
@@ -82,6 +87,12 @@ export function TicketCard({ ticket, onAdvance, onCancel }: TicketCardProps) {
         ))}
       </ul>
 
+      {inventoryMessage != null && (
+        <p className={styles.note} role="status">
+          {inventoryMessage}{ticket.inventoryFailureReason ? `: ${ticket.inventoryFailureReason}` : ''}
+        </p>
+      )}
+
       <div className={styles.cardFoot}>
         <span className={cx(styles.elapsedPill, elapsedClass)}>
           {strings.elapsed(minutes)}
@@ -95,6 +106,8 @@ export function TicketCard({ ticket, onAdvance, onCancel }: TicketCardProps) {
         <button
           type="button"
           className={styles.primaryAction}
+          disabled={inventoryBlocked}
+          aria-disabled={inventoryBlocked}
           onClick={() => onAdvance(ticket.id)}
         >
           {nextAction}
