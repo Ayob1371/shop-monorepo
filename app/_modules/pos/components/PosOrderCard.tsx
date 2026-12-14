@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { cx, formatNumber, useElapsedTick, useLang } from '@ui';
 import type { PosOrderRecord } from '../data/orders';
+import { convertAmountUnitForDisplay } from '../../../../modules/core-finance/domain/amount-unit';
 import { applyManualDiscount, finalizeOrder, markPaid, previewDiscount } from '../data/posApi';
 import { getPosStrings } from '../lib/i18n';
 import styles from './pos.module.css';
@@ -50,8 +51,18 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
   const parsedAmount = Number(amountInput);
   const amountValid =
     amountInput !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0;
-  const preview = amountValid && overlay?.kind === 'discount'
-    ? previewDiscount(order.id, parsedAmount)
+  const sourceDiscount = amountValid && order.amountUnit !== null && order.displayAmountUnit !== null
+    ? convertAmountUnitForDisplay(parsedAmount, order.displayAmountUnit, order.amountUnit)
+    : null;
+  const preview = amountValid && sourceDiscount !== null && overlay?.kind === 'discount'
+    ? previewDiscount(order.id, sourceDiscount)
+    : null;
+  const displayPreview = preview && order.amountUnit !== null && order.displayAmountUnit !== null
+    ? {
+        newSubtotal: convertAmountUnitForDisplay(preview.newSubtotal, order.amountUnit, order.displayAmountUnit),
+        newTax: convertAmountUnitForDisplay(preview.newTax, order.amountUnit, order.displayAmountUnit),
+        newTotal: convertAmountUnitForDisplay(preview.newTotal, order.amountUnit, order.displayAmountUnit),
+      }
     : null;
   const exceeds = amountValid && preview === null;
 
@@ -70,7 +81,8 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
 
   const applyDiscount = () => {
     if (!amountValid || preview === null) return;
-    applyManualDiscount(order.id, parsedAmount);
+    if (sourceDiscount === null) return;
+    void applyManualDiscount(order.id, sourceDiscount);
     setAmountInput('');
     setAppliedFlash(true);
     setOverlay(null);
@@ -103,7 +115,7 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
           <li key={line.productId} className={styles.line}>
             <span className={styles.qty}>{line.quantity}×</span>
             <span dir="auto">{lang === 'en' ? line.nameEn : line.nameFa}</span>
-            <span className={styles.linePrice}>{formatOrderAmount(line.unitPrice * line.quantity, order.amountUnit, lang)}</span>
+            <span className={styles.linePrice}>{formatOrderAmount((order.displayLines.find((displayLine) => displayLine.productId === line.productId)?.unitPrice ?? line.unitPrice) * line.quantity, order.displayAmountUnit, lang)}</span>
           </li>
         ))}
       </ul>
@@ -121,10 +133,10 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
         <span className={styles.total}>
           {order.subtotal !== order.total && (
             <span className={styles.taxHint}>
-              {formatOrderAmount(order.subtotal, order.amountUnit, lang)} + {formatOrderAmount(order.tax, order.amountUnit, lang)}
+              {formatOrderAmount(order.displaySubtotal, order.displayAmountUnit, lang)} + {formatOrderAmount(order.displayTax, order.displayAmountUnit, lang)}
             </span>
           )}
-          {formatOrderAmount(order.total, order.amountUnit, lang)}
+          {formatOrderAmount(order.displayTotal, order.displayAmountUnit, lang)}
         </span>
       </div>
 
@@ -174,7 +186,7 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
       {overlay?.kind === 'discount' && (
         <div className={styles.overlay}>
           <label className={styles.fieldLabel} htmlFor={`disc-${order.id}`}>
-            {strings.discount.amountLabel}
+            {strings.discount.amountLabel} ({order.displayAmountUnit === 'RIAL' ? (lang === 'en' ? 'Rial' : 'ریال') : order.displayAmountUnit === 'TOMAN' ? (lang === 'en' ? 'Toman' : 'تومان') : (lang === 'en' ? 'unit unknown' : 'واحد نامشخص')})
           </label>
           <input
             id={`disc-${order.id}`}
@@ -185,22 +197,23 @@ export function PosOrderCard({ order, discountApplied }: PosOrderCardProps) {
             placeholder="0"
             onChange={(event) => setAmountInput(event.target.value)}
           />
-          {preview !== null && (
+          {displayPreview !== null && displayPreview.newSubtotal !== null && displayPreview.newTax !== null && displayPreview.newTotal !== null && (
             <p className={styles.previewRow}>
               {strings.discount.newTotal}:{' '}
               <strong>
-                {formatOrderAmount(preview.newSubtotal, order.amountUnit, lang)} + {formatOrderAmount(preview.newTax, order.amountUnit, lang)} ={' '}
-                {formatOrderAmount(preview.newTotal, order.amountUnit, lang)}
+                {formatOrderAmount(displayPreview.newSubtotal, order.displayAmountUnit, lang)} + {formatOrderAmount(displayPreview.newTax, order.displayAmountUnit, lang)} ={' '}
+                {formatOrderAmount(displayPreview.newTotal, order.displayAmountUnit, lang)}
               </strong>
             </p>
           )}
+          {order.amountUnit === null && <p className={styles.auditNote} role="note">{lang === 'en' ? 'Discount is disabled because this legacy order has no verified amount unit.' : 'به‌دلیل نامشخص بودن واحد مبلغ سفارش قدیمی، ثبت تخفیف غیرفعال است.'}</p>}
           {exceeds && <p className={styles.failNote} dir="auto">{strings.discount.exceeds}</p>}
           <p className={styles.auditNote} dir="auto">{strings.discount.auditNote}</p>
           <div className={styles.actionsRow}>
             <button
               type="button"
               className={styles.primaryButton}
-              disabled={preview === null}
+              disabled={preview === null || order.amountUnit === null}
               onClick={applyDiscount}
             >
               {strings.discount.confirm}
