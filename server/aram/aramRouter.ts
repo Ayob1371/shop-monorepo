@@ -419,10 +419,12 @@ const dineInRouter = router({
 });
 
 const kitchenRouter = router({
-  /** بورد زندهٔ آشپزخانه — سفارش‌های واقعی در سه مرحله */
-  board: KITCHEN_GATE.query(async () => {
+  /** بورد زندهٔ آشپزخانه؛ فقط سفارش‌های فروشگاه کاربر */
+  board: KITCHEN_GATE.query(async ({ ctx }) => {
+    const shopId = ctx.user.shopId;
+    if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
     const orders = await prisma.order.findMany({
-      where: { status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
+      where: { shopId, status: { in: ['PENDING', 'DEDUCTED', 'DEDUCTION_FAILED', 'PREPARING', 'READY'] } },
       orderBy: { createdAt: 'asc' },
       include: { items: true },
     });
@@ -430,7 +432,11 @@ const kitchenRouter = router({
     return orders.map((o) => ({
       id: o.id,
       code: '#' + o.id.slice(0, 4).toUpperCase(),
-      status: o.status === 'DEDUCTED' ? 'PENDING' : o.status,
+      status: o.status === 'PREPARING' || o.status === 'READY' ? o.status : 'PENDING',
+      inventoryState: o.status === 'DEDUCTED' || o.status === 'PREPARING' || o.status === 'READY'
+        ? 'READY' as const
+        : o.status === 'DEDUCTION_FAILED' ? 'FAILED' as const : 'WAITING' as const,
+      inventoryFailureReason: o.status === 'DEDUCTION_FAILED' ? o.failureReason ?? undefined : undefined,
       paymentStatus: o.paymentStatus,
       channel: deriveChannel(o.tableId, o.deliveryAddress),
       createdAtISO: o.createdAt.toISOString(),
@@ -445,42 +451,56 @@ const kitchenRouter = router({
     }));
   }),
 
-  /** گذار مرحله: PENDING→PREPARING→READY (نهایی‌سازی با صندوق) */
+  /** فقط پس از تأیید کسر موجودی، آشپزخانه می‌تواند آماده‌سازی را شروع کند. */
   advance: KITCHEN_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), to: z.enum(['PREPARING', 'READY']) }))
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
-      if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
-      const allowed: Record<string, string[]> = { DEDUCTED: ['PREPARING'], PREPARING: ['READY'] };
-      if (!allowed[o.status]?.includes(input.to)) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'گذار وضعیت مجاز نیست' });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      const current = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
+      if (current === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
+      const allowed = current.status === 'DEDUCTED' && input.to === 'PREPARING'
+        || current.status === 'PREPARING' && input.to === 'READY';
+      if (!allowed) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: current.status === 'PENDING' ? 'هنوز کسر موجودی سفارش تأیید نشده است'
+            : current.status === 'DEDUCTION_FAILED' ? 'خطای موجودی باید توسط مدیر بررسی شود'
+            : 'گذار وضعیت مجاز نیست',
+        });
       }
-      const u = await prisma.order.update({ where: { id: o.id }, data: { status: input.to } });
+      const updated = await prisma.order.updateMany({
+        where: { id: current.id, shopId, status: current.status },
+        data: { status: input.to },
+      });
+      if (updated.count !== 1) throw new TRPCError({ code: 'CONFLICT', message: 'وضعیت سفارش هم‌زمان تغییر کرده است؛ بورد را تازه کنید' });
       await prisma.auditLog.create({
-        data: { entityType: 'Order', entityId: o.id, userId: ctx.user.id, reason: `گذار آشپزخانه → ${input.to}`, severity: 'INFO' },
-      }).catch(() => null);
-      return { id: u.id, status: u.status };
+        data: { entityType: 'Order', entityId: current.id, userId: ctx.user.id, reason: `گذار آشپزخانه → ${input.to}`, severity: 'INFO' },
+      });
+      return { id: current.id, status: input.to };
     }),
 
   cancel: KITCHEN_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), reason: z.string().max(200).optional() }))
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
-      if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
-      if (!['PENDING', 'PREPARING', 'READY'].includes(o.status)) {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      const current = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
+      if (current === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
+      if (!['PENDING', 'DEDUCTED', 'PREPARING'].includes(current.status)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'این سفارش قابل لغو نیست' });
       }
-      const u = await prisma.order.update({
-        where: { id: o.id },
+      const updated = await prisma.order.updateMany({
+        where: { id: current.id, shopId, status: current.status },
         data: { status: 'CANCELLED', failureReason: input.reason ?? 'لغو از بورد آشپزخانه' },
       });
+      if (updated.count !== 1) throw new TRPCError({ code: 'CONFLICT', message: 'وضعیت سفارش هم‌زمان تغییر کرده است؛ بورد را تازه کنید' });
       await prisma.auditLog.create({
-        data: { entityType: 'Order', entityId: o.id, userId: ctx.user.id, reason: 'لغو سفارش از آشپزخانه', severity: 'WARNING' },
-      }).catch(() => null);
-      return { id: u.id, status: u.status };
+        data: { entityType: 'Order', entityId: current.id, userId: ctx.user.id, reason: 'لغو سفارش از بورد آشپزخانه', severity: 'WARNING' },
+      });
+      return { id: current.id, status: 'CANCELLED' as const };
     }),
 });
-
 const posRouter = router({
   /** کاتالوگ صندوق — فقط آیتم‌های منوی همین فروشگاه */
   catalog: POS_GATE.query(async ({ ctx }) => {
