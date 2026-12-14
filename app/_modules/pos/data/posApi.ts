@@ -73,9 +73,8 @@ export function previewDiscount(orderId: string, amount: number): DiscountPrevie
   return { newSubtotal, newTax, newTotal };
 }
 
-export async function markPaid(orderId: string, settlement: string, rrn?: string): Promise<void> {
-  const method = settlement === 'cash' ? 'cash' : 'terminal';
-  await trpcClient.aram.pos.markPaid.mutate({ orderId, method, rrn });
+export async function markPaid(orderId: string, settlement: 'cash'): Promise<void> {
+  await trpcClient.aram.pos.markPaid.mutate({ orderId, method: settlement });
 }
 
 export async function applyManualDiscount(orderId: string, amount: number): Promise<void> {
