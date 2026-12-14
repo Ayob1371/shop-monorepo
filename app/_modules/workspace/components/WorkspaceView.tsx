@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {
-  Activity, BarChart3, ChefHat, ClipboardList, CreditCard, Package,
+  Activity, BarChart3, ChefHat, CreditCard,
   Settings2, ShoppingCart, Users, Wallet, Warehouse, Clock3,
 } from 'lucide-react';
 import { LanguageToggle, useLang } from '@ui';
@@ -12,7 +12,6 @@ import styles from './workspace.module.css';
 const MODULES = [
   { key: 'pos', href: '/pos', icon: CreditCard, fa: 'صندوق و فروش', en: 'POS & sales', descFa: 'ثبت سفارش، دریافت وجه و مدیریت فروش حضوری', descEn: 'Orders, payments and counter sales', group: 'daily' },
   { key: 'kitchen', href: '/kitchen', icon: ChefHat, fa: 'آشپزخانه', en: 'Kitchen', descFa: 'صف آماده‌سازی و پیگیری وضعیت سفارش‌ها', descEn: 'Preparation queue and order progress', group: 'daily' },
-  { key: 'orders', href: '/orders', icon: ClipboardList, fa: 'سفارش‌ها', en: 'Orders', descFa: 'مشاهده و پیگیری سفارش‌های ثبت‌شده', descEn: 'Review and track placed orders', group: 'daily' },
   { key: 'inventory', href: '/inventory', icon: Warehouse, fa: 'انبار و مواد اولیه', en: 'Inventory', descFa: 'موجودی، ورود و خروج و کنترل کسری', descEn: 'Stock, movements and low-stock control', group: 'control' },
   { key: 'shifts', href: '/shifts', icon: Clock3, fa: 'شیفت و صندوق', en: 'Cash shifts', descFa: 'باز و بسته‌کردن شیفت و کنترل صندوق', descEn: 'Open and close shifts, reconcile cash', group: 'control' },
   { key: 'staff', href: '/staff', icon: Users, fa: 'پرسنل و دسترسی‌ها', en: 'Staff & access', descFa: 'مدیریت کاربران و نقش‌های عملیاتی', descEn: 'Manage team members and roles', group: 'control' },
@@ -52,7 +51,7 @@ export function WorkspaceView() {
       </section>
 
       <section className={styles.section}>
-        <div className={styles.sectionHead}><div><span>{fa ? 'عملیات روزانه' : 'DAILY OPERATIONS'}</span><h2>{fa ? 'فروش و سفارش‌ها' : 'Sales & orders'}</h2></div><small>{fa ? 'دسترسی سریع' : 'QUICK ACCESS'}</small></div>
+        <div className={styles.sectionHead}><div><span>{fa ? 'عملیات روزانه' : 'DAILY OPERATIONS'}</span><h2>{fa ? 'فروش و سفارش‌ها' : 'Sales & service'}</h2></div><small>{fa ? 'دسترسی سریع' : 'QUICK ACCESS'}</small></div>
         <div className={styles.grid}>
           {MODULES.filter(m => m.group === 'daily').map(({key,href,icon:Icon,fa:label,en:labelEn,descFa,descEn}) => (
             <Link key={key} href={href} className={styles.moduleCard}>
