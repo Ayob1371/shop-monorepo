@@ -12,6 +12,8 @@ vi.mock('../infrastructure/prisma', () => ({
     $transaction: vi.fn(),
     shift: { findFirst: vi.fn(), aggregate: vi.fn(), update: vi.fn(), create: vi.fn() },
     order: { findUniqueOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
+    paymentAllocation: { aggregate: vi.fn() },
+    refund: { aggregate: vi.fn() },
     reservation: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
     domainEvent: { create: vi.fn() },
@@ -39,7 +41,63 @@ describe('Orders Module Security & Logic', () => {
       where: { id: 'SHIFT_B', shopId: 'SHOP_A' },
     });
     expect(prisma.order.aggregate).not.toHaveBeenCalled();
+    expect(prisma.paymentAllocation.aggregate).not.toHaveBeenCalled();
+    expect(prisma.refund.aggregate).not.toHaveBeenCalled();
     expect(prisma.shift.update).not.toHaveBeenCalled();
+  });
+
+  it('should calculate expected drawer cash from captured cash payments minus completed cash refunds', async () => {
+    const decimal = (value: number) => ({ toNumber: () => value });
+    vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce({
+      id: 'SHIFT_A',
+      shopId: 'SHOP_A',
+      cashierId: 'CASHIER_A',
+      status: 'OPEN',
+      openingFloat: decimal(100),
+      closingFloat: null,
+      openedAt: new Date(),
+      closedAt: null,
+    } as any);
+    vi.mocked(prisma.paymentAllocation.aggregate).mockResolvedValueOnce({
+      _sum: { allocatedAmount: decimal(50) },
+    } as any);
+    vi.mocked(prisma.refund.aggregate).mockResolvedValueOnce({
+      _sum: { amount: decimal(10) },
+    } as any);
+    vi.mocked(prisma.shift.update).mockResolvedValueOnce({
+      id: 'SHIFT_A',
+      shopId: 'SHOP_A',
+      cashierId: 'CASHIER_A',
+      status: 'CLOSED',
+      openingFloat: decimal(100),
+      closingFloat: decimal(140),
+      openedAt: new Date(),
+      closedAt: new Date(),
+    } as any);
+
+    await shiftService.closeShift('SHOP_A', 'SHIFT_A', 'CASHIER_A', 140);
+
+    expect(prisma.paymentAllocation.aggregate).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        shopId: 'SHOP_A',
+        order: { is: { shopId: 'SHOP_A', shiftId: 'SHIFT_A' } },
+        payment: {
+          is: expect.objectContaining({
+            shopId: 'SHOP_A',
+            direction: 'INBOUND',
+            method: 'CASH',
+            status: 'CAPTURED',
+          }),
+        },
+      }),
+    }));
+    expect(prisma.refund.aggregate).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        shopId: 'SHOP_A',
+        status: 'COMPLETED',
+      }),
+    }));
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('should prevent concurrent reservations on the same table', async () => {
