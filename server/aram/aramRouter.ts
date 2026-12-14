@@ -482,6 +482,132 @@ const kitchenRouter = router({
 });
 
 const posRouter = router({
+  /** کاتالوگ صندوق — فقط آیتم‌های منوی همین فروشگاه */
+  catalog: POS_GATE.query(async ({ ctx }) => {
+    const shopId = ctx.user.shopId;
+    if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+    const items = await prisma.menuItem.findMany({
+      where: { shopId },
+      orderBy: [{ category: 'asc' }, { name: 'asc' }],
+      take: 500,
+    });
+    return items.map((item) => ({
+      id: item.id,
+      nameFa: item.name,
+      nameEn: item.nameEn ?? '',
+      category: item.category ?? 'سایر',
+      price: Number(item.price ?? 0),
+      imageUrl: item.imageUrl ?? '',
+      prepMinutes: item.prepMinutes ?? 12,
+    }));
+  }),
+
+  /** ایجاد سفارش صندوق با قیمت معتبر دیتابیس؛ نوع سفارش از tableId/address مشتق می‌شود */
+  create: POS_GATE
+    .input(z.object({
+      channel: z.enum(['dine-in', 'pickup', 'delivery']),
+      tableId: z.string().trim().min(1).max(60).optional(),
+      deliveryAddress: z.string().trim().min(5).max(500).optional(),
+      note: z.string().trim().max(300).optional(),
+      items: z.array(z.object({
+        menuItemId: z.string().min(1).max(64),
+        quantity: z.number().int().min(1).max(30),
+        notes: z.string().trim().max(200).optional(),
+      })).min(1).max(60),
+    }).superRefine((value, ctx) => {
+      if (value.channel === 'dine-in' && !value.tableId) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tableId'], message: 'برای سفارش حضوری شماره میز الزامی است' });
+      }
+      if (value.channel !== 'dine-in' && value.tableId) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tableId'], message: 'شماره میز فقط برای سفارش حضوری است' });
+      }
+      if (value.channel === 'delivery' && !value.deliveryAddress) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['deliveryAddress'], message: 'نشانی ارسال الزامی است' });
+      }
+      if (value.channel !== 'delivery' && value.deliveryAddress) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['deliveryAddress'], message: 'نشانی فقط برای سفارش ارسالی است' });
+      }
+    }))
+    .mutation(async ({ input, ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'حساب کاربری به فروشگاه متصل نیست' });
+      const ids = [...new Set(input.items.map((item) => item.menuItemId))];
+      const created = await prisma.$transaction(async (tx) => {
+        const menuItems = await tx.menuItem.findMany({ where: { id: { in: ids }, shopId } });
+        if (menuItems.length !== ids.length) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'یک یا چند قلم منو متعلق به این فروشگاه نیست یا حذف شده است' });
+        }
+        const menuById = new Map(menuItems.map((item) => [item.id, item]));
+        const lines = input.items.map((line) => {
+          const menuItem = menuById.get(line.menuItemId)!;
+          return {
+            productId: menuItem.id,
+            quantity: line.quantity,
+            unitPrice: Math.round(Number(menuItem.price ?? 0)),
+            discount: 0,
+            notes: line.notes || input.note || null,
+          };
+        });
+        const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+        const tax = Math.round(subtotal * 0.09);
+        const activeShift = await tx.shift.findFirst({
+          where: { cashierId: ctx.user.id, shopId, status: 'OPEN' },
+          orderBy: { openedAt: 'desc' },
+          select: { id: true },
+        });
+        const order = await tx.order.create({
+          data: {
+            shopId,
+            shiftId: activeShift?.id ?? null,
+            tableId: input.channel === 'dine-in' ? input.tableId! : null,
+            deliveryAddress: input.channel === 'delivery' ? input.deliveryAddress! : null,
+            status: 'PENDING',
+            paymentStatus: 'UNPAID',
+            subtotal,
+            tax,
+            total: subtotal + tax,
+            items: { create: lines },
+          },
+          include: { items: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            entityType: 'Order',
+            entityId: order.id,
+            userId: ctx.user.id,
+            reason: `ثبت سفارش صندوق — ${input.channel} — ${lines.length} قلم`,
+            severity: 'INFO',
+          },
+        });
+        return { order, lines };
+      });
+
+      // کسر مواد اولیه پس از ثبت موفق سفارش؛ خطای صف سفارش ثبت‌شده را از بین نمی‌برد.
+      const kitchen = await prisma.warehouse.findFirst({ where: { shopId, locationType: 'kitchen' } });
+      if (kitchen) {
+        for (const line of created.lines) {
+          await getInventoryQueue().add('deduct-stock', {
+            menuItemId: line.productId,
+            quantityOrdered: line.quantity,
+            kitchenWarehouseId: kitchen.id,
+            referenceId: created.order.id,
+            shopId,
+          }, {
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 1000 },
+            removeOnComplete: { age: 3600, count: 1000 },
+            removeOnFail: { age: 86400, count: 5000 },
+          }).catch(() => undefined);
+        }
+      }
+      return {
+        orderId: created.order.id,
+        subtotal: Number(created.order.subtotal),
+        tax: Number(created.order.tax),
+        total: Number(created.order.total),
+      };
+    }),
+
   /** سفارش‌های فعال صندوق — فقط سفارش‌های متعلق به فروشگاه کاربر */
   list: POS_GATE.query(async ({ ctx }) => {
     const shopId = ctx.user.shopId;
