@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  AmountUnit,
   PaymentAttemptStatus,
   PaymentMethod,
   PaymentRecordStatus,
@@ -16,6 +17,7 @@ export interface CreatePaymentIntentInput {
   method: PaymentMethod;
   amount: string;
   currencyCode: string;
+  amountUnit?: AmountUnit | null;
   financialAccountId: string;
   orderId?: string;
   provider?: string;
@@ -72,6 +74,7 @@ export class PaymentsService {
       method: input.method,
       amount: amount.toFixed(4),
       currencyCode,
+      amountUnit: input.amountUnit ?? null,
       financialAccountId: input.financialAccountId,
       orderId: input.orderId ?? null,
       provider: input.provider ?? null,
@@ -112,7 +115,7 @@ export class PaymentsService {
         if (input.orderId) {
           const order = await tx.order.findFirst({
             where: { id: input.orderId, shopId },
-            select: { id: true, total: true, status: true, currencyCode: true },
+            select: { id: true, total: true, status: true, currencyCode: true, amountUnit: true },
           });
           if (!order || order.status === 'CANCELLED') {
             throw new PaymentDomainError('Order was not found or is not payable.', 'ORDER_NOT_FOUND');
@@ -122,6 +125,20 @@ export class PaymentsService {
             throw new PaymentDomainError(
               'Order currency is not configured or does not match the payment currency.',
               'ORDER_CURRENCY_UNCONFIGURED',
+            );
+          }
+          // For IRR, currency alone is insufficient: the numeric amount must
+          // use the same explicit Rial/Toman unit as the order.
+          if (currencyCode === 'IRR' && (!input.amountUnit || !order.amountUnit || input.amountUnit !== order.amountUnit)) {
+            throw new PaymentDomainError(
+              'Order and payment must have the same explicit Rial/Toman amount unit.',
+              'ORDER_AMOUNT_UNIT_UNCONFIGURED',
+            );
+          }
+          if (currencyCode !== 'IRR' && input.amountUnit) {
+            throw new PaymentDomainError(
+              'Rial/Toman amount units are only valid for IRR payments.',
+              'INVALID_PAYMENT_AMOUNT',
             );
           }
 
@@ -149,6 +166,7 @@ export class PaymentsService {
             shopId,
             method: input.method,
             amount,
+            amountUnit: input.amountUnit ?? null,
             currencyCode,
             financialAccountId: financialAccount.id,
             provider: input.provider,
@@ -167,6 +185,7 @@ export class PaymentsService {
               paymentId: payment.id,
               orderId: input.orderId,
               allocatedAmount: amount,
+              amountUnit: input.amountUnit ?? null,
             },
           });
         }
@@ -263,6 +282,7 @@ export class PaymentsService {
             movementType: TreasuryMovementType.RECEIVE,
             toFinancialAccountId: account.id,
             amount: payment.amount,
+            amountUnit: payment.amountUnit,
             currencyCode: payment.currencyCode,
             referenceType: 'PAYMENT',
             referenceId: payment.id,
@@ -355,6 +375,7 @@ export class PaymentsService {
             shopId,
             paymentId,
             amount,
+            amountUnit: payment.amountUnit,
             currencyCode: payment.currencyCode,
             reason: cleanReason,
             idempotencyKey,
