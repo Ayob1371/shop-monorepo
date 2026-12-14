@@ -5,7 +5,8 @@
  */
 import { trpcClient } from '@api';
 import { getOrderById } from '@orders';
-import { convertAmountUnitForDisplay, type AmountUnit } from '../../../../modules/core-finance/domain/amount-unit';
+import type { AmountUnit } from '../../../../modules/core-finance/domain/amount-unit';
+import { convertAmountDocumentForDisplay } from '../../../../modules/core-finance/domain/amount-document';
 
 export interface ReceiptLine {
   name: string;
@@ -225,23 +226,5 @@ export function toReceiptDisplayUnit(
   receipt: ReceiptData,
   targetUnit: AmountUnit,
 ): ReceiptData | null {
-  if (receipt.amountUnit === null) return null;
-  const convert = (amount: number) =>
-    convertAmountUnitForDisplay(amount, receipt.amountUnit, targetUnit);
-  const subtotal = convert(receipt.subtotal);
-  const tax = convert(receipt.tax);
-  const total = convert(receipt.total);
-  const lines = receipt.lines.map((line) => ({ ...line, unitPrice: convert(line.unitPrice) }));
-  if (subtotal === null || tax === null || total === null || lines.some((line) => line.unitPrice === null)) {
-    return null;
-  }
-  return {
-    ...receipt,
-    subtotal,
-    tax,
-    total,
-    amountUnit: targetUnit,
-    displayAmountUnit: targetUnit,
-    lines: lines.map((line) => ({ ...line, unitPrice: line.unitPrice as number })),
-  };
+  return convertAmountDocumentForDisplay(receipt, targetUnit);
 }
