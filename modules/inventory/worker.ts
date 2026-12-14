@@ -1,7 +1,7 @@
 import { Worker, Job, UnrecoverableError } from 'bullmq';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@shop/database';
-import { redisConnection } from './queue';
+import { getRedisConnection } from './queue';
 import { StockDeductionService } from './services/StockDeductionService';
 import { InsufficientStockError, RecipeNotFoundError, InvalidOrderQuantityError } from './domain/errors';
 
@@ -50,29 +50,26 @@ export const startInventoryWorker = () => {
 
         console.log(`[Worker] ✅ Successfully processed Order: ${referenceId}`);
       } catch (err) {
-        // بررسی خطاهای کسب‌وکاری
-        const isBusinessError = 
-          err instanceof InsufficientStockError || 
-          err instanceof RecipeNotFoundError || 
+        const isBusinessError =
+          err instanceof InsufficientStockError ||
+          err instanceof RecipeNotFoundError ||
           err instanceof InvalidOrderQuantityError;
 
-        // بررسی خطای P2025 (سفارش پیدا نشد)
-        const isOrderNotFoundError = 
-          err instanceof Prisma.PrismaClientKnownRequestError && 
+        const isOrderNotFoundError =
+          err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2025';
 
-        // اگه خطا دائمی بود، بدون Retry شکست بخوره
         if (isBusinessError || isOrderNotFoundError) {
-          throw new UnrecoverableError(err.message);
+          throw new UnrecoverableError(err instanceof Error ? err.message : String(err));
         }
 
         throw err;
       }
     },
-    { 
-      connection: redisConnection, 
+    {
+      connection: getRedisConnection(),
       concurrency: 5,
-      lockDuration: 60000 // افزایش به 60 ثانیه برای جلوگیری از Stalled Job
+      lockDuration: 60000
     }
   );
 
@@ -83,7 +80,7 @@ export const startInventoryWorker = () => {
 
     if (err instanceof UnrecoverableError) {
       console.error(`[Worker] 🚫 Business Rule Violation for Job ${job.id}:`, err.message);
-      
+
       if (referenceId) {
         await prisma.order.updateMany({
           where: { id: referenceId, shopId: job.data.shopId },
@@ -92,7 +89,7 @@ export const startInventoryWorker = () => {
       }
     } else {
       console.error(`[Worker] ⚠️ System Error processing Job ${job.id}:`, err);
-      
+
       if (referenceId && job.attemptsMade >= (job.opts.attempts || 1)) {
         await prisma.order.updateMany({
           where: { id: referenceId, shopId: job.data.shopId },
@@ -102,7 +99,9 @@ export const startInventoryWorker = () => {
     }
   });
 
+  worker.on('error', (err) => {
+    console.error('[Worker] Redis/worker runtime error:', err);
+  });
+
   return worker;
 };
-
-startInventoryWorker();
