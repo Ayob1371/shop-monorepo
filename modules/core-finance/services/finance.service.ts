@@ -1,4 +1,5 @@
 import { PrismaClient, Prisma } from '@prisma/client';
+import { toCanonicalRial } from '../domain/amount-unit';
 import { CreateVoucherInput, JournalVoucherDTO } from '../domain/types';
 import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError, InvalidEntrySideError, DuplicateVoucherError } from '../domain/errors';
 import { FinanceMapper } from '../infrastructure/mappers';
@@ -20,6 +21,9 @@ export class FinanceService {
       if (entry.debit > 0 && entry.credit > 0) {
         throw new InvalidEntrySideError();
       }
+      if (!Number.isSafeInteger(entry.debit) || !Number.isSafeInteger(entry.credit)) {
+        throw new RangeError('Journal amounts must be non-negative safe integers');
+      }
       totalDebit = totalDebit.plus(entry.debit);
       totalCredit = totalCredit.plus(entry.credit);
     }
@@ -33,7 +37,7 @@ export class FinanceService {
       // (تصادم باقی‌مانده توسط قید unique دیتابیس گرفته و به‌صورت typed گزارش می‌شود)
       const voucherNo = `JV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       
-      const accountCodes = entries.map(e => e.accountCode);
+      const accountCodes = [...new Set(entries.map(e => e.accountCode))];
       // اسکوپ مستأجری: کدینگ حساب‌ها per-shop است (@@unique([shopId, code]))
       const accounts = await tx.chartOfAccount.findMany({
         where: { code: { in: accountCodes }, shopId }
@@ -55,11 +59,13 @@ export class FinanceService {
           description,
           reference,
           status: 'POSTED',
+          amountUnit: input.amountUnit,
           entries: {
             create: entries.map(entry => ({
               accountId: accountMap.get(entry.accountCode)!,
-              debit: new Prisma.Decimal(entry.debit),
-              credit: new Prisma.Decimal(entry.credit),
+              // Every new ledger entry is persisted in canonical rial.
+              debit: new Prisma.Decimal(toCanonicalRial(entry.debit, input.amountUnit)),
+              credit: new Prisma.Decimal(toCanonicalRial(entry.credit, input.amountUnit)),
             }))
           }
         },
@@ -78,16 +84,25 @@ export class FinanceService {
     return FinanceMapper.toVoucherDTO(voucher);
   }
 
+  async getPostingAccounts(shopId: string): Promise<Array<{ accountCode: string; accountName: string; type: string }>> {
+    const accounts = await this.prisma.chartOfAccount.findMany({
+      where: { shopId, isActive: true, allowPosting: true, archivedAt: null },
+      orderBy: { code: 'asc' },
+      select: { code: true, name: true, type: true },
+    });
+    return accounts.map(account => ({ accountCode: account.code, accountName: account.name, type: account.type }));
+  }
+
   async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
-    // NOTE: مدل‌های مالی هنوز shopId ندارند (فاز اسکیما) — تراز آزمایشی فعلاً
-    // ترکیبی از همه‌ی مستأجرهاست و در فاز اسکیما باید scope-دار شود.
+    // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
     // Fix: فقط اسناد POSTED — اسناد DRAFT/REVERSED نباید در تراز دیده شوند
     // اسکوپ مستأجری: فقط حساب‌های همین فروشگاه
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { shopId },
       include: {
         ledgerEntries: {
-          where: { voucher: { status: 'POSTED' } },
+          // Legacy vouchers without a verified unit are intentionally excluded.
+          where: { voucher: { status: 'POSTED', amountUnit: { not: null } } },
         },
       }
     });
