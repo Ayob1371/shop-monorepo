@@ -451,6 +451,14 @@ export class PaymentsService {
         if (!payment || !refundableStatuses.includes(payment.status)) {
           throw new PaymentDomainError('Only captured payments can be refunded.', 'INVALID_PAYMENT_STATE');
         }
+        // Never create a new IRR refund when the source payment's numeric
+        // denomination is unknown; the refund amount would be ambiguous.
+        if (payment.currencyCode === 'IRR' && !payment.amountUnit) {
+          throw new PaymentDomainError(
+            'The source payment has no verified Rial/Toman unit and cannot be refunded safely.',
+            'INVALID_PAYMENT_STATE',
+          );
+        }
 
         const sourceAllocations = payment.allocations ?? [];
         if (sourceAllocations.length > 0) {
@@ -600,8 +608,15 @@ export class PaymentsService {
       if (!payment.financialAccountId) {
         throw new PaymentDomainError('The source payment has no financial account for the refund.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
       }
-      if (payment.currencyCode !== refund.currencyCode || payment.amountUnit !== refund.amountUnit) {
-        throw new PaymentDomainError('Refund currency or amount unit does not match its source payment.', 'INVALID_REFUND_ALLOCATION');
+      if (
+        payment.currencyCode !== refund.currencyCode ||
+        payment.amountUnit !== refund.amountUnit ||
+        (refund.currencyCode === 'IRR' && (!refund.amountUnit || !payment.amountUnit))
+      ) {
+        throw new PaymentDomainError(
+          'Refund currency or amount unit is unknown or does not match its source payment.',
+          'INVALID_REFUND_ALLOCATION',
+        );
       }
       if (payment.status !== PaymentRecordStatus.CAPTURED &&
           payment.status !== PaymentRecordStatus.PARTIALLY_REFUNDED) {

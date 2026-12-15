@@ -321,6 +321,71 @@ describe('PaymentsService', () => {
 
 
 
+it('rejects a refund when an IRR source payment has no verified Rial/Toman unit', async () => {
+  const refundCreate = vi.fn();
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn(),
+      create: refundCreate,
+    },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_LEGACY_IRR',
+        amount: new Prisma.Decimal('100000'),
+        amountUnit: null,
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [],
+      }),
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.requestRefund(
+    'SHOP_A', 'USER_A', 'PAYMENT_LEGACY_IRR', '1000', 'Legacy refund', 'legacy-irr-refund-1',
+  )).rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+
+  expect(tx.refund.aggregate).not.toHaveBeenCalled();
+  expect(refundCreate).not.toHaveBeenCalled();
+});
+
+it('does not complete a legacy IRR refund with an unknown amount unit', async () => {
+  const legacyRefund = {
+    id: 'REFUND_LEGACY_IRR',
+    shopId: 'SHOP_A',
+    amount: new Prisma.Decimal('1000'),
+    amountUnit: null,
+    currencyCode: 'IRR',
+    status: 'REQUESTED',
+    payment: {
+      financialAccountId: 'CASH_1',
+      currencyCode: 'IRR',
+      amountUnit: null,
+      status: 'CAPTURED',
+      allocations: [],
+    },
+    allocations: [],
+  };
+  const accountFindFirst = vi.fn();
+  const tx = {
+    refund: { findFirst: vi.fn().mockResolvedValue(legacyRefund) },
+    financialAccount: { findFirst: accountFindFirst },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.completeRefund('SHOP_A', 'REFUND_LEGACY_IRR', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_REFUND_ALLOCATION' });
+
+  expect(accountFindFirst).not.toHaveBeenCalled();
+});
+
 it('requires explicit order allocation details before refunding a payment linked to orders', async () => {
   const tx = {
     refund: { findFirst: vi.fn().mockResolvedValue(null) },
