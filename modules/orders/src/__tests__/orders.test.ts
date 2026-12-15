@@ -95,6 +95,24 @@ describe('Orders Module Security & Logic', () => {
     });
   });
 
+  it('should reject a negative opening float before opening a shift', async () => {
+    await expect(
+      shiftService.openShift('SHOP_A', 'CASHIER_A', -1, 'RIAL'),
+    ).rejects.toMatchObject({ code: 'INVALID_SHIFT_AMOUNT' });
+
+    expect(prisma.shift.findFirst).not.toHaveBeenCalled();
+    expect(prisma.shift.create).not.toHaveBeenCalled();
+  });
+
+  it('should reject a toman opening float that overflows canonical Rial', async () => {
+    await expect(
+      shiftService.openShift('SHOP_A', 'CASHIER_A', Number.MAX_SAFE_INTEGER, 'TOMAN'),
+    ).rejects.toMatchObject({ code: 'INVALID_SHIFT_AMOUNT' });
+
+    expect(prisma.shift.findFirst).not.toHaveBeenCalled();
+    expect(prisma.shift.create).not.toHaveBeenCalled();
+  });
+
   it('should prevent concurrent reservations on the same table', async () => {
     vi.mocked(prisma.reservation.findFirst).mockResolvedValueOnce({ id: 'R1', tableId: 'T1' } as any);
     await expect(reservationService.createReservation({
