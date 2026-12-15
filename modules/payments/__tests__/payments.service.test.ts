@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { PaymentDomainError } from '../domain/errors';
 import { PaymentsService } from '../services/payments.service';
 
@@ -143,6 +143,71 @@ describe('PaymentsService', () => {
       idempotencyKey: 'currency-mismatch-1',
     })).rejects.toMatchObject({ code: 'ORDER_CURRENCY_UNCONFIGURED' });
     expect(tx.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('updates order payment status for a captured non-IRR payment with no Rial/Toman unit', async () => {
+    const orderUpdate = vi.fn().mockResolvedValue({});
+    const aggregate = vi.fn().mockResolvedValue({
+      _sum: { allocatedAmount: new Prisma.Decimal('100.00') },
+    });
+    const payment = {
+      id: 'PAYMENT_USD',
+      shopId: 'SHOP_A',
+      method: 'CASH',
+      status: 'PENDING',
+      amount: new Prisma.Decimal('100.00'),
+      amountUnit: null,
+      currencyCode: 'USD',
+      financialAccountId: 'CASH_USD',
+      allocations: [{
+        id: 'ALLOCATION_USD',
+        orderId: 'ORDER_USD',
+        amountUnit: null,
+      }],
+    };
+    const tx = {
+      payment: {
+        findFirst: vi.fn().mockResolvedValue(payment),
+        update: vi.fn().mockResolvedValue({ ...payment, status: 'CAPTURED' }),
+      },
+      financialAccount: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'CASH_USD', currencyCode: 'USD' }),
+      },
+      treasuryMovement: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'MOVEMENT_1' }),
+        create: vi.fn(),
+      },
+      order: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ORDER_USD',
+          total: new Prisma.Decimal('100.00'),
+          currencyCode: 'USD',
+          amountUnit: null,
+        }),
+        update: orderUpdate,
+      },
+      paymentAllocation: { aggregate },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await service.captureManual('SHOP_A', 'PAYMENT_USD', 'USER_A');
+
+    expect(aggregate).toHaveBeenCalledWith({
+      where: {
+        shopId: 'SHOP_A',
+        orderId: 'ORDER_USD',
+        amountUnit: null,
+        payment: { is: { status: 'CAPTURED' } },
+      },
+      _sum: { allocatedAmount: true },
+    });
+    expect(orderUpdate).toHaveBeenCalledWith({
+      where: { id: 'ORDER_USD' },
+      data: { paymentStatus: 'PAID' },
+    });
   });
 
 });
