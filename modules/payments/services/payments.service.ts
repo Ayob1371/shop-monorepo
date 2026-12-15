@@ -497,10 +497,31 @@ export class PaymentsService {
             if (source.amountUnit !== payment.amountUnit) {
               throw new PaymentDomainError('Refund allocation unit does not match the source payment.', 'INVALID_REFUND_ALLOCATION');
             }
+            if (payment.currencyCode === 'IRR') {
+              const ambiguousPriorAllocation = await tx.refundAllocation.findFirst({
+                where: {
+                  shopId,
+                  paymentAllocationId: source.id,
+                  refund: { is: { status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] } } },
+                  OR: [
+                    { amountUnit: null },
+                    { amountUnit: { not: source.amountUnit } },
+                  ],
+                },
+                select: { id: true },
+              });
+              if (ambiguousPriorAllocation) {
+                throw new PaymentDomainError(
+                  'An existing refund allocation has an unknown or inconsistent amount unit; audit it before requesting another refund.',
+                  'INVALID_REFUND_ALLOCATION',
+                );
+              }
+            }
             const prior = await tx.refundAllocation.aggregate({
               where: {
                 shopId,
                 paymentAllocationId: source.id,
+                amountUnit: source.amountUnit,
                 refund: { is: { status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] } } },
               },
               _sum: { amount: true },

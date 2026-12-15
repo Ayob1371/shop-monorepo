@@ -712,6 +712,7 @@ it('accepts valid decimal amounts in refund allocations', async () => {
       }),
     },
     refundAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
       aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
       createMany,
     },
@@ -1282,5 +1283,57 @@ it('blocks a new refund when an existing reservation has an unknown IRR amount u
     select: { id: true },
   });
   expect(tx.refund.aggregate).not.toHaveBeenCalled();
+  expect(refundCreate).not.toHaveBeenCalled();
+});
+
+
+it('blocks a new refund when a prior IRR refund allocation has an unknown unit', async () => {
+  const refundCreate = vi.fn();
+  const refundAllocationAggregate = vi.fn();
+  const refundAllocationFindFirst = vi.fn().mockResolvedValue({ id: 'LEGACY_REFUND_ALLOCATION' });
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: refundCreate,
+    },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_ALLOCATED',
+        amount: new Prisma.Decimal('100.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [{
+          id: 'PAYMENT_ALLOCATION_1',
+          allocatedAmount: new Prisma.Decimal('100.00'),
+          amountUnit: 'TOMAN',
+        }],
+      }),
+    },
+    refundAllocation: {
+      findFirst: refundAllocationFindFirst,
+      aggregate: refundAllocationAggregate,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.requestRefund(
+    'SHOP_A', 'USER_A', 'PAYMENT_ALLOCATED', '10.00', 'Customer return', 'refund-legacy-allocation-1',
+    [{ paymentAllocationId: 'PAYMENT_ALLOCATION_1', amount: '10.00' }],
+  )).rejects.toMatchObject({ code: 'INVALID_REFUND_ALLOCATION' });
+
+  expect(refundAllocationFindFirst).toHaveBeenCalledWith({
+    where: {
+      shopId: 'SHOP_A',
+      paymentAllocationId: 'PAYMENT_ALLOCATION_1',
+      refund: { is: { status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] } } },
+      OR: [{ amountUnit: null }, { amountUnit: { not: 'TOMAN' } }],
+    },
+    select: { id: true },
+  });
+  expect(refundAllocationAggregate).not.toHaveBeenCalled();
   expect(refundCreate).not.toHaveBeenCalled();
 });
