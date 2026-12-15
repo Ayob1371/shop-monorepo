@@ -360,9 +360,9 @@ export class FinanceService {
     });
     if (!account) throw new AccountNotFoundError(accountId);
 
-    const eligibleVouchers = {
+    const eligibleVouchers: Prisma.JournalVoucherWhereInput = {
       shopId,
-      status: { in: ['POSTED', 'REVERSED'] as const },
+      status: { in: ['POSTED', 'REVERSED'] },
       amountUnit: { not: null },
     };
     const openingVouchers = dateFrom
