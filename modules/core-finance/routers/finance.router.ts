@@ -54,6 +54,16 @@ export const financeRouter = router({
       } catch (error) { mapFinanceError(error); }
     }),
 
+  setFiscalYearStatus: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ fiscalYearId: z.string().min(1), status: z.enum(['OPEN', 'CLOSED']) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await financeService.setFiscalYearStatus(
+          requireShopId(ctx.user.shopId), input.fiscalYearId, ctx.user.id, input.status,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
   setFiscalPeriodStatus: scopedProcedure('finance:accounts:manage')
     .input(z.object({ periodId: z.string().min(1), status: z.enum(['OPEN', 'CLOSED']) }))
     .mutation(async ({ ctx, input }) => {
