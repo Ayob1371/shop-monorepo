@@ -357,13 +357,13 @@ export class PaymentsService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async requestRefund(shopId: string, actorId: string, paymentId: string, amountRaw: string, reason: string, idempotencyKey: string) {
+  async requestRefund(shopId: string, actorId: string, paymentId: string, amountRaw: string, reason: string, idempotencyKey: string, allocations: Array<{ paymentAllocationId: string; amount: string }> = []) {
     const amount = this.parseAmount(amountRaw);
     const cleanReason = reason.trim();
     if (!cleanReason || !idempotencyKey.trim()) {
       throw new PaymentDomainError('Refund reason and idempotency key are required.', 'INVALID_PAYMENT_STATE');
     }
-    const requestHash = this.hash({ paymentId, amount: amount.toFixed(4), reason: cleanReason });
+    const requestHash = this.hash({ paymentId, amount: amount.toFixed(4), reason: cleanReason, allocations: allocations.map(item => ({ paymentAllocationId: item.paymentAllocationId, amount: new Prisma.Decimal(item.amount).toFixed(4) })).sort((a, b) => a.paymentAllocationId.localeCompare(b.paymentAllocationId)) });
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -379,6 +379,7 @@ export class PaymentsService {
 
         const payment = await tx.payment.findFirst({
           where: { id: paymentId, shopId },
+          include: { allocations: true },
         });
         const refundableStatuses: PaymentRecordStatus[] = [
           PaymentRecordStatus.CAPTURED,
@@ -386,6 +387,53 @@ export class PaymentsService {
         ];
         if (!payment || !refundableStatuses.includes(payment.status)) {
           throw new PaymentDomainError('Only captured payments can be refunded.', 'INVALID_PAYMENT_STATE');
+        }
+
+        const sourceAllocations = payment.allocations ?? [];
+        if (sourceAllocations.length > 0) {
+          if (allocations.length === 0) {
+            throw new PaymentDomainError('Refund allocations are required for a payment linked to orders.', 'REFUND_ALLOCATION_REQUIRED');
+          }
+          const uniqueAllocationIds = new Set(allocations.map(item => item.paymentAllocationId));
+          if (uniqueAllocationIds.size !== allocations.length) {
+            throw new PaymentDomainError('A payment allocation can appear only once in a refund.', 'INVALID_REFUND_ALLOCATION');
+          }
+          const requestedTotal = allocations.reduce((sum, item) => {
+            if (!/^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$/.test(item.amount)) {
+              throw new PaymentDomainError('Refund allocation amount is invalid.', 'INVALID_PAYMENT_AMOUNT');
+            }
+            const value = new Prisma.Decimal(item.amount);
+            if (!value.isFinite() || value.lte(0)) {
+              throw new PaymentDomainError('Refund allocation amount must be positive.', 'INVALID_PAYMENT_AMOUNT');
+            }
+            return sum.plus(value);
+          }, new Prisma.Decimal(0));
+          if (!requestedTotal.equals(amount)) {
+            throw new PaymentDomainError('Refund allocations must add up exactly to the refund amount.', 'INVALID_REFUND_ALLOCATION');
+          }
+          for (const item of allocations) {
+            const source = sourceAllocations.find(allocation => allocation.id === item.paymentAllocationId);
+            if (!source) {
+              throw new PaymentDomainError('Refund allocation does not belong to this payment.', 'INVALID_REFUND_ALLOCATION');
+            }
+            if (source.amountUnit !== payment.amountUnit) {
+              throw new PaymentDomainError('Refund allocation unit does not match the source payment.', 'INVALID_REFUND_ALLOCATION');
+            }
+            const prior = await tx.refundAllocation.aggregate({
+              where: {
+                shopId,
+                paymentAllocationId: source.id,
+                refund: { is: { status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] } } },
+              },
+              _sum: { amount: true },
+            });
+            const reserved = prior._sum.amount ?? new Prisma.Decimal(0);
+            if (reserved.plus(item.amount).greaterThan(source.allocatedAmount)) {
+              throw new PaymentDomainError('Refund allocation exceeds the remaining amount allocated to this order.', 'REFUND_EXCEEDS_CAPTURED');
+            }
+          }
+        } else if (allocations.length > 0) {
+          throw new PaymentDomainError('Refund allocations were supplied for a payment with no order allocations.', 'INVALID_REFUND_ALLOCATION');
         }
 
         const priorRefunds = await tx.refund.aggregate({
@@ -401,7 +449,7 @@ export class PaymentsService {
           throw new PaymentDomainError('Refund amount exceeds the captured amount remaining.', 'REFUND_EXCEEDS_CAPTURED');
         }
 
-        return tx.refund.create({
+        const refund = await tx.refund.create({
           data: {
             shopId,
             paymentId,
@@ -414,6 +462,24 @@ export class PaymentsService {
             requestedBy: actorId,
             status: RefundStatus.REQUESTED,
           },
+        });
+        if (allocations.length > 0) {
+          await tx.refundAllocation.createMany({
+            data: allocations.map(item => {
+              const source = sourceAllocations.find(allocation => allocation.id === item.paymentAllocationId)!;
+              return {
+                shopId,
+                refundId: refund.id,
+                paymentAllocationId: source.id,
+                amount: new Prisma.Decimal(item.amount),
+                amountUnit: source.amountUnit,
+              };
+            }),
+          });
+        }
+        return tx.refund.findFirstOrThrow({
+          where: { id: refund.id, shopId },
+          include: { allocations: true },
         });
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {
