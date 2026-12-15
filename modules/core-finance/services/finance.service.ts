@@ -25,7 +25,8 @@ export class FinanceService {
       if (entry.debit > 0 && entry.credit > 0) {
         throw new InvalidEntrySideError();
       }
-      if (!Number.isSafeInteger(entry.debit) || !Number.isSafeInteger(entry.credit)) {
+      if (!Number.isSafeInteger(entry.debit) || !Number.isSafeInteger(entry.credit) ||
+          entry.debit < 0 || entry.credit < 0) {
         throw new RangeError('Journal amounts must be non-negative safe integers');
       }
       totalDebit = totalDebit.plus(entry.debit);
