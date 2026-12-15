@@ -203,11 +203,14 @@ export class FinanceService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  async setFiscalPeriodStatus(shopId: string, periodId: string, userId: string, status: 'OPEN' | 'CLOSED') {
+  async setFiscalPeriodStatus(shopId: string, periodId: string, userId: string, status: 'OPEN' | 'CLOSED', reopenReason?: string) {
     return this.prisma.$transaction(async tx => {
       const period = await tx.fiscalPeriod.findFirst({ where: { id: periodId, shopId }, include: { fiscalYear: { select: { status: true } } } });
       if (!period) throw new DomainError('Fiscal period not found.', 'FISCAL_PERIOD_NOT_FOUND');
       if (period.status === status) return period;
+      if (status === 'OPEN' && (!reopenReason || reopenReason.trim().length < 8 || reopenReason.trim().length > 500)) {
+        throw new DomainError('A reopening reason between 8 and 500 characters is required.', 'INVALID_REOPEN_REASON');
+      }
       if (status === 'OPEN' && period.fiscalYear.status !== 'OPEN') {
         throw new DomainError('A period cannot be opened while its fiscal year is closed.', 'FISCAL_YEAR_CLOSED');
       }
@@ -225,7 +228,7 @@ export class FinanceService {
       if (overlap) throw new DomainError('Another open period overlaps this period.', 'OPEN_PERIOD_OVERLAP');
       return tx.fiscalPeriod.update({
         where: { id: periodId },
-        data: { status: 'OPEN', openedAt: new Date(), closedAt: null, closedBy: null, reopenedAt: new Date(), reopenedBy: userId, reopenReason: 'Reopened by authorized user' },
+        data: { status: 'OPEN', openedAt: new Date(), closedAt: null, closedBy: null, reopenedAt: new Date(), reopenedBy: userId, reopenReason: reopenReason!.trim() },
       });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
