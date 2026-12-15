@@ -77,6 +77,10 @@ export const paymentsRouter = router({
       amount: amountSchema,
       reason: z.string().trim().min(3).max(500),
       idempotencyKey: z.string().trim().min(8).max(128),
+      allocations: z.array(z.object({
+        paymentAllocationId: z.string().min(1),
+        amount: amountSchema,
+      })).max(100).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       try {
@@ -87,6 +91,7 @@ export const paymentsRouter = router({
           input.amount,
           input.reason,
           input.idempotencyKey,
+          input.allocations,
         );
       } catch (error) {
         mapPaymentError(error);
