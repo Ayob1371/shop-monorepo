@@ -328,3 +328,94 @@ it('requires explicit order allocation details before refunding a payment linked
     'SHOP_A', 'USER_A', 'PAYMENT_LINKED', '25.00', 'Customer return', 'refund-allocation-required-1',
   )).rejects.toMatchObject({ code: 'REFUND_ALLOCATION_REQUIRED' });
 });
+\n
+  it('completes a refund once, posts an idempotent treasury payment, and recalculates the order net of refunds', async () => {
+    const orderUpdate = vi.fn().mockResolvedValue({});
+    const refund = {
+      id: 'REFUND_COMPLETE_1',
+      shopId: 'SHOP_A',
+      paymentId: 'PAYMENT_1',
+      amount: new Prisma.Decimal('25.00'),
+      amountUnit: 'TOMAN',
+      currencyCode: 'IRR',
+      reason: 'Customer return',
+      status: 'REQUESTED',
+      payment: {
+        id: 'PAYMENT_1',
+        amount: new Prisma.Decimal('100.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        financialAccountId: 'CASH_1',
+        allocations: [{
+          id: 'PAYMENT_ALLOCATION_1',
+          orderId: 'ORDER_1',
+          allocatedAmount: new Prisma.Decimal('100.00'),
+          amountUnit: 'TOMAN',
+        }],
+      },
+      allocations: [{
+        paymentAllocationId: 'PAYMENT_ALLOCATION_1',
+        amount: new Prisma.Decimal('25.00'),
+        amountUnit: 'TOMAN',
+        paymentAllocation: { id: 'PAYMENT_ALLOCATION_1', orderId: 'ORDER_1', amountUnit: 'TOMAN' },
+      }],
+    };
+    const tx = {
+      refund: {
+        findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
+        findFirstOrThrow: vi.fn().mockResolvedValue({ ...refund, status: 'COMPLETED' }),
+      },
+      financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1' }) },
+      treasuryMovement: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'MOVEMENT_REFUND_1' }),
+      },
+      payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      paymentAllocation: {
+        aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
+      },
+      refundAllocation: {
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
+      },
+      order: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'ORDER_1',
+          total: new Prisma.Decimal('100.00'),
+          currencyCode: 'IRR',
+          amountUnit: 'TOMAN',
+        }),
+        update: orderUpdate,
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await service.completeRefund('SHOP_A', 'REFUND_COMPLETE_1', 'USER_A');
+
+    expect(tx.treasuryMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        movementType: 'PAY',
+        fromFinancialAccountId: 'CASH_1',
+        amount: refund.amount,
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        referenceType: 'REFUND',
+        referenceId: 'REFUND_COMPLETE_1',
+        idempotencyKey: 'refund-completion:REFUND_COMPLETE_1',
+        status: 'POSTED',
+      }),
+    });
+    expect(tx.payment.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { status: 'PARTIALLY_REFUNDED' },
+    }));
+    expect(orderUpdate).toHaveBeenCalledWith({
+      where: { id: 'ORDER_1' },
+      data: { paymentStatus: 'PARTIALLY_PAID' },
+    });
+  });
+

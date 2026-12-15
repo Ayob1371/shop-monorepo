@@ -495,6 +495,193 @@ export class PaymentsService {
     }
   }
 
+
+  async completeRefund(shopId: string, refundId: string, actorId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const refund = await tx.refund.findFirst({
+        where: { id: refundId, shopId },
+        include: {
+          payment: { include: { allocations: true } },
+          allocations: { include: { paymentAllocation: true } },
+        },
+      });
+      if (!refund) {
+        throw new PaymentDomainError('Refund was not found.', 'PAYMENT_NOT_FOUND');
+      }
+      if (refund.status === RefundStatus.COMPLETED) return refund;
+      if (refund.status !== RefundStatus.REQUESTED && refund.status !== RefundStatus.PENDING) {
+        throw new PaymentDomainError('Only requested or pending refunds can be completed.', 'INVALID_PAYMENT_STATE');
+      }
+
+      const payment = refund.payment;
+      if (!payment.financialAccountId) {
+        throw new PaymentDomainError('The source payment has no financial account for the refund.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
+      }
+      if (payment.currencyCode !== refund.currencyCode || payment.amountUnit !== refund.amountUnit) {
+        throw new PaymentDomainError('Refund currency or amount unit does not match its source payment.', 'INVALID_REFUND_ALLOCATION');
+      }
+      if (payment.status !== PaymentRecordStatus.CAPTURED &&
+          payment.status !== PaymentRecordStatus.PARTIALLY_REFUNDED) {
+        throw new PaymentDomainError('The source payment is not in a refundable captured state.', 'INVALID_PAYMENT_STATE');
+      }
+
+      const account = await tx.financialAccount.findFirst({
+        where: {
+          id: payment.financialAccountId,
+          shopId,
+          isActive: true,
+          currencyCode: refund.currencyCode,
+        },
+      });
+      if (!account) {
+        throw new PaymentDomainError('The source financial account is not active for this shop and currency.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
+      }
+
+      if (payment.allocations.length > 0) {
+        if (refund.allocations.length === 0) {
+          throw new PaymentDomainError('A refund linked to orders must contain order allocation details.', 'REFUND_ALLOCATION_REQUIRED');
+        }
+        const allocationTotal = refund.allocations.reduce((sum, item) => {
+          if (!payment.allocations.some(source => source.id === item.paymentAllocationId)) {
+            throw new PaymentDomainError('Refund allocation does not belong to the source payment.', 'INVALID_REFUND_ALLOCATION');
+          }
+          if (item.amountUnit !== item.paymentAllocation.amountUnit ||
+              item.amountUnit !== payment.amountUnit) {
+            throw new PaymentDomainError('Refund allocation unit does not match the source payment allocation.', 'INVALID_REFUND_ALLOCATION');
+          }
+          return sum.plus(item.amount);
+        }, new Prisma.Decimal(0));
+        if (!allocationTotal.equals(refund.amount)) {
+          throw new PaymentDomainError('Refund allocations must equal the refund amount before completion.', 'INVALID_REFUND_ALLOCATION');
+        }
+      } else if (refund.allocations.length > 0) {
+        throw new PaymentDomainError('Refund allocations exist without source payment allocations.', 'INVALID_REFUND_ALLOCATION');
+      }
+
+      const transitioned = await tx.refund.updateMany({
+        where: { id: refund.id, shopId, status: { in: [RefundStatus.REQUESTED, RefundStatus.PENDING] } },
+        data: { status: RefundStatus.COMPLETED, completedAt: new Date() },
+      });
+      if (transitioned.count !== 1) {
+        const latest = await tx.refund.findFirst({ where: { id: refund.id, shopId } });
+        if (latest?.status === RefundStatus.COMPLETED) return latest;
+        throw new PaymentDomainError('Refund state changed before completion.', 'INVALID_PAYMENT_STATE');
+      }
+
+      const movementKey = 'refund-completion:' + refund.id;
+      const existingMovement = await tx.treasuryMovement.findFirst({
+        where: { shopId, idempotencyKey: movementKey },
+      });
+      if (existingMovement) {
+        if (existingMovement.movementType !== TreasuryMovementType.PAY ||
+            existingMovement.fromFinancialAccountId !== account.id ||
+            !new Prisma.Decimal(existingMovement.amount).equals(refund.amount) ||
+            existingMovement.currencyCode !== refund.currencyCode ||
+            existingMovement.amountUnit !== refund.amountUnit ||
+            existingMovement.referenceType !== 'REFUND' ||
+            existingMovement.referenceId !== refund.id) {
+          throw new PaymentDomainError('An incompatible treasury movement already uses this refund key.', 'INVALID_PAYMENT_STATE');
+        }
+      } else {
+        await tx.treasuryMovement.create({
+          data: {
+            shopId,
+            movementType: TreasuryMovementType.PAY,
+            fromFinancialAccountId: account.id,
+            amount: refund.amount,
+            amountUnit: refund.amountUnit,
+            currencyCode: refund.currencyCode,
+            referenceType: 'REFUND',
+            referenceId: refund.id,
+            idempotencyKey: movementKey,
+            status: TreasuryMovementStatus.POSTED,
+            reason: 'Completed refund: ' + refund.reason,
+            createdBy: actorId,
+            occurredAt: new Date(),
+            postedAt: new Date(),
+          },
+        });
+      }
+
+      const completedRefunds = await tx.refund.aggregate({
+        where: { shopId, paymentId: payment.id, status: RefundStatus.COMPLETED },
+        _sum: { amount: true },
+      });
+      const refundedAmount = completedRefunds._sum.amount ?? new Prisma.Decimal(0);
+      await tx.payment.updateMany({
+        where: {
+          id: payment.id,
+          shopId,
+          status: { in: [PaymentRecordStatus.CAPTURED, PaymentRecordStatus.PARTIALLY_REFUNDED] },
+        },
+        data: {
+          status: refundedAmount.greaterThanOrEqualTo(payment.amount)
+            ? PaymentRecordStatus.REFUNDED
+            : PaymentRecordStatus.PARTIALLY_REFUNDED,
+        },
+      });
+
+      const affectedOrderIds = [...new Set(refund.allocations.map(item => item.paymentAllocation.orderId))];
+      for (const orderId of affectedOrderIds) {
+        const order = await tx.order.findFirst({
+          where: { id: orderId, shopId },
+          select: { id: true, total: true, currencyCode: true, amountUnit: true },
+        });
+        if (!order || order.currencyCode !== payment.currencyCode || order.amountUnit !== payment.amountUnit) {
+          throw new PaymentDomainError('An affected order has a different or unknown currency unit.', 'INVALID_REFUND_ALLOCATION');
+        }
+
+        const capturedAllocations = await tx.paymentAllocation.aggregate({
+          where: {
+            shopId,
+            orderId,
+            amountUnit: order.amountUnit,
+            payment: {
+              is: {
+                status: {
+                  in: [
+                    PaymentRecordStatus.CAPTURED,
+                    PaymentRecordStatus.PARTIALLY_REFUNDED,
+                    PaymentRecordStatus.REFUNDED,
+                  ],
+                },
+              },
+            },
+          },
+          _sum: { allocatedAmount: true },
+        });
+        const completedOrderRefunds = await tx.refundAllocation.aggregate({
+          where: {
+            shopId,
+            paymentAllocation: { is: { orderId } },
+            refund: { is: { status: RefundStatus.COMPLETED } },
+          },
+          _sum: { amount: true },
+        });
+        const grossPaid = capturedAllocations._sum.allocatedAmount ?? new Prisma.Decimal(0);
+        const netPaid = Prisma.Decimal.max(
+          grossPaid.minus(completedOrderRefunds._sum.amount ?? new Prisma.Decimal(0)),
+          new Prisma.Decimal(0),
+        );
+        await tx.order.update({
+          where: { id: orderId },
+          data: {
+            paymentStatus: netPaid.isZero()
+              ? OrderPaymentStatus.UNPAID
+              : netPaid.greaterThanOrEqualTo(order.total)
+                ? OrderPaymentStatus.PAID
+                : OrderPaymentStatus.PARTIALLY_PAID,
+          },
+        });
+      }
+
+      return tx.refund.findFirstOrThrow({
+        where: { id: refund.id, shopId },
+        include: { allocations: true },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async getById(shopId: string, paymentId: string) {
     const payment = await this.prisma.payment.findFirst({
       where: { id: paymentId, shopId },

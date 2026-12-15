@@ -98,6 +98,21 @@ export const paymentsRouter = router({
       }
     }),
 
+
+  completeRefund: scopedProcedure('payments:refund')
+    .input(z.object({ refundId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await paymentsService.completeRefund(
+          requireShopId(ctx.user.shopId),
+          input.refundId,
+          ctx.user.id,
+        );
+      } catch (error) {
+        mapPaymentError(error);
+      }
+    }),
+
   getById: scopedProcedure('payments:read')
     .input(z.object({ paymentId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
