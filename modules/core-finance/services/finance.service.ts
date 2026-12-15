@@ -181,11 +181,36 @@ export class FinanceService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
+  async setFiscalYearStatus(shopId: string, fiscalYearId: string, userId: string, status: 'OPEN' | 'CLOSED') {
+    return this.prisma.$transaction(async tx => {
+      const year = await tx.fiscalYear.findFirst({
+        where: { id: fiscalYearId, shopId },
+        include: { periods: { select: { status: true } } },
+      });
+      if (!year) throw new DomainError('Fiscal year not found.', 'FISCAL_YEAR_NOT_FOUND');
+      if (year.status === status) return year;
+      if (status === 'CLOSED' && year.periods.some(period => period.status === 'OPEN')) {
+        throw new DomainError('All fiscal periods must be closed before closing the fiscal year.', 'OPEN_FISCAL_PERIODS');
+      }
+      const now = new Date();
+      return tx.fiscalYear.update({
+        where: { id: fiscalYearId },
+        data: status === 'CLOSED'
+          ? { status, closedAt: now, closedBy: userId }
+          : { status, openedAt: now, closedAt: null, closedBy: null },
+        include: { periods: { orderBy: { periodNo: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async setFiscalPeriodStatus(shopId: string, periodId: string, userId: string, status: 'OPEN' | 'CLOSED') {
     return this.prisma.$transaction(async tx => {
-      const period = await tx.fiscalPeriod.findFirst({ where: { id: periodId, shopId } });
+      const period = await tx.fiscalPeriod.findFirst({ where: { id: periodId, shopId }, include: { fiscalYear: { select: { status: true } } } });
       if (!period) throw new DomainError('Fiscal period not found.', 'FISCAL_PERIOD_NOT_FOUND');
       if (period.status === status) return period;
+      if (status === 'OPEN' && period.fiscalYear.status !== 'OPEN') {
+        throw new DomainError('A period cannot be opened while its fiscal year is closed.', 'FISCAL_YEAR_CLOSED');
+      }
       if (status === 'CLOSED') {
         // Closing a period is allowed after posting; future postings are blocked by status.
         return tx.fiscalPeriod.update({
