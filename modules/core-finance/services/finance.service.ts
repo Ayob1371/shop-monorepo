@@ -129,6 +129,16 @@ export class FinanceService {
     return FinanceMapper.toVoucherDTO(posted);
   }
 
+  async getDraftVouchers(shopId: string): Promise<JournalVoucherDTO[]> {
+    const vouchers = await this.prisma.journalVoucher.findMany({
+      where: { shopId, status: 'DRAFT', amountUnit: { not: null } },
+      include: { entries: true },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      take: 50,
+    });
+    return vouchers.map(voucher => FinanceMapper.toVoucherDTO(voucher));
+  }
+
   async getPostingAccounts(shopId: string): Promise<Array<{ accountCode: string; accountName: string; type: string }>> {
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { shopId, isActive: true, allowPosting: true, archivedAt: null },
