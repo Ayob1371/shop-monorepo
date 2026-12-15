@@ -65,11 +65,13 @@ export const financeRouter = router({
     }),
 
   setFiscalPeriodStatus: scopedProcedure('finance:accounts:manage')
-    .input(z.object({ periodId: z.string().min(1), status: z.enum(['OPEN', 'CLOSED']) }))
+    .input(z.object({ periodId: z.string().min(1), status: z.enum(['OPEN', 'CLOSED']), reopenReason: z.string().trim().min(8).max(500).optional() }).superRefine((input, ctx) => {
+      if (input.status === 'OPEN' && !input.reopenReason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'برای بازگشایی دوره، دلیل معتبر الزامی است.', path: ['reopenReason'] });
+    }))
     .mutation(async ({ ctx, input }) => {
       try {
         return await financeService.setFiscalPeriodStatus(
-          requireShopId(ctx.user.shopId), input.periodId, ctx.user.id, input.status,
+          requireShopId(ctx.user.shopId), input.periodId, ctx.user.id, input.status, input.reopenReason,
         );
       } catch (error) { mapFinanceError(error); }
     }),
