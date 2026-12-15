@@ -261,7 +261,44 @@ export class PaymentsService {
       if (!payment) {
         throw new PaymentDomainError('Payment was not found.', 'PAYMENT_NOT_FOUND');
       }
+      const movementKey = 'payment-capture:' + payment.id;
+      const existingMovement = await tx.treasuryMovement.findFirst({
+        where: { shopId, idempotencyKey: movementKey },
+        select: {
+          id: true,
+          status: true,
+          movementType: true,
+          fromFinancialAccountId: true,
+          toFinancialAccountId: true,
+          amount: true,
+          amountUnit: true,
+          currencyCode: true,
+          referenceType: true,
+          referenceId: true,
+        },
+      });
+      const assertCaptureMovementMatches = (movement: typeof existingMovement) => {
+        if (
+          !movement ||
+          movement.status !== TreasuryMovementStatus.POSTED ||
+          movement.movementType !== TreasuryMovementType.RECEIVE ||
+          movement.fromFinancialAccountId !== null ||
+          movement.toFinancialAccountId !== payment.financialAccountId ||
+          !movement.amount.equals(payment.amount) ||
+          movement.amountUnit !== payment.amountUnit ||
+          movement.currencyCode !== payment.currencyCode ||
+          movement.referenceType !== 'PAYMENT' ||
+          movement.referenceId !== payment.id
+        ) {
+          throw new PaymentDomainError(
+            'Payment capture has no matching posted treasury movement.',
+            'INVALID_PAYMENT_STATE',
+          );
+        }
+      };
+
       if (payment.status === PaymentRecordStatus.CAPTURED) {
+        assertCaptureMovementMatches(existingMovement);
         return payment;
       }
       if (payment.status !== PaymentRecordStatus.PENDING) {
@@ -294,18 +331,17 @@ export class PaymentsService {
         throw new PaymentDomainError('Destination financial account is not active for this shop.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
       }
 
+      if (existingMovement) {
+        assertCaptureMovementMatches(existingMovement);
+      }
+
       const captured = await tx.payment.update({
         where: { id: payment.id },
         data: { status: PaymentRecordStatus.CAPTURED, capturedAt: new Date() },
         include: { allocations: true, attempts: true, refunds: true },
       });
 
-      const movementKey = 'payment-capture:' + payment.id;
-      const movementExists = await tx.treasuryMovement.findFirst({
-        where: { shopId, idempotencyKey: movementKey },
-        select: { id: true },
-      });
-      if (!movementExists) {
+      if (!existingMovement) {
         await tx.treasuryMovement.create({
           data: {
             shopId,
