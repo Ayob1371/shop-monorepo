@@ -40,7 +40,7 @@ export function AccountingView() {
   });
   const createVoucher = trpc.finance.createVoucher.useMutation({
     onSuccess: async () => {
-      setFormMessage('سند با موفقیت ثبت شد.');
+      setFormMessage('پیش‌نویس سند ذخیره شد؛ پس از انتخاب دوره مالی باز و قطعی‌سازی، وارد دفترکل می‌شود.');
       setDescription('');
       setReference('');
       setEntries([
@@ -112,7 +112,7 @@ export function AccountingView() {
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-teal-900 text-amber-200"><BookOpen size={23} /></span>
               <div>
                 <h1 className="text-2xl font-extrabold text-slate-900">حسابداری و دفترکل</h1>
-                <p className="mt-1 text-sm text-slate-500">ثبت سند دستی و مرور تراز آزمایشی فروشگاه</p>
+                <p className="mt-1 text-sm text-slate-500">ثبت پیش‌نویس سند و مرور تراز آزمایشی فروشگاه</p>
               </div>
             </div>
           </div>
@@ -138,7 +138,7 @@ export function AccountingView() {
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div><h2 className="text-lg font-extrabold text-slate-900">ثبت سند حسابداری</h2><p className="mt-1 text-xs text-slate-500">ثبت سند دوطرفه با کنترل توازن قبل از ارسال به سرور</p></div>
+            <div><h2 className="text-lg font-extrabold text-slate-900">ثبت پیش‌نویس سند حسابداری</h2><p className="mt-1 text-xs text-slate-500">ذخیره پیش‌نویس؛ قطعی‌سازی فقط در دوره مالی باز انجام می‌شود</p></div>
             <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800">سند دستی</span>
           </div>
 
@@ -179,7 +179,7 @@ export function AccountingView() {
                 <div className="flex flex-wrap gap-4 text-sm font-bold"><span className="text-slate-600">بدهکار: {formatAmount(debitTotal)} {unitLabel}</span><span className="text-slate-600">بستانکار: {formatAmount(creditTotal)} {unitLabel}</span><span className={balanced ? 'text-teal-700' : 'text-rose-700'}>{balanced ? 'سند تراز است' : 'سند تراز نیست'}</span></div>
               </div>
               {formMessage && <p role="status" className={createVoucher.isError ? 'mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700' : 'mt-4 rounded-xl bg-teal-50 p-3 text-sm text-teal-800'}>{formMessage}</p>}
-              <div className="mt-5 flex justify-end"><button type="button" onClick={submitVoucher} disabled={!balanced || !voucherDate || createVoucher.isPending || !accounts.data?.length} className="rounded-xl bg-teal-900 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40">{createVoucher.isPending ? 'در حال ثبت…' : 'ثبت سند حسابداری'}</button></div>
+              <div className="mt-5 flex justify-end"><button type="button" onClick={submitVoucher} disabled={!balanced || !voucherDate || createVoucher.isPending || !accounts.data?.length} className="rounded-xl bg-teal-900 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40">{createVoucher.isPending ? 'در حال ثبت…' : 'ذخیره پیش‌نویس سند'}</button></div>
             </>
           )}
         </section>
