@@ -129,6 +129,74 @@ export class FinanceService {
     return FinanceMapper.toVoucherDTO(posted);
   }
 
+  async listFiscalYears(shopId: string) {
+    return this.prisma.fiscalYear.findMany({
+      where: { shopId },
+      include: { periods: { orderBy: { periodNo: 'asc' } } },
+      orderBy: { startsOn: 'desc' },
+    });
+  }
+
+  async createFiscalYear(input: {
+    code: string; name: string; startsOn: Date; endsOn: Date;
+    periods: Array<{ periodNo: number; name: string; startsOn: Date; endsOn: Date }>;
+  }, shopId: string) {
+    if (input.endsOn <= input.startsOn || input.periods.length === 0) {
+      throw new DomainError('Fiscal year and periods must have valid non-empty date ranges.', 'INVALID_FISCAL_RANGE');
+    }
+    const periods = [...input.periods].sort((a, b) => a.startsOn.getTime() - b.startsOn.getTime());
+    for (let i = 0; i < periods.length; i++) {
+      const p = periods[i];
+      if (p.endsOn <= p.startsOn || p.startsOn < input.startsOn || p.endsOn > input.endsOn ||
+          (i > 0 && periods[i - 1].endsOn > p.startsOn)) {
+        throw new DomainError('Periods must be valid, contained in the fiscal year, and non-overlapping.', 'INVALID_FISCAL_PERIODS');
+      }
+    }
+    return this.prisma.$transaction(async tx => {
+      const overlap = await tx.fiscalYear.findFirst({
+        where: { shopId, startsOn: { lt: input.endsOn }, endsOn: { gt: input.startsOn } },
+        select: { id: true },
+      });
+      if (overlap) throw new DomainError('This fiscal year overlaps an existing fiscal year.', 'FISCAL_YEAR_OVERLAP');
+      return tx.fiscalYear.create({
+        data: {
+          shopId, code: input.code, name: input.name,
+          startsOn: input.startsOn, endsOn: input.endsOn, status: 'OPEN',
+          periods: { create: periods.map(p => ({
+            shopId, periodNo: p.periodNo, name: p.name,
+            startsOn: p.startsOn, endsOn: p.endsOn, status: 'CLOSED',
+          })) },
+        },
+        include: { periods: { orderBy: { periodNo: 'asc' } } },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async setFiscalPeriodStatus(shopId: string, periodId: string, userId: string, status: 'OPEN' | 'CLOSED') {
+    return this.prisma.$transaction(async tx => {
+      const period = await tx.fiscalPeriod.findFirst({ where: { id: periodId, shopId } });
+      if (!period) throw new DomainError('Fiscal period not found.', 'FISCAL_PERIOD_NOT_FOUND');
+      if (period.status === status) return period;
+      if (status === 'CLOSED') {
+        const postedCount = await tx.journalVoucher.count({ where: { shopId, fiscalPeriodId: periodId, status: 'POSTED' } });
+        // Closing a period is allowed after posting; future postings are blocked by status.
+        return tx.fiscalPeriod.update({
+          where: { id: periodId },
+          data: { status: 'CLOSED', closedAt: new Date(), closedBy: userId },
+        });
+      }
+      const overlap = await tx.fiscalPeriod.findFirst({
+        where: { shopId, id: { not: periodId }, status: 'OPEN', startsOn: { lt: period.endsOn }, endsOn: { gt: period.startsOn } },
+        select: { id: true },
+      });
+      if (overlap) throw new DomainError('Another open period overlaps this period.', 'OPEN_PERIOD_OVERLAP');
+      return tx.fiscalPeriod.update({
+        where: { id: periodId },
+        data: { status: 'OPEN', openedAt: new Date(), closedAt: null, closedBy: null, reopenedAt: new Date(), reopenedBy: userId, reopenReason: 'Reopened by authorized user' },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async getDraftVouchers(shopId: string): Promise<JournalVoucherDTO[]> {
     const vouchers = await this.prisma.journalVoucher.findMany({
       where: { shopId, status: 'DRAFT', amountUnit: { not: null } },
