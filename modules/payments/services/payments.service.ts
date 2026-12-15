@@ -363,7 +363,7 @@ export class PaymentsService {
     if (!cleanReason || !idempotencyKey.trim()) {
       throw new PaymentDomainError('Refund reason and idempotency key are required.', 'INVALID_PAYMENT_STATE');
     }
-    const requestHash = this.hash({ paymentId, amount: amount.toFixed(4), reason: cleanReason, allocations: allocations.map(item => ({ paymentAllocationId: item.paymentAllocationId, amount: new Prisma.Decimal(item.amount).toFixed(4) })).sort((a, b) => a.paymentAllocationId.localeCompare(b.paymentAllocationId)) });
+    const requestHash = this.hash({ paymentId, amount: amount.toFixed(4), reason: cleanReason, allocations: allocations.map(item => ({ paymentAllocationId: item.paymentAllocationId, amount: item.amount })).sort((a, b) => a.paymentAllocationId.localeCompare(b.paymentAllocationId)) });
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -477,6 +477,7 @@ export class PaymentsService {
             }),
           });
         }
+        if (allocations.length === 0) return refund;
         return tx.refund.findFirstOrThrow({
           where: { id: refund.id, shopId },
           include: { allocations: true },
