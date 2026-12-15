@@ -508,7 +508,26 @@ export class PaymentsService {
       if (!refund) {
         throw new PaymentDomainError('Refund was not found.', 'PAYMENT_NOT_FOUND');
       }
-      if (refund.status === RefundStatus.COMPLETED) return refund;
+      if (refund.status === RefundStatus.COMPLETED) {
+        const completedMovement = await tx.treasuryMovement.findFirst({
+          where: { shopId, idempotencyKey: 'refund-completion:' + refund.id },
+        });
+        if (!completedMovement ||
+            completedMovement.status !== TreasuryMovementStatus.POSTED ||
+            completedMovement.movementType !== TreasuryMovementType.PAY ||
+            completedMovement.fromFinancialAccountId !== refund.payment.financialAccountId ||
+            !new Prisma.Decimal(completedMovement.amount).equals(refund.amount) ||
+            completedMovement.currencyCode !== refund.currencyCode ||
+            completedMovement.amountUnit !== refund.amountUnit ||
+            completedMovement.referenceType !== 'REFUND' ||
+            completedMovement.referenceId !== refund.id) {
+          throw new PaymentDomainError(
+            'Completed refund is missing its matching posted treasury movement.',
+            'INVALID_PAYMENT_STATE',
+          );
+        }
+        return refund;
+      }
       if (refund.status !== RefundStatus.REQUESTED && refund.status !== RefundStatus.PENDING) {
         throw new PaymentDomainError('Only requested or pending refunds can be completed.', 'INVALID_PAYMENT_STATE');
       }
@@ -529,12 +548,11 @@ export class PaymentsService {
         where: {
           id: payment.financialAccountId,
           shopId,
-          isActive: true,
           currencyCode: refund.currencyCode,
         },
       });
       if (!account) {
-        throw new PaymentDomainError('The source financial account is not active for this shop and currency.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
+        throw new PaymentDomainError('The source financial account was not found for this shop and currency.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
       }
 
       if (payment.allocations.length > 0) {
@@ -573,7 +591,8 @@ export class PaymentsService {
         where: { shopId, idempotencyKey: movementKey },
       });
       if (existingMovement) {
-        if (existingMovement.movementType !== TreasuryMovementType.PAY ||
+        if (existingMovement.status !== TreasuryMovementStatus.POSTED ||
+            existingMovement.movementType !== TreasuryMovementType.PAY ||
             existingMovement.fromFinancialAccountId !== account.id ||
             !new Prisma.Decimal(existingMovement.amount).equals(refund.amount) ||
             existingMovement.currencyCode !== refund.currencyCode ||
@@ -666,11 +685,13 @@ export class PaymentsService {
         await tx.order.update({
           where: { id: orderId },
           data: {
-            paymentStatus: netPaid.isZero()
-              ? OrderPaymentStatus.UNPAID
-              : netPaid.greaterThanOrEqualTo(order.total)
-                ? OrderPaymentStatus.PAID
-                : OrderPaymentStatus.PARTIALLY_PAID,
+            paymentStatus: grossPaid.greaterThanOrEqualTo(order.total) && netPaid.isZero()
+              ? OrderPaymentStatus.REFUNDED
+              : netPaid.isZero()
+                ? OrderPaymentStatus.UNPAID
+                : netPaid.greaterThanOrEqualTo(order.total)
+                  ? OrderPaymentStatus.PAID
+                  : OrderPaymentStatus.PARTIALLY_PAID,
           },
         });
       }
