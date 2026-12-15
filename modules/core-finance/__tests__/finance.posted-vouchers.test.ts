@@ -11,10 +11,11 @@ describe('FinanceService posted voucher register', () => {
     await service.getPostedVouchers('SHOP_A');
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { shopId: 'SHOP_A', status: 'POSTED', amountUnit: { not: null } },
+      where: { shopId: 'SHOP_A', status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null } },
       include: {
         entries: { include: { account: { select: { code: true, name: true } } } },
         fiscalPeriod: { select: { name: true, periodNo: true } },
+        reversedBy: { select: { id: true, voucherNo: true, status: true } },
       },
       orderBy: [{ postedAt: 'desc' }, { date: 'desc' }],
       take: 100,
