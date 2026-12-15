@@ -322,10 +322,11 @@ export class FinanceService {
 
   async getPostedVouchers(shopId: string) {
     return this.prisma.journalVoucher.findMany({
-      where: { shopId, status: 'POSTED', amountUnit: { not: null } },
+      where: { shopId, status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null } },
       include: {
         entries: { include: { account: { select: { code: true, name: true } } } },
         fiscalPeriod: { select: { name: true, periodNo: true } },
+        reversedBy: { select: { id: true, voucherNo: true, status: true } },
       },
       orderBy: [{ postedAt: 'desc' }, { date: 'desc' }],
       take: 100,
