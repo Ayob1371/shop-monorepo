@@ -84,8 +84,9 @@ export class PaymentsService {
       description: input.description ?? null,
     });
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
         const existing = await tx.payment.findFirst({
           where: { shopId, idempotencyKey: input.idempotencyKey },
           include: { allocations: true, attempts: true, refunds: true },
@@ -553,17 +554,29 @@ export class PaymentsService {
           where: { id: refund.id, shopId },
           include: { allocations: true },
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const existing = await this.prisma.refund.findFirst({ where: { shopId, idempotencyKey } });
-        if (existing && existing.requestHash === requestHash) return existing;
-        if (existing) {
-          throw new PaymentDomainError('Refund idempotency key conflict.', 'IDEMPOTENCY_CONFLICT');
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          if (attempt < 2) {
+            await new Promise(resolve => setTimeout(resolve, 10 * (attempt + 1)));
+            continue;
+          }
+          throw new PaymentDomainError(
+            'The refund request conflicted with another transaction. Please retry.',
+            'INVALID_PAYMENT_STATE',
+          );
         }
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const existing = await this.prisma.refund.findFirst({ where: { shopId, idempotencyKey } });
+          if (existing && existing.requestHash === requestHash) return existing;
+          if (existing) {
+            throw new PaymentDomainError('Refund idempotency key conflict.', 'IDEMPOTENCY_CONFLICT');
+          }
+        }
+        throw error;
       }
-      throw error;
     }
+    throw new PaymentDomainError('Refund request could not be completed. Please retry.', 'INVALID_PAYMENT_STATE');
   }
 
 

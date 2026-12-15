@@ -596,6 +596,42 @@ it('marks an order fully refunded when its entire captured payment is returned',
   });
 
 
+it('retries serializable refund requests after a Prisma transaction conflict', async () => {
+  const createdRefund = { id: 'REFUND_RETRY', requestHash: 'retry-hash' };
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
+      create: vi.fn().mockResolvedValue(createdRefund),
+    },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_RETRY',
+        amount: new Prisma.Decimal('100.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [],
+      }),
+    },
+  };
+  const conflict = new Prisma.PrismaClientKnownRequestError('Serialization conflict', {
+    code: 'P2034',
+    clientVersion: 'test',
+  });
+  const transaction = vi.fn()
+    .mockRejectedValueOnce(conflict)
+    .mockImplementationOnce((callback: (client: unknown) => unknown) => callback(tx));
+  const prisma = { $transaction: transaction } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.requestRefund(
+    'SHOP_A', 'USER_A', 'PAYMENT_RETRY', '10.00', 'Retry after conflict', 'refund-retry-1',
+  )).resolves.toEqual(createdRefund);
+
+  expect(transaction).toHaveBeenCalledTimes(2);
+});
+
 it('accepts valid decimal amounts in refund allocations', async () => {
   const createdRefund = { id: 'REFUND_DECIMAL', amount: new Prisma.Decimal('12.3456') };
   const createMany = vi.fn().mockResolvedValue({ count: 1 });
