@@ -238,7 +238,7 @@ describe('PaymentsService', () => {
     const service = new PaymentsService(prisma);
 
     await expect(service.requestRefund(
-      'SHOP_A', 'USER_A', 'PAYMENT_1', '20.00', 'Customer return', 'refund-limit-001',
+      'SHOP_A', 'USER_A', 'PAYMENT_1', '20.01', 'Customer return', 'refund-limit-001',
     )).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_CAPTURED' });
 
     expect(tx.refund.aggregate).toHaveBeenCalledWith({
