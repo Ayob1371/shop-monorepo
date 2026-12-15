@@ -89,6 +89,74 @@ export class FinanceService {
     return FinanceMapper.toVoucherDTO(voucher);
   }
 
+  async reverseVoucher(input: { voucherId: string; date: Date; reason: string }, shopId: string, userId: string): Promise<JournalVoucherDTO> {
+    const reason = input.reason.trim();
+    if (reason.length < 8 || reason.length > 500) {
+      throw new DomainError('A reversal reason between 8 and 500 characters is required.', 'INVALID_REVERSAL_REASON');
+    }
+    if (!Number.isFinite(input.date.getTime())) {
+      throw new DomainError('A valid reversal date is required.', 'INVALID_REVERSAL_DATE');
+    }
+    try {
+      const reversal = await this.prisma.$transaction(async tx => {
+        const original = await tx.journalVoucher.findFirst({
+          where: { id: input.voucherId, shopId },
+          include: { entries: true },
+        });
+        if (!original) throw new AccountNotFoundError(input.voucherId);
+        if (original.status !== 'POSTED') {
+          throw new DomainError('Only a posted voucher can be reversed.', 'VOUCHER_NOT_POSTED');
+        }
+        if (!original.amountUnit) {
+          throw new DomainError('Voucher amount unit is unknown; it cannot be reversed.', 'UNKNOWN_AMOUNT_UNIT');
+        }
+        if (original.reversalOfId) {
+          throw new DomainError('A reversal voucher cannot itself be reversed.', 'INVALID_REVERSAL_TARGET');
+        }
+        const existing = await tx.journalVoucher.findFirst({
+          where: { shopId, reversalOfId: original.id },
+          select: { id: true },
+        });
+        if (existing) throw new DomainError('This voucher already has a reversal document.', 'VOUCHER_ALREADY_REVERSED');
+        if (original.entries.length < 2) {
+          throw new DomainError('A voucher must contain at least two entries.', 'INVALID_VOUCHER_ENTRIES');
+        }
+        const period = await tx.fiscalPeriod.findFirst({
+          where: { shopId, status: 'OPEN', startsOn: { lte: input.date }, endsOn: { gt: input.date } },
+          select: { id: true },
+        });
+        if (!period) throw new DomainError('No open fiscal period covers the reversal date.', 'NO_OPEN_FISCAL_PERIOD');
+        const voucherNo = `JVR-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        return tx.journalVoucher.create({
+          data: {
+            voucherNo, shopId, date: input.date,
+            description: `برگشت سند ${original.voucherNo}: ${reason}`,
+            reference: original.voucherNo,
+            status: 'DRAFT',
+            amountUnit: original.amountUnit,
+            reversalOfId: original.id,
+            reversalReason: reason,
+            createdBy: userId,
+            entries: {
+              create: original.entries.map(entry => ({
+                accountId: entry.accountId,
+                debit: entry.credit,
+                credit: entry.debit,
+              })),
+            },
+          },
+          include: { entries: true },
+        });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      return FinanceMapper.toVoucherDTO(reversal);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new DomainError('This voucher already has a reversal document.', 'VOUCHER_ALREADY_REVERSED');
+      }
+      throw error;
+    }
+  }
+
   async postVoucher(voucherId: string, shopId: string, userId: string): Promise<JournalVoucherDTO> {
     const posted = await this.prisma.$transaction(async (tx) => {
       const voucher = await tx.journalVoucher.findFirst({
@@ -121,6 +189,15 @@ export class FinanceService {
         where: { id: voucher.id, shopId, status: voucher.status },
         data: { status: 'POSTED', fiscalPeriodId: period.id, postedBy: userId, postedAt: new Date() },
       });
+      if (voucher.reversalOfId) {
+        const original = await tx.journalVoucher.updateMany({
+          where: { id: voucher.reversalOfId, shopId, status: 'POSTED' },
+          data: { status: 'REVERSED' },
+        });
+        if (original.count !== 1) {
+          throw new DomainError('Original voucher is no longer eligible for reversal.', 'REVERSAL_STATE_CONFLICT');
+        }
+      }
       if (result.count !== 1) {
         throw new DomainError('Voucher state changed; refresh and try again.', 'VOUCHER_STATE_CONFLICT');
       }
