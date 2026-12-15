@@ -1189,3 +1189,46 @@ it('recalculates only the order allocations included in a multi-order refund', a
     data: { paymentStatus: 'PARTIALLY_PAID' },
   });
 });
+
+it('rejects capture when an allocated order has an incompatible amount unit', async () => {
+  const payment = {
+    id: 'PAYMENT_MISMATCH',
+    shopId: 'SHOP_A',
+    method: 'CASH',
+    status: 'PENDING',
+    amount: new Prisma.Decimal('100.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    financialAccountId: 'CASH_1',
+    allocations: [{ id: 'ALLOC_1', orderId: 'ORDER_1', amountUnit: 'TOMAN' }],
+  };
+  const orderUpdate = vi.fn();
+  const tx = {
+    payment: {
+      findFirst: vi.fn().mockResolvedValue(payment),
+      update: vi.fn().mockResolvedValue({ ...payment, status: 'CAPTURED' }),
+    },
+    financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }) },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
+    },
+    order: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_1',
+        total: new Prisma.Decimal('100.00'),
+        currencyCode: 'IRR',
+        amountUnit: 'RIAL',
+      }),
+      update: orderUpdate,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.captureManual('SHOP_A', 'PAYMENT_MISMATCH', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+  expect(orderUpdate).not.toHaveBeenCalled();
+});

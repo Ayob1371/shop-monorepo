@@ -368,7 +368,12 @@ export class PaymentsService {
           where: { id: allocation.orderId, shopId },
           select: { id: true, total: true, amountUnit: true, currencyCode: true },
         });
-        if (!order || order.currencyCode !== payment.currencyCode || allocation.amountUnit !== order.amountUnit) continue;
+        if (!order || order.currencyCode !== payment.currencyCode || allocation.amountUnit !== order.amountUnit) {
+          throw new PaymentDomainError(
+            'A payment allocation references an order with an unknown or mismatched currency unit.',
+            'INVALID_PAYMENT_STATE',
+          );
+        }
 
         const paid = await tx.paymentAllocation.aggregate({
           where: {
