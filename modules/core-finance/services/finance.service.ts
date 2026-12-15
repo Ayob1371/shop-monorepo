@@ -243,6 +243,18 @@ export class FinanceService {
     return vouchers.map(voucher => FinanceMapper.toVoucherDTO(voucher));
   }
 
+  async getPostedVouchers(shopId: string) {
+    return this.prisma.journalVoucher.findMany({
+      where: { shopId, status: 'POSTED', amountUnit: { not: null } },
+      include: {
+        entries: { include: { account: { select: { code: true, name: true } } } },
+        fiscalPeriod: { select: { name: true, periodNo: true } },
+      },
+      orderBy: [{ postedAt: 'desc' }, { date: 'desc' }],
+      take: 100,
+    });
+  }
+
   async getPostingAccounts(shopId: string): Promise<Array<{ accountCode: string; accountName: string; type: string }>> {
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { shopId, isActive: true, allowPosting: true, archivedAt: null },
