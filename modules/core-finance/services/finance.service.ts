@@ -343,6 +343,85 @@ export class FinanceService {
     return accounts.map(account => ({ accountCode: account.code, accountName: account.name, type: account.type }));
   }
 
+  async getAccountLedger(shopId: string, accountId: string, dateFrom?: Date, dateTo?: Date) {
+    if (dateFrom && !Number.isFinite(dateFrom.getTime())) {
+      throw new DomainError('Invalid ledger start date.', 'INVALID_LEDGER_DATE_RANGE');
+    }
+    if (dateTo && !Number.isFinite(dateTo.getTime())) {
+      throw new DomainError('Invalid ledger end date.', 'INVALID_LEDGER_DATE_RANGE');
+    }
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      throw new DomainError('Ledger start date must not be after end date.', 'INVALID_LEDGER_DATE_RANGE');
+    }
+
+    const account = await this.prisma.chartOfAccount.findFirst({
+      where: { id: accountId, shopId },
+      select: { id: true, code: true, name: true, type: true },
+    });
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    const eligibleVoucher = {
+      shopId,
+      status: { in: ['POSTED', 'REVERSED'] as const },
+      amountUnit: { not: null },
+    };
+    let openingBalance = new Prisma.Decimal(0);
+    if (dateFrom) {
+      const opening = await this.prisma.ledgerEntry.aggregate({
+        where: { accountId, voucher: { ...eligibleVoucher, date: { lt: dateFrom } } },
+        _sum: { debit: true, credit: true },
+      });
+      openingBalance = new Prisma.Decimal(opening._sum.debit ?? 0).minus(opening._sum.credit ?? 0);
+    }
+
+    const entries = await this.prisma.ledgerEntry.findMany({
+      where: {
+        accountId,
+        voucher: {
+          ...eligibleVoucher,
+          ...(dateFrom || dateTo ? { date: { ...(dateFrom ? { gte: dateFrom } : {}), ...(dateTo ? { lte: dateTo } : {}) } } : {}),
+        },
+      },
+      include: {
+        voucher: {
+          select: {
+            id: true, voucherNo: true, date: true, description: true,
+            status: true, reversalOfId: true, reversalReason: true, amountUnit: true,
+          },
+        },
+      },
+      orderBy: [{ voucher: { date: 'asc' } }, { voucher: { voucherNo: 'asc' } }, { id: 'asc' }],
+    });
+
+    let runningBalance = openingBalance;
+    const rows = entries.map(entry => {
+      const debit = new Prisma.Decimal(entry.debit);
+      const credit = new Prisma.Decimal(entry.credit);
+      runningBalance = runningBalance.plus(debit).minus(credit);
+      return {
+        id: entry.id,
+        date: entry.voucher.date,
+        voucherId: entry.voucher.id,
+        voucherNo: entry.voucher.voucherNo,
+        description: entry.voucher.description,
+        voucherStatus: entry.voucher.status,
+        reversalOfId: entry.voucher.reversalOfId,
+        reversalReason: entry.voucher.reversalReason,
+        debit: debit.toNumber(),
+        credit: credit.toNumber(),
+        runningBalance: runningBalance.toNumber(),
+        amountUnit: entry.voucher.amountUnit,
+      };
+    });
+
+    return {
+      account,
+      openingBalance: openingBalance.toNumber(),
+      rows,
+      closingBalance: runningBalance.toNumber(),
+    };
+  }
+
   async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
     // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
     // سند اصلی پس از برگشت وضعیت REVERSED می‌گیرد، اما همچنان باید در دفترکل بماند؛
