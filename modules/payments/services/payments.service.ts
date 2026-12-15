@@ -846,12 +846,46 @@ export class PaymentsService {
           },
           _sum: { allocatedAmount: true },
         });
+        // A refund allocation with a different currency or an unknown
+        // denomination cannot be silently omitted from the order balance.
+        const ambiguousOrderRefund = await tx.refundAllocation.findFirst({
+          where: {
+            shopId,
+            paymentAllocation: { is: { orderId } },
+            OR: [
+              { amountUnit: null },
+              { amountUnit: { not: order.amountUnit } },
+              { refund: { is: { currencyCode: { not: order.currencyCode } } } },
+              ...(order.currencyCode === 'IRR'
+                ? [
+                    { refund: { is: { amountUnit: null } } },
+                    { refund: { is: { amountUnit: { not: order.amountUnit } } } },
+                  ]
+                : []),
+            ],
+            refund: { is: { status: RefundStatus.COMPLETED } },
+          },
+          select: { id: true },
+        });
+        if (ambiguousOrderRefund) {
+          throw new PaymentDomainError(
+            'Completed order refunds contain an unknown or inconsistent currency unit; audit them before recalculating the order balance.',
+            'INVALID_REFUND_ALLOCATION',
+          );
+        }
+
         const completedOrderRefunds = await tx.refundAllocation.aggregate({
           where: {
             shopId,
             amountUnit: order.amountUnit,
             paymentAllocation: { is: { orderId } },
-            refund: { is: { status: RefundStatus.COMPLETED } },
+            refund: {
+              is: {
+                status: RefundStatus.COMPLETED,
+                currencyCode: order.currencyCode,
+                amountUnit: order.amountUnit,
+              },
+            },
           },
           _sum: { amount: true },
         });
