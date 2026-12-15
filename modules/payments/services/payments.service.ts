@@ -262,7 +262,7 @@ export class PaymentsService {
         throw new PaymentDomainError('Payment was not found.', 'PAYMENT_NOT_FOUND');
       }
       const movementKey = 'payment-capture:' + payment.id;
-      const existingMovement = await tx.treasuryMovement.findFirst({
+      const findCaptureMovement = () => tx.treasuryMovement.findFirst({
         where: { shopId, idempotencyKey: movementKey },
         select: {
           id: true,
@@ -277,7 +277,7 @@ export class PaymentsService {
           referenceId: true,
         },
       });
-      const assertCaptureMovementMatches = (movement: typeof existingMovement) => {
+      const assertCaptureMovementMatches = (movement: Awaited<ReturnType<typeof findCaptureMovement>>) => {
         if (
           !movement ||
           movement.status !== TreasuryMovementStatus.POSTED ||
@@ -298,7 +298,7 @@ export class PaymentsService {
       };
 
       if (payment.status === PaymentRecordStatus.CAPTURED) {
-        assertCaptureMovementMatches(existingMovement);
+        assertCaptureMovementMatches(await findCaptureMovement());
         return payment;
       }
       if (payment.status !== PaymentRecordStatus.PENDING) {
@@ -331,6 +331,7 @@ export class PaymentsService {
         throw new PaymentDomainError('Destination financial account is not active for this shop.', 'FINANCIAL_ACCOUNT_NOT_FOUND');
       }
 
+      const existingMovement = await findCaptureMovement();
       if (existingMovement) {
         assertCaptureMovementMatches(existingMovement);
       }
