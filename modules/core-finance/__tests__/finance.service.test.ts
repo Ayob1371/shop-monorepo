@@ -73,7 +73,7 @@ describe('FinanceService journal vouchers', () => {
         { accountCode: '101', debit: 100, credit: 0 },
         { accountCode: '401', debit: 0, credit: 90 },
       ],
-    }, 'SHOP_A')).rejects.toMatchObject({ code: 'UNBALANCED_VOUCHER' });
+    }, 'SHOP_A', 'USER_A')).rejects.toMatchObject({ code: 'UNBALANCED_VOUCHER' });
   });
 
   it('rejects a one-line voucher before opening a database transaction', async () => {
@@ -82,7 +82,7 @@ describe('FinanceService journal vouchers', () => {
       date: new Date(),
       amountUnit: 'RIAL',
       entries: [{ accountCode: '101', debit: 100, credit: 0 }],
-    }, 'SHOP_A')).rejects.toThrow('at least two entries');
+    }, 'SHOP_A', 'USER_A')).rejects.toThrow('at least two entries');
   });
 
   it('rejects a row that debits and credits the same time', async () => {
@@ -94,7 +94,7 @@ describe('FinanceService journal vouchers', () => {
         { accountCode: '101', debit: 100, credit: 10 },
         { accountCode: '401', debit: 0, credit: 90 },
       ],
-    }, 'SHOP_A')).rejects.toMatchObject({ code: 'INVALID_ENTRY_SIDE' });
+    }, 'SHOP_A', 'USER_A')).rejects.toMatchObject({ code: 'INVALID_ENTRY_SIDE' });
   });
 
   it('rejects accounts that are not active posting accounts in the current shop', async () => {
@@ -107,7 +107,7 @@ describe('FinanceService journal vouchers', () => {
         { accountCode: '101', debit: 100, credit: 0 },
         { accountCode: '401', debit: 0, credit: 100 },
       ],
-    }, 'SHOP_A')).rejects.toMatchObject({ code: 'ACCOUNT_NOT_FOUND' });
+    }, 'SHOP_A', 'USER_A')).rejects.toMatchObject({ code: 'ACCOUNT_NOT_FOUND' });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -120,7 +120,7 @@ describe('FinanceService journal vouchers', () => {
         { accountCode: '101', debit: Math.floor(Number.MAX_SAFE_INTEGER / 10) + 1, credit: 0 },
         { accountCode: '401', debit: 0, credit: Math.floor(Number.MAX_SAFE_INTEGER / 10) + 1 },
       ],
-    }, 'SHOP_A')).rejects.toThrow(RangeError);
+    }, 'SHOP_A', 'USER_A')).rejects.toThrow(RangeError);
     expect(create).not.toHaveBeenCalled();
   });
 });
