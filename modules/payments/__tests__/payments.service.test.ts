@@ -266,6 +266,8 @@ describe('PaymentsService', () => {
         shopId: 'SHOP_A',
         paymentId: 'PAYMENT_1',
         status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] },
+        currencyCode: 'IRR',
+        amountUnit: 'TOMAN',
       },
       _sum: { amount: true },
     });
