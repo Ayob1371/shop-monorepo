@@ -34,3 +34,7 @@ export class DuplicateVoucherError extends DomainError {
     super(`Voucher number conflict (reference: ${reference}). Please retry.`, 'DUPLICATE_VOUCHER');
   }
 }
+
+export class InvalidVoucherStateError extends DomainError {
+  constructor() { super('Voucher is not in a postable state.', 'INVALID_VOUCHER_STATE'); }
+}
