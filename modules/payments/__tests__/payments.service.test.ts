@@ -519,6 +519,7 @@ it('completes a refund once, posts an idempotent treasury payment, and recalcula
         aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
       },
       refundAllocation: {
+        findFirst: vi.fn().mockResolvedValue(null),
         aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
       },
       order: {
@@ -609,6 +610,7 @@ it('marks an order fully refunded when its entire captured payment is returned',
         aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
       },
       refundAllocation: {
+        findFirst: vi.fn().mockResolvedValue(null),
         aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('100.00') } }),
       },
       order: {
@@ -1162,6 +1164,7 @@ it('recalculates only the order allocations included in a multi-order refund', a
       aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
     },
     refundAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
       aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
     },
     order: {
