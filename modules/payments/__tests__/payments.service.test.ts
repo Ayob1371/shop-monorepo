@@ -211,3 +211,91 @@ describe('PaymentsService', () => {
   });
 
 });
+
+  it('reserves requested, pending, and completed refunds against the captured payment amount', async () => {
+    const refundCreate = vi.fn();
+    const tx = {
+      refund: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        aggregate: vi.fn().mockResolvedValue({
+          _sum: { amount: new Prisma.Decimal('80.00') },
+        }),
+        create: refundCreate,
+      },
+      payment: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'PAYMENT_1',
+          amount: new Prisma.Decimal('100.00'),
+          amountUnit: 'TOMAN',
+          currencyCode: 'IRR',
+          status: 'CAPTURED',
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.requestRefund(
+      'SHOP_A', 'USER_A', 'PAYMENT_1', '20.00', 'Customer return', 'refund-limit-001',
+    )).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_CAPTURED' });
+
+    expect(tx.refund.aggregate).toHaveBeenCalledWith({
+      where: {
+        shopId: 'SHOP_A',
+        paymentId: 'PAYMENT_1',
+        status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] },
+      },
+      _sum: { amount: true },
+    });
+    expect(refundCreate).not.toHaveBeenCalled();
+  });
+
+  it('inherits currency and amount unit from the captured payment when requesting a refund', async () => {
+    const createdRefund = {
+      id: 'REFUND_1',
+      amount: new Prisma.Decimal('25.00'),
+      amountUnit: 'TOMAN',
+      currencyCode: 'IRR',
+      status: 'REQUESTED',
+    };
+    const refundCreate = vi.fn().mockResolvedValue(createdRefund);
+    const tx = {
+      refund: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('10.00') } }),
+        create: refundCreate,
+      },
+      payment: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'PAYMENT_1',
+          amount: new Prisma.Decimal('100.00'),
+          amountUnit: 'TOMAN',
+          currencyCode: 'IRR',
+          status: 'CAPTURED',
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    const service = new PaymentsService(prisma);
+
+    await expect(service.requestRefund(
+      'SHOP_A', 'USER_A', 'PAYMENT_1', '25.00', 'Customer return', 'refund-unit-001',
+    )).resolves.toEqual(createdRefund);
+
+    expect(refundCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        shopId: 'SHOP_A',
+        paymentId: 'PAYMENT_1',
+        amount: new Prisma.Decimal('25.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        requestedBy: 'USER_A',
+        status: 'REQUESTED',
+      }),
+    });
+  });
+
