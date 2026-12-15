@@ -24,8 +24,32 @@ export function AccountingView() {
     { accountCode: '', side: 'CREDIT', amount: '' },
   ]);
   const [formMessage, setFormMessage] = useState<string | null>(null);
+  const [fiscalCode, setFiscalCode] = useState('');
+  const [fiscalName, setFiscalName] = useState('');
+  const [fiscalStart, setFiscalStart] = useState('');
+  const [fiscalEnd, setFiscalEnd] = useState('');
+  const [periodName, setPeriodName] = useState('دوره اول');
+  const [periodStart, setPeriodStart] = useState('');
+  const [periodEnd, setPeriodEnd] = useState('');
+  const [periodDrafts, setPeriodDrafts] = useState<Array<{ periodNo: number; name: string; startsOn: string; endsOn: string }>>([]);
+  const [fiscalMessage, setFiscalMessage] = useState<string | null>(null);
+
 
   const utils = trpc.useUtils();
+  const fiscalYears = trpc.finance.listFiscalYears.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
+  const createFiscalYear = trpc.finance.createFiscalYear.useMutation({
+    onSuccess: async () => {
+      setFiscalMessage('سال مالی با موفقیت ایجاد شد.');
+      setFiscalCode(''); setFiscalName(''); setFiscalStart(''); setFiscalEnd('');
+      setPeriodDrafts([]); setPeriodName('دوره اول'); setPeriodStart(''); setPeriodEnd('');
+      await fiscalYears.refetch();
+    },
+    onError: error => setFiscalMessage(error.message || 'ایجاد سال مالی انجام نشد.'),
+  });
+  const setFiscalPeriodStatus = trpc.finance.setFiscalPeriodStatus.useMutation({
+    onSuccess: async () => { setFiscalMessage('وضعیت دوره مالی به‌روزرسانی شد.'); await fiscalYears.refetch(); },
+    onError: error => setFiscalMessage(error.message || 'تغییر وضعیت دوره انجام نشد.'),
+  });
   const trialBalance = trpc.finance.getTrialBalance.useQuery(undefined, {
     retry: 1,
     refetchOnWindowFocus: false,
@@ -126,7 +150,7 @@ export function AccountingView() {
           </div>
           <button
             type="button"
-            onClick={() => { void trialBalance.refetch(); void accounts.refetch(); void settings.refetch(); void drafts.refetch(); }}
+            onClick={() => { void trialBalance.refetch(); void accounts.refetch(); void settings.refetch(); void drafts.refetch(); void fiscalYears.refetch(); }}
             disabled={trialBalance.isFetching}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm disabled:opacity-50"
           >
@@ -136,6 +160,40 @@ export function AccountingView() {
 
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-950">
           <strong>یادآوری:</strong> مبالغ اسناد جدید در دفترکل به ریال ذخیره می‌شوند و واحد انتخابی فقط واحد ورود مبلغ است. اسناد قدیمی که واحدشان مشخص نیست عمداً وارد تراز جدید نمی‌شوند.
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4"><h2 className="text-lg font-extrabold text-slate-900">مدیریت سال‌ها و دوره‌های مالی</h2><p className="mt-1 text-xs leading-6 text-slate-500">تاریخ‌ها را وارد کنید. پایان هر بازه، مرز انحصاری است؛ بنابراین دوره بعد می‌تواند از همان تاریخ شروع شود.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-sm font-semibold">کد سال مالی<input value={fiscalCode} onChange={e=>setFiscalCode(e.target.value)} placeholder="۱۴۰۵" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"/></label>
+            <label className="text-sm font-semibold">عنوان سال مالی<input value={fiscalName} onChange={e=>setFiscalName(e.target.value)} placeholder="سال مالی ۱۴۰۵" className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"/></label>
+            <label className="text-sm font-semibold">شروع سال مالی<input type="date" value={fiscalStart} onChange={e=>setFiscalStart(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"/></label>
+            <label className="text-sm font-semibold">پایان سال مالی (انحصاری)<input type="date" value={fiscalEnd} onChange={e=>setFiscalEnd(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5"/></label>
+          </div>
+          <div className="mt-5 rounded-xl bg-slate-50 p-4">
+            <h3 className="font-bold text-slate-800">افزودن بازه دوره</h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm font-semibold">نام دوره<input value={periodName} onChange={e=>setPeriodName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"/></label>
+              <label className="text-sm font-semibold">شروع دوره<input type="date" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"/></label>
+              <label className="text-sm font-semibold">پایان دوره (انحصاری)<input type="date" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2"/></label>
+            </div>
+            <button type="button" onClick={() => {
+              if (!periodName.trim() || !periodStart || !periodEnd || periodEnd <= periodStart) { setFiscalMessage('نام و بازه معتبر برای دوره وارد کنید.'); return; }
+              setPeriodDrafts(current => [...current, { periodNo: current.length + 1, name: periodName.trim(), startsOn: periodStart, endsOn: periodEnd }]);
+              setPeriodName(''); setPeriodStart(''); setPeriodEnd('');
+              setFiscalMessage(null);
+            }} className="mt-3 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-bold">افزودن دوره به فهرست</button>
+            {periodDrafts.length > 0 && <div className="mt-3 space-y-2">{periodDrafts.map((p,i)=><div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><span>{p.periodNo}. {p.name}</span><span dir="ltr" className="text-xs text-slate-500">{p.startsOn} تا {p.endsOn}</span><button type="button" onClick={()=>setPeriodDrafts(current=>current.filter((_,index)=>index!==i).map((item,index)=>({...item,periodNo:index+1})))} className="text-rose-700">حذف</button></div>)}</div>}
+          </div>
+          {fiscalMessage && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{fiscalMessage}</p>}
+          <div className="mt-4 flex justify-end"><button type="button" disabled={createFiscalYear.isPending || !fiscalCode.trim() || !fiscalName.trim() || !fiscalStart || !fiscalEnd || fiscalEnd<=fiscalStart || !periodDrafts.length} onClick={()=>{
+            setFiscalMessage(null);
+            createFiscalYear.mutate({code:fiscalCode.trim(),name:fiscalName.trim(),startsOn:new Date(fiscalStart+'T12:00:00'),endsOn:new Date(fiscalEnd+'T12:00:00'),periods:periodDrafts.map(p=>({...p,startsOn:new Date(p.startsOn+'T12:00:00'),endsOn:new Date(p.endsOn+'T12:00:00')}))});
+          }} className="rounded-xl bg-teal-900 px-5 py-3 text-sm font-extrabold text-white disabled:opacity-40">{createFiscalYear.isPending?'در حال ایجاد…':'ایجاد سال و دوره‌های مالی'}</button></div>
+          <div className="mt-6 border-t border-slate-100 pt-5">
+            <h3 className="font-extrabold">سال‌های مالی ثبت‌شده</h3>
+            {fiscalYears.isLoading ? <p className="py-4 text-sm text-slate-500">در حال دریافت…</p> : fiscalYears.isError ? <p className="py-4 text-sm text-rose-700">دریافت سال‌های مالی ناموفق بود.</p> : !fiscalYears.data?.length ? <p className="py-4 text-sm text-slate-500">هنوز سال مالی تعریف نشده است.</p> : <div className="mt-3 space-y-4">{fiscalYears.data.map(year=><div key={year.id} className="rounded-xl border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2"><div><p className="font-bold">{year.name} <span className="text-xs text-slate-500">({year.code})</span></p><p dir="ltr" className="mt-1 text-xs text-slate-500">{new Date(year.startsOn).toLocaleDateString('fa-IR')} – {new Date(year.endsOn).toLocaleDateString('fa-IR')}</p></div><span className="text-xs font-bold text-slate-600">{year.status==='OPEN'?'سال باز':'سال بسته'}</span></div><div className="mt-3 space-y-2">{year.periods.map(period=><div key={period.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><div><p className="text-sm font-semibold">{period.periodNo}. {period.name}</p><p dir="ltr" className="text-xs text-slate-500">{new Date(period.startsOn).toLocaleDateString('fa-IR')} – {new Date(period.endsOn).toLocaleDateString('fa-IR')}</p></div><div className="flex items-center gap-2"><span className={period.status==='OPEN'?'text-xs font-bold text-teal-700':'text-xs font-bold text-slate-500'}>{period.status==='OPEN'?'باز':'بسته'}</span><button type="button" disabled={setFiscalPeriodStatus.isPending} onClick={()=>setFiscalPeriodStatus.mutate({periodId:period.id,status:period.status==='OPEN'?'CLOSED':'OPEN'})} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold disabled:opacity-40">{period.status==='OPEN'?'بستن دوره':'بازکردن دوره'}</button></div></div>)}</div></div>)}</div>}
+          </div>
         </section>
 
         <section className="grid gap-4 sm:grid-cols-3">
