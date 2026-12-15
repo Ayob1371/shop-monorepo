@@ -60,10 +60,11 @@ export function AccountingView() {
     refetchOnWindowFocus: false,
   });
   const drafts = trpc.finance.getDraftVouchers.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
+  const postedVouchers = trpc.finance.getPostedVouchers.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
   const postVoucher = trpc.finance.postVoucher.useMutation({
     onSuccess: async () => {
       setFormMessage('سند با موفقیت در دوره مالی باز قطعی شد.');
-      await Promise.all([utils.finance.getTrialBalance.invalidate(), utils.finance.getDraftVouchers.invalidate()]);
+      await Promise.all([utils.finance.getTrialBalance.invalidate(), utils.finance.getDraftVouchers.invalidate(), utils.finance.getPostedVouchers.invalidate()]);
     },
     onError: error => setFormMessage(error.message || 'قطعی‌سازی سند انجام نشد.'),
   });
@@ -261,6 +262,14 @@ export function AccountingView() {
           : drafts.isError ? <p className="p-6 text-sm text-rose-700">دریافت پیش‌نویس‌ها با خطا روبه‌رو شد.</p>
           : !drafts.data?.length ? <p className="p-6 text-center text-sm text-slate-500">پیش‌نویس ثبت‌شده‌ای وجود ندارد.</p>
           : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3">تاریخ</th><th className="px-5 py-3">شماره سند</th><th className="px-5 py-3">شرح</th><th className="px-5 py-3">واحد</th><th className="px-5 py-3">عملیات</th></tr></thead><tbody>{drafts.data.map(voucher => <tr key={voucher.id} className="border-t border-slate-100"><td className="px-5 py-3">{new Intl.DateTimeFormat('fa-IR').format(new Date(voucher.date))}</td><td className="px-5 py-3 font-mono">{voucher.voucherNo}</td><td className="px-5 py-3">{voucher.description || '—'}</td><td className="px-5 py-3">{voucher.amountUnit === 'TOMAN' ? 'تومان' : 'ریال'}</td><td className="px-5 py-3"><button type="button" disabled={postVoucher.isPending} onClick={() => postVoucher.mutate({ voucherId: voucher.id })} className="rounded-lg bg-teal-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">قطعی‌سازی در دوره باز</button></td></tr>)}</tbody></table></div>}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4"><div><h2 className="font-extrabold text-slate-900">دفتر اسناد قطعی‌شده</h2><p className="mt-1 text-xs text-slate-500">نمایش فقط‌خواندنی ۱۰۰ سند قطعی اخیر؛ تغییر مستقیم سند قطعی در این بخش وجود ندارد.</p></div><span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800">{formatAmount(postedVouchers.data?.length ?? 0)} سند</span></div>
+          {postedVouchers.isLoading ? <p className="p-6 text-center text-sm text-slate-500">در حال دریافت اسناد قطعی…</p>
+          : postedVouchers.isError ? <p className="p-6 text-sm text-rose-700">دریافت دفتر اسناد قطعی با خطا روبه‌رو شد.</p>
+          : !postedVouchers.data?.length ? <p className="p-6 text-center text-sm text-slate-500">هنوز سند قطعی‌شده‌ای ثبت نشده است.</p>
+          : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">تاریخ</th><th className="px-4 py-3">شماره سند</th><th className="px-4 py-3">شرح</th><th className="px-4 py-3">دوره مالی</th><th className="px-4 py-3">مبلغ بدهکار</th><th className="px-4 py-3">واحد</th><th className="px-4 py-3">زمان قطعی‌سازی</th></tr></thead><tbody>{postedVouchers.data.map(voucher=>{const total= voucher.entries.reduce((sum,entry)=>sum+Number(entry.debit),0);return <tr key={voucher.id} className="border-t border-slate-100"><td className="px-4 py-3 whitespace-nowrap">{new Intl.DateTimeFormat('fa-IR').format(new Date(voucher.date))}</td><td className="px-4 py-3 font-mono">{voucher.voucherNo}</td><td className="px-4 py-3">{voucher.description || '—'}</td><td className="px-4 py-3">{voucher.fiscalPeriod ? `${voucher.fiscalPeriod.periodNo}. ${voucher.fiscalPeriod.name}` : '—'}</td><td className="px-4 py-3 tabular-nums">{formatAmount(fromCanonicalRial(total, voucher.amountUnit === 'TOMAN' ? 'TOMAN' : 'RIAL'))}</td><td className="px-4 py-3">{voucher.amountUnit === 'TOMAN' ? 'تومان' : 'ریال'}</td><td className="px-4 py-3 whitespace-nowrap">{voucher.postedAt ? new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short'}).format(new Date(voucher.postedAt)) : '—'}</td></tr>})}</tbody></table></div>}
         </section>
 
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
