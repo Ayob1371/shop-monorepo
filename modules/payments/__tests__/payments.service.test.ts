@@ -707,6 +707,40 @@ it('includes completed refunds when recalculating an order after a later payment
 });
 
 
+it('does not accept a concurrent refund completion without rechecking its treasury movement', async () => {
+  const pendingRefund = {
+    id: 'REFUND_RACE',
+    shopId: 'SHOP_A',
+    amount: new Prisma.Decimal('30.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    status: 'REQUESTED',
+    payment: {
+      financialAccountId: 'CASH_1',
+      currencyCode: 'IRR',
+      amountUnit: 'TOMAN',
+      status: 'CAPTURED',
+      allocations: [],
+    },
+    allocations: [],
+  };
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValue(pendingRefund),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    treasuryMovement: { findFirst: vi.fn() },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.completeRefund('SHOP_A', 'REFUND_RACE', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+  expect(tx.treasuryMovement.findFirst).not.toHaveBeenCalled();
+});
+
 it('verifies the posted treasury movement before treating a completed refund as idempotent', async () => {
   const completedRefund = {
     id: 'REFUND_ALREADY_COMPLETED',

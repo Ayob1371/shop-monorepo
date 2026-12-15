@@ -645,9 +645,10 @@ export class PaymentsService {
         data: { status: RefundStatus.COMPLETED, completedAt: new Date() },
       });
       if (transitioned.count !== 1) {
-        const latest = await tx.refund.findFirst({ where: { id: refund.id, shopId } });
-        if (latest?.status === RefundStatus.COMPLETED) return latest;
-        throw new PaymentDomainError('Refund state changed before completion.', 'INVALID_PAYMENT_STATE');
+        // Do not treat a concurrent completion as successful here: this
+        // transaction has not verified the corresponding treasury movement.
+        // The caller can retry; the completed-state branch validates it.
+        throw new PaymentDomainError('Refund state changed before completion; retry to verify its treasury movement.', 'INVALID_PAYMENT_STATE');
       }
 
       const movementKey = 'refund-completion:' + refund.id;
