@@ -46,7 +46,17 @@ export const financeRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       try {
-        return await financeService.createVoucher(input, requireShopId(ctx.user.shopId));
+        return await financeService.createVoucher(input, requireShopId(ctx.user.shopId), ctx.user.id);
+      } catch (error) {
+        mapFinanceError(error);
+      }
+    }),
+
+  postVoucher: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ voucherId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await financeService.postVoucher(input.voucherId, requireShopId(ctx.user.shopId), ctx.user.id);
       } catch (error) {
         mapFinanceError(error);
       }
