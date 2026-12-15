@@ -509,3 +509,99 @@ it('marks an order fully refunded when its entire captured payment is returned',
       data: { paymentStatus: 'REFUNDED' },
     });
   });
+
+
+it('accepts valid decimal amounts in refund allocations', async () => {
+  const createdRefund = { id: 'REFUND_DECIMAL', amount: new Prisma.Decimal('12.3456') };
+  const createMany = vi.fn().mockResolvedValue({ count: 1 });
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
+      create: vi.fn().mockResolvedValue(createdRefund),
+      findFirstOrThrow: vi.fn().mockResolvedValue(createdRefund),
+    },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_DECIMAL',
+        amount: new Prisma.Decimal('100.0000'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [{
+          id: 'PAYMENT_ALLOCATION_DECIMAL',
+          allocatedAmount: new Prisma.Decimal('100.0000'),
+          amountUnit: 'TOMAN',
+        }],
+      }),
+    },
+    refundAllocation: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
+      createMany,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await service.requestRefund(
+    'SHOP_A',
+    'USER_A',
+    'PAYMENT_DECIMAL',
+    '12.3456',
+    'Decimal refund',
+    'refund-decimal-valid-1',
+    [{ paymentAllocationId: 'PAYMENT_ALLOCATION_DECIMAL', amount: '12.3456' }],
+  );
+
+  expect(createMany).toHaveBeenCalledWith({
+    data: [{
+      shopId: 'SHOP_A',
+      refundId: 'REFUND_DECIMAL',
+      paymentAllocationId: 'PAYMENT_ALLOCATION_DECIMAL',
+      amount: new Prisma.Decimal('12.3456'),
+      amountUnit: 'TOMAN',
+    }],
+  });
+});
+
+it('rejects refund allocation amounts with more than four fractional digits', async () => {
+  const refundCreate = vi.fn();
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: refundCreate,
+    },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_DECIMAL',
+        amount: new Prisma.Decimal('100.0000'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [{
+          id: 'PAYMENT_ALLOCATION_DECIMAL',
+          allocatedAmount: new Prisma.Decimal('100.0000'),
+          amountUnit: 'TOMAN',
+        }],
+      }),
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.requestRefund(
+    'SHOP_A',
+    'USER_A',
+    'PAYMENT_DECIMAL',
+    '12.34',
+    'Invalid precision',
+    'refund-decimal-invalid-1',
+    [{ paymentAllocationId: 'PAYMENT_ALLOCATION_DECIMAL', amount: '12.34567' }],
+  )).rejects.toMatchObject({ code: 'INVALID_PAYMENT_AMOUNT' });
+
+  expect(refundCreate).not.toHaveBeenCalled();
+});
