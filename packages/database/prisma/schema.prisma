@@ -710,6 +710,7 @@ model PaymentAllocation {
 
   payment Payment @relation(fields: [shopId, paymentId], references: [shopId, id], onDelete: Restrict)
   order   Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refundAllocations RefundAllocation[]
 
   @@unique([shopId, id])
   @@unique([shopId, paymentId, orderId])
@@ -736,10 +737,30 @@ model Refund {
 
   payment        Payment          @relation(fields: [shopId, paymentId], references: [shopId, id], onDelete: Restrict)
   settlementLines SettlementLine[]
+  allocations    RefundAllocation[]
 
   @@unique([shopId, id])
   @@unique([shopId, idempotencyKey])
   @@index([shopId, paymentId, status])
+}
+
+
+model RefundAllocation {
+  id                 String   @id @default(uuid())
+  shopId             String
+  refundId           String
+  paymentAllocationId String
+  amount             Decimal  @db.Decimal(24, 4)
+  // Must match the source payment allocation; NULL preserves ambiguous legacy units.
+  amountUnit         AmountUnit?
+  createdAt          DateTime @default(now())
+
+  refund           Refund           @relation(fields: [shopId, refundId], references: [shopId, id], onDelete: Restrict)
+  paymentAllocation PaymentAllocation @relation(fields: [shopId, paymentAllocationId], references: [shopId, id], onDelete: Restrict)
+
+  @@unique([shopId, id])
+  @@unique([shopId, refundId, paymentAllocationId])
+  @@index([shopId, paymentAllocationId])
 }
 
 model Settlement {
