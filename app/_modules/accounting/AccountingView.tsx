@@ -34,6 +34,9 @@ export function AccountingView() {
   const [periodDrafts, setPeriodDrafts] = useState<Array<{ periodNo: number; name: string; startsOn: string; endsOn: string }>>([]);
   const [fiscalMessage, setFiscalMessage] = useState<string | null>(null);
   const [periodReopenReasons, setPeriodReopenReasons] = useState<Record<string, string>>({});
+  const [ledgerAccountId, setLedgerAccountId] = useState('');
+  const [ledgerDateFrom, setLedgerDateFrom] = useState('');
+  const [ledgerDateTo, setLedgerDateTo] = useState('');
 
 
   const utils = trpc.useUtils();
@@ -61,17 +64,18 @@ export function AccountingView() {
   });
   const drafts = trpc.finance.getDraftVouchers.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
   const postedVouchers = trpc.finance.getPostedVouchers.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
+  const accountLedger = trpc.finance.getAccountLedger.useQuery({ accountId: ledgerAccountId, ...(ledgerDateFrom ? { dateFrom: new Date(`${ledgerDateFrom}T00:00:00`) } : {}), ...(ledgerDateTo ? { dateTo: new Date(`${ledgerDateTo}T23:59:59.999`) } : {}) }, { enabled: !!ledgerAccountId, retry: 1, refetchOnWindowFocus: false });
   const postVoucher = trpc.finance.postVoucher.useMutation({
     onSuccess: async () => {
       setFormMessage('سند با موفقیت در دوره مالی باز قطعی شد.');
-      await Promise.all([utils.finance.getTrialBalance.invalidate(), utils.finance.getDraftVouchers.invalidate(), utils.finance.getPostedVouchers.invalidate()]);
+      await Promise.all([utils.finance.getTrialBalance.invalidate(), utils.finance.getDraftVouchers.invalidate(), utils.finance.getPostedVouchers.invalidate(), utils.finance.getAccountLedger.invalidate()]);
     },
     onError: error => setFormMessage(error.message || 'قطعی‌سازی سند انجام نشد.'),
   });
   const reverseVoucher = trpc.finance.reverseVoucher.useMutation({
     onSuccess: async () => {
       setFormMessage('پیش‌نویس سند برگشت ایجاد شد؛ پس از بررسی می‌توانید آن را قطعی کنید.');
-      await Promise.all([utils.finance.getDraftVouchers.invalidate(), utils.finance.getPostedVouchers.invalidate()]);
+      await Promise.all([utils.finance.getDraftVouchers.invalidate(), utils.finance.getPostedVouchers.invalidate(), utils.finance.getAccountLedger.invalidate()]);
     },
     onError: error => setFormMessage(error.message || 'ایجاد سند برگشت انجام نشد.'),
   });
@@ -100,6 +104,8 @@ export function AccountingView() {
   useEffect(() => {
     if (settings.data?.defaultAmountUnit) setAmountUnit(settings.data.defaultAmountUnit);
   }, [settings.data?.defaultAmountUnit]);
+
+  useEffect(() => { if (!ledgerAccountId && accounts.data?.length) setLedgerAccountId(accounts.data[0].accountId); }, [accounts.data, ledgerAccountId]);
 
   const rows = useMemo(() => trialBalance.data ?? [], [trialBalance.data]);
   const displayRows = useMemo(() => rows.map(row => ({
@@ -261,6 +267,40 @@ export function AccountingView() {
               <div className="mt-5 flex justify-end"><button type="button" onClick={submitVoucher} disabled={!balanced || !voucherDate || createVoucher.isPending || !accounts.data?.length} className="rounded-xl bg-teal-900 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40">{createVoucher.isPending ? 'در حال ثبت…' : 'ذخیره پیش‌نویس سند'}</button></div>
             </>
           )}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h2 className="font-extrabold text-slate-900">دفتر معین و گردش حساب</h2>
+            <p className="mt-1 text-xs text-slate-500">گردش تفصیلی هر حساب با مانده افتتاحیه، گردش بدهکار و بستانکار و مانده جاری.</p>
+          </div>
+          <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-sm font-semibold text-slate-700">حساب
+              <select value={ledgerAccountId} onChange={event => setLedgerAccountId(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm">
+                <option value="">انتخاب حساب…</option>
+                {accounts.data?.map(account => <option key={account.accountId} value={account.accountId}>{account.accountCode} - {account.accountName}</option>)}
+              </select>
+            </label>
+            <label className="text-sm font-semibold text-slate-700">از تاریخ
+              <input type="date" value={ledgerDateFrom} onChange={event => setLedgerDateFrom(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+            </label>
+            <label className="text-sm font-semibold text-slate-700">تا تاریخ
+              <input type="date" value={ledgerDateTo} onChange={event => setLedgerDateTo(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
+            </label>
+            <div className="flex items-end"><button type="button" onClick={() => { setLedgerDateFrom(''); setLedgerDateTo(''); }} className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">حذف فیلتر تاریخ</button></div>
+          </div>
+          {accountLedger.isLoading ? <p className="p-6 text-center text-sm text-slate-500">در حال دریافت گردش حساب…</p>
+          : accountLedger.isError ? <p className="p-6 text-sm text-rose-700">دریافت دفتر معین با خطا روبه‌رو شد.</p>
+          : !ledgerAccountId ? <p className="p-6 text-center text-sm text-slate-500">برای مشاهده گردش، یک حساب انتخاب کنید.</p>
+          : <div>
+              <div className="grid gap-3 px-5 pb-4 sm:grid-cols-3">
+                <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">مانده افتتاحیه</p><p className="mt-1 font-extrabold tabular-nums">{formatAmount(fromCanonicalRial(accountLedger.data?.openingBalance ?? 0, amountUnit))} {unitLabel}</p></div>
+                <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">تعداد گردش</p><p className="mt-1 font-extrabold tabular-nums">{formatAmount(accountLedger.data?.rows.length ?? 0)}</p></div>
+                <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">مانده پایان</p><p className="mt-1 font-extrabold tabular-nums">{formatAmount(fromCanonicalRial(accountLedger.data?.closingBalance ?? 0, amountUnit))} {unitLabel}</p></div>
+              </div>
+              {!accountLedger.data?.rows.length ? <p className="p-6 text-center text-sm text-slate-500">برای این حساب در بازه انتخاب‌شده گردش ثبت‌شده‌ای وجود ندارد.</p>
+              : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">تاریخ</th><th className="px-4 py-3">شماره سند</th><th className="px-4 py-3">شرح</th><th className="px-4 py-3">بدهکار ({unitLabel})</th><th className="px-4 py-3">بستانکار ({unitLabel})</th><th className="px-4 py-3">مانده ({unitLabel})</th><th className="px-4 py-3">وضعیت</th></tr></thead><tbody>{accountLedger.data.rows.map(row => <tr key={row.id} className="border-t border-slate-100"><td className="whitespace-nowrap px-4 py-3">{new Intl.DateTimeFormat('fa-IR').format(new Date(row.date))}</td><td className="px-4 py-3 font-mono">{row.voucherNo}</td><td className="px-4 py-3">{row.description || '—'}{row.reversalReason && <p className="mt-1 text-xs text-slate-500">دلیل برگشت: {row.reversalReason}</p>}</td><td className="px-4 py-3 tabular-nums">{formatAmount(fromCanonicalRial(row.debit, amountUnit))}</td><td className="px-4 py-3 tabular-nums">{formatAmount(fromCanonicalRial(row.credit, amountUnit))}</td><td className="px-4 py-3 font-bold tabular-nums">{formatAmount(fromCanonicalRial(Math.abs(row.runningBalance), amountUnit))} {row.runningBalance < 0 ? 'بستانکار' : row.runningBalance > 0 ? 'بدهکار' : '—'}</td><td className="px-4 py-3">{row.voucherStatus === 'REVERSED' ? 'سند اصلی برگشت‌خورده' : row.reversalOfId ? 'سند برگشت' : 'قطعی'}</td></tr>)}</tbody></table></div>}
+            </div>}
         </section>
 
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
