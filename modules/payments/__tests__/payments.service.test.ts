@@ -328,8 +328,9 @@ it('requires explicit order allocation details before refunding a payment linked
     'SHOP_A', 'USER_A', 'PAYMENT_LINKED', '25.00', 'Customer return', 'refund-allocation-required-1',
   )).rejects.toMatchObject({ code: 'REFUND_ALLOCATION_REQUIRED' });
 });
-\n
-  it('completes a refund once, posts an idempotent treasury payment, and recalculates the order net of refunds', async () => {
+
+
+it('completes a refund once, posts an idempotent treasury payment, and recalculates the order net of refunds', async () => {
     const orderUpdate = vi.fn().mockResolvedValue({});
     const refund = {
       id: 'REFUND_COMPLETE_1',
