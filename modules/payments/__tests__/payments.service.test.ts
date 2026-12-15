@@ -187,6 +187,9 @@ describe('PaymentsService', () => {
         update: orderUpdate,
       },
       paymentAllocation: { aggregate },
+      refundAllocation: {
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
+      },
     };
     const prisma = {
       $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
@@ -200,7 +203,13 @@ describe('PaymentsService', () => {
         shopId: 'SHOP_A',
         orderId: 'ORDER_USD',
         amountUnit: null,
-        payment: { is: { status: 'CAPTURED' } },
+        payment: {
+          is: {
+            status: {
+              in: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'],
+            },
+          },
+        },
       },
       _sum: { allocatedAmount: true },
     });
@@ -604,4 +613,73 @@ it('rejects refund allocation amounts with more than four fractional digits', as
   )).rejects.toMatchObject({ code: 'INVALID_PAYMENT_AMOUNT' });
 
   expect(refundCreate).not.toHaveBeenCalled();
+});
+
+
+it('includes completed refunds when recalculating an order after a later payment capture', async () => {
+  const orderUpdate = vi.fn().mockResolvedValue({});
+  const paymentAllocationAggregate = vi.fn().mockResolvedValue({
+    _sum: { allocatedAmount: new Prisma.Decimal('120.00') },
+  });
+  const refundAllocationAggregate = vi.fn().mockResolvedValue({
+    _sum: { amount: new Prisma.Decimal('40.00') },
+  });
+  const payment = {
+    id: 'PAYMENT_LATER',
+    shopId: 'SHOP_A',
+    method: 'CASH',
+    status: 'PENDING',
+    amount: new Prisma.Decimal('20.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    financialAccountId: 'CASH_1',
+    allocations: [{
+      id: 'ALLOCATION_LATER',
+      orderId: 'ORDER_WITH_REFUND',
+      amountUnit: 'TOMAN',
+    }],
+  };
+  const tx = {
+    payment: {
+      findFirst: vi.fn().mockResolvedValue(payment),
+      update: vi.fn().mockResolvedValue({ ...payment, status: 'CAPTURED' }),
+    },
+    financialAccount: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }),
+    },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'MOVEMENT_LATER' }),
+      create: vi.fn(),
+    },
+    order: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_WITH_REFUND',
+        total: new Prisma.Decimal('100.00'),
+        currencyCode: 'IRR',
+        amountUnit: 'TOMAN',
+      }),
+      update: orderUpdate,
+    },
+    paymentAllocation: { aggregate: paymentAllocationAggregate },
+    refundAllocation: { aggregate: refundAllocationAggregate },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await service.captureManual('SHOP_A', 'PAYMENT_LATER', 'USER_A');
+
+  expect(refundAllocationAggregate).toHaveBeenCalledWith({
+    where: {
+      shopId: 'SHOP_A',
+      paymentAllocation: { is: { orderId: 'ORDER_WITH_REFUND' } },
+      refund: { is: { status: 'COMPLETED' } },
+    },
+    _sum: { amount: true },
+  });
+  expect(orderUpdate).toHaveBeenCalledWith({
+    where: { id: 'ORDER_WITH_REFUND' },
+    data: { paymentStatus: 'PARTIALLY_PAID' },
+  });
 });

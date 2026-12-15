@@ -338,17 +338,43 @@ export class PaymentsService {
             shopId,
             orderId: order.id,
             amountUnit: allocation.amountUnit,
-            payment: { is: { status: PaymentRecordStatus.CAPTURED } },
+            payment: {
+              is: {
+                status: {
+                  in: [
+                    PaymentRecordStatus.CAPTURED,
+                    PaymentRecordStatus.PARTIALLY_REFUNDED,
+                    PaymentRecordStatus.REFUNDED,
+                  ],
+                },
+              },
+            },
           },
           _sum: { allocatedAmount: true },
         });
-        const paidAmount = paid._sum.allocatedAmount ?? new Prisma.Decimal(0);
+        const refunded = await tx.refundAllocation.aggregate({
+          where: {
+            shopId,
+            paymentAllocation: { is: { orderId: order.id } },
+            refund: { is: { status: RefundStatus.COMPLETED } },
+          },
+          _sum: { amount: true },
+        });
+        const grossPaid = paid._sum.allocatedAmount ?? new Prisma.Decimal(0);
+        const netPaid = Prisma.Decimal.max(
+          grossPaid.minus(refunded._sum.amount ?? new Prisma.Decimal(0)),
+          new Prisma.Decimal(0),
+        );
         await tx.order.update({
           where: { id: order.id },
           data: {
-            paymentStatus: paidAmount.greaterThanOrEqualTo(order.total)
-              ? OrderPaymentStatus.PAID
-              : OrderPaymentStatus.PARTIALLY_PAID,
+            paymentStatus: grossPaid.greaterThanOrEqualTo(order.total) && netPaid.isZero()
+              ? OrderPaymentStatus.REFUNDED
+              : netPaid.isZero()
+                ? OrderPaymentStatus.UNPAID
+                : netPaid.greaterThanOrEqualTo(order.total)
+                  ? OrderPaymentStatus.PAID
+                  : OrderPaymentStatus.PARTIALLY_PAID,
           },
         });
       }
