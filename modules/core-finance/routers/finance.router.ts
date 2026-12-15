@@ -62,6 +62,9 @@ export const financeRouter = router({
       }
     }),
 
+  getDraftVouchers: scopedProcedure('finance:accounts:read')
+    .query(async ({ ctx }) => financeService.getDraftVouchers(requireShopId(ctx.user.shopId))),
+
   getPostingAccounts: scopedProcedure('finance:accounts:read')
     .query(async ({ ctx }) => financeService.getPostingAccounts(requireShopId(ctx.user.shopId))),
 
