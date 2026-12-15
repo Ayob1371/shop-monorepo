@@ -43,7 +43,7 @@ describe('FinanceService fiscal lifecycle', () => {
     const prisma = { $transaction: vi.fn(async (callback: (client: unknown) => unknown) => callback(tx)) } as unknown as PrismaClient;
     const service = new FinanceService(prisma);
 
-    await expect(service.setFiscalPeriodStatus('SHOP_A', 'PERIOD_A', 'USER_A', 'OPEN'))
+    await expect(service.setFiscalPeriodStatus('SHOP_A', 'PERIOD_A', 'USER_A', 'OPEN', 'اصلاح اشتباه ثبت شده'))
       .rejects.toMatchObject({ code: 'FISCAL_YEAR_CLOSED' });
     expect(update).not.toHaveBeenCalled();
   });
