@@ -16,6 +16,7 @@ describe('FinanceService posted voucher register', () => {
         entries: { include: { account: { select: { code: true, name: true } } } },
         fiscalPeriod: { select: { name: true, periodNo: true } },
         reversedBy: { select: { id: true, voucherNo: true, status: true } },
+        reversalOf: { select: { id: true, voucherNo: true, status: true } },
       },
       orderBy: [{ postedAt: 'desc' }, { date: 'desc' }],
       take: 100,
