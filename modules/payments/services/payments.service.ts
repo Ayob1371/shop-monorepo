@@ -331,7 +331,7 @@ export class PaymentsService {
           where: { id: allocation.orderId, shopId },
           select: { id: true, total: true, amountUnit: true },
         });
-        if (!order || !allocation.amountUnit || allocation.amountUnit !== order.amountUnit) continue;
+        if (!order || order.currencyCode !== payment.currencyCode || allocation.amountUnit !== order.amountUnit) continue;
 
         const paid = await tx.paymentAllocation.aggregate({
           where: {
