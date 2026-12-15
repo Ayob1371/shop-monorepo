@@ -334,13 +334,13 @@ export class FinanceService {
     });
   }
 
-  async getPostingAccounts(shopId: string): Promise<Array<{ accountCode: string; accountName: string; type: string }>> {
+  async getPostingAccounts(shopId: string): Promise<Array<{ accountId: string; accountCode: string; accountName: string; type: string }>> {
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { shopId, isActive: true, allowPosting: true, archivedAt: null },
       orderBy: { code: 'asc' },
-      select: { code: true, name: true, type: true },
+      select: { id: true, code: true, name: true, type: true },
     });
-    return accounts.map(account => ({ accountCode: account.code, accountName: account.name, type: account.type }));
+    return accounts.map(account => ({ accountId: account.id, accountCode: account.code, accountName: account.name, type: account.type }));
   }
 
   async getAccountLedger(shopId: string, accountId: string, dateFrom?: Date, dateTo?: Date) {
