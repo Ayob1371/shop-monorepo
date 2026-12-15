@@ -141,8 +141,17 @@ export class FinanceService {
     code: string; name: string; startsOn: Date; endsOn: Date;
     periods: Array<{ periodNo: number; name: string; startsOn: Date; endsOn: Date }>;
   }, shopId: string) {
-    if (input.endsOn <= input.startsOn || input.periods.length === 0) {
+    if (!Number.isFinite(input.startsOn.getTime()) || !Number.isFinite(input.endsOn.getTime()) ||
+        input.endsOn <= input.startsOn || input.periods.length === 0) {
       throw new DomainError('Fiscal year and periods must have valid non-empty date ranges.', 'INVALID_FISCAL_RANGE');
+    }
+    const periodNumbers = input.periods.map(period => period.periodNo);
+    if (periodNumbers.some(number => !Number.isSafeInteger(number) || number < 1) ||
+        new Set(periodNumbers).size !== periodNumbers.length) {
+      throw new DomainError('Period numbers must be unique positive integers.', 'INVALID_FISCAL_PERIOD_NUMBERS');
+    }
+    if (input.periods.some(period => !Number.isFinite(period.startsOn.getTime()) || !Number.isFinite(period.endsOn.getTime()))) {
+      throw new DomainError('Fiscal period dates must be valid.', 'INVALID_FISCAL_PERIODS');
     }
     const periods = [...input.periods].sort((a, b) => a.startsOn.getTime() - b.startsOn.getTime());
     for (let i = 0; i < periods.length; i++) {
@@ -178,7 +187,6 @@ export class FinanceService {
       if (!period) throw new DomainError('Fiscal period not found.', 'FISCAL_PERIOD_NOT_FOUND');
       if (period.status === status) return period;
       if (status === 'CLOSED') {
-        const postedCount = await tx.journalVoucher.count({ where: { shopId, fiscalPeriodId: periodId, status: 'POSTED' } });
         // Closing a period is allowed after posting; future postings are blocked by status.
         return tx.fiscalPeriod.update({
           where: { id: periodId },
