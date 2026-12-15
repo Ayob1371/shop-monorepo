@@ -37,7 +37,7 @@ describe('FinanceService journal vouchers', () => {
         { accountCode: '101', debit: 125_000, credit: 0 },
         { accountCode: '401', debit: 0, credit: 125_000 },
       ],
-    }, 'SHOP_A');
+    }, 'SHOP_A', 'USER_A');
 
     expect(findMany).toHaveBeenCalledWith({
       where: { code: { in: ['101', '401'] }, shopId: 'SHOP_A', isActive: true, allowPosting: true, archivedAt: null },
@@ -46,6 +46,7 @@ describe('FinanceService journal vouchers', () => {
     expect(persisted[0].debit.toString()).toBe('1250000');
     expect(persisted[1].credit.toString()).toBe('1250000');
     expect(result.amountUnit).toBe('TOMAN');
+    expect(result.status).toBe('DRAFT');
   });
 
   it('keeps rial-entered amounts unchanged in the ledger', async () => {
