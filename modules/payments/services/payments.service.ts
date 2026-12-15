@@ -329,7 +329,7 @@ export class PaymentsService {
       for (const allocation of payment.allocations) {
         const order = await tx.order.findFirst({
           where: { id: allocation.orderId, shopId },
-          select: { id: true, total: true, amountUnit: true },
+          select: { id: true, total: true, amountUnit: true, currencyCode: true },
         });
         if (!order || order.currencyCode !== payment.currencyCode || allocation.amountUnit !== order.amountUnit) continue;
 
