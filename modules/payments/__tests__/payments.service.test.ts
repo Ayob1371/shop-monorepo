@@ -1340,3 +1340,83 @@ it('blocks a new refund when a prior IRR refund allocation has an unknown unit',
   expect(refundAllocationAggregate).not.toHaveBeenCalled();
   expect(refundCreate).not.toHaveBeenCalled();
 });
+
+
+it('blocks order balance recalculation when a completed refund allocation has another currency', async () => {
+  const refund = {
+    id: 'REFUND_CURRENCY_AUDIT',
+    shopId: 'SHOP_A',
+    paymentId: 'PAYMENT_CURRENCY_AUDIT',
+    amount: new Prisma.Decimal('10.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    reason: 'Currency audit',
+    status: 'REQUESTED',
+    payment: {
+      id: 'PAYMENT_CURRENCY_AUDIT',
+      amount: new Prisma.Decimal('100.00'),
+      amountUnit: 'TOMAN',
+      currencyCode: 'IRR',
+      status: 'CAPTURED',
+      financialAccountId: 'CASH_1',
+      allocations: [{
+        id: 'PAYMENT_ALLOCATION_CURRENCY_AUDIT',
+        orderId: 'ORDER_CURRENCY_AUDIT',
+        allocatedAmount: new Prisma.Decimal('100.00'),
+        amountUnit: 'TOMAN',
+      }],
+    },
+    allocations: [{
+      paymentAllocationId: 'PAYMENT_ALLOCATION_CURRENCY_AUDIT',
+      amount: new Prisma.Decimal('10.00'),
+      amountUnit: 'TOMAN',
+      paymentAllocation: {
+        id: 'PAYMENT_ALLOCATION_CURRENCY_AUDIT',
+        orderId: 'ORDER_CURRENCY_AUDIT',
+        amountUnit: 'TOMAN',
+      },
+    }],
+  };
+  const orderUpdate = vi.fn();
+  const refundAllocationAggregate = vi.fn();
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('10.00') } }),
+      findFirstOrThrow: vi.fn(),
+    },
+    financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }) },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
+    },
+    payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    paymentAllocation: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
+    },
+    refundAllocation: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'LEGACY_FOREIGN_CURRENCY_REFUND_ALLOCATION' }),
+      aggregate: refundAllocationAggregate,
+    },
+    order: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_CURRENCY_AUDIT',
+        total: new Prisma.Decimal('100.00'),
+        currencyCode: 'IRR',
+        amountUnit: 'TOMAN',
+      }),
+      update: orderUpdate,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.completeRefund('SHOP_A', 'REFUND_CURRENCY_AUDIT', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_REFUND_ALLOCATION' });
+
+  expect(refundAllocationAggregate).not.toHaveBeenCalled();
+  expect(orderUpdate).not.toHaveBeenCalled();
+});
