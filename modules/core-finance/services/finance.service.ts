@@ -7,7 +7,7 @@ import { FinanceMapper } from '../infrastructure/mappers';
 export class FinanceService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async createVoucher(input: CreateVoucherInput, shopId: string): Promise<JournalVoucherDTO> {
+  async createVoucher(input: CreateVoucherInput, shopId: string, userId: string): Promise<JournalVoucherDTO> {
     const { entries, date, description, reference } = input;
 
     if (entries.length < 2) {
@@ -62,8 +62,9 @@ export class FinanceService {
           date,
           description,
           reference,
-          status: 'POSTED',
+          status: 'DRAFT',
           amountUnit: input.amountUnit,
+          createdBy: userId,
           entries: {
             create: entries.map(entry => ({
               accountId: accountMap.get(entry.accountCode)!,
@@ -86,6 +87,46 @@ export class FinanceService {
     });
 
     return FinanceMapper.toVoucherDTO(voucher);
+  }
+
+  async postVoucher(voucherId: string, shopId: string, userId: string): Promise<JournalVoucherDTO> {
+    const posted = await this.prisma.$transaction(async (tx) => {
+      const voucher = await tx.journalVoucher.findFirst({
+        where: { id: voucherId, shopId },
+        include: { entries: true },
+      });
+      if (!voucher) throw new AccountNotFoundError(voucherId);
+      if (voucher.status !== 'DRAFT' && voucher.status !== 'APPROVED') {
+        throw new DomainError('Only a draft or approved voucher can be posted.', 'INVALID_VOUCHER_STATE');
+      }
+      if (!voucher.amountUnit) {
+        throw new DomainError('Voucher amount unit is unknown; legacy amounts cannot be posted.', 'UNKNOWN_AMOUNT_UNIT');
+      }
+      if (voucher.entries.length < 2) {
+        throw new DomainError('A voucher must contain at least two entries.', 'INVALID_VOUCHER_ENTRIES');
+      }
+      const debit = voucher.entries.reduce((sum, entry) => sum.plus(entry.debit), new Prisma.Decimal(0));
+      const credit = voucher.entries.reduce((sum, entry) => sum.plus(entry.credit), new Prisma.Decimal(0));
+      if (!debit.equals(credit) || debit.lte(0)) {
+        throw new DomainError('Voucher entries are not balanced.', 'UNBALANCED_VOUCHER');
+      }
+      const period = await tx.fiscalPeriod.findFirst({
+        where: { shopId, status: 'OPEN', startsOn: { lte: voucher.date }, endsOn: { gt: voucher.date } },
+        select: { id: true },
+      });
+      if (!period) {
+        throw new DomainError('No open fiscal period covers the voucher date.', 'NO_OPEN_FISCAL_PERIOD');
+      }
+      const result = await tx.journalVoucher.updateMany({
+        where: { id: voucher.id, shopId, status: voucher.status },
+        data: { status: 'POSTED', fiscalPeriodId: period.id, postedBy: userId, postedAt: new Date() },
+      });
+      if (result.count !== 1) {
+        throw new DomainError('Voucher state changed; refresh and try again.', 'VOUCHER_STATE_CONFLICT');
+      }
+      return tx.journalVoucher.findFirstOrThrow({ where: { id: voucher.id, shopId }, include: { entries: true } });
+    });
+    return FinanceMapper.toVoucherDTO(posted);
   }
 
   async getPostingAccounts(shopId: string): Promise<Array<{ accountCode: string; accountName: string; type: string }>> {
