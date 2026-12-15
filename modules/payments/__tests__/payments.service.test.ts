@@ -299,3 +299,32 @@ describe('PaymentsService', () => {
     });
   });
 
+
+
+it('requires explicit order allocation details before refunding a payment linked to orders', async () => {
+  const tx = {
+    refund: { findFirst: vi.fn().mockResolvedValue(null) },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_LINKED',
+        amount: new Prisma.Decimal('100.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [{
+          id: 'PAYMENT_ALLOCATION_1',
+          allocatedAmount: new Prisma.Decimal('100.00'),
+          amountUnit: 'TOMAN',
+        }],
+      }),
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.requestRefund(
+    'SHOP_A', 'USER_A', 'PAYMENT_LINKED', '25.00', 'Customer return', 'refund-allocation-required-1',
+  )).rejects.toMatchObject({ code: 'REFUND_ALLOCATION_REQUIRED' });
+});
