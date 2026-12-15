@@ -96,6 +96,20 @@ export const financeRouter = router({
       }
     }),
 
+  reverseVoucher: scopedProcedure('finance:accounts:manage')
+    .input(z.object({
+      voucherId: z.string().min(1),
+      date: z.date(),
+      reason: z.string().trim().min(8).max(500),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await financeService.reverseVoucher(input, requireShopId(ctx.user.shopId), ctx.user.id);
+      } catch (error) {
+        mapFinanceError(error);
+      }
+    }),
+
   postVoucher: scopedProcedure('finance:accounts:manage')
     .input(z.object({ voucherId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
