@@ -58,7 +58,7 @@ describe('FinanceService journal vouchers', () => {
         { accountCode: '101', debit: 125_000, credit: 0 },
         { accountCode: '401', debit: 0, credit: 125_000 },
       ],
-    }, 'SHOP_A');
+    }, 'SHOP_A', 'USER_A');
     const persisted = create.mock.calls[0][0].data.entries.create;
     expect(persisted[0].debit.toString()).toBe('125000');
     expect(persisted[1].credit.toString()).toBe('125000');
