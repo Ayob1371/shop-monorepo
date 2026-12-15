@@ -360,59 +360,54 @@ export class FinanceService {
     });
     if (!account) throw new AccountNotFoundError(accountId);
 
-    const eligibleVoucher = {
+    const eligibleVouchers = {
       shopId,
-      status: { in: ['POSTED', 'REVERSED'] as const },
+      status: { in: ['POSTED', 'REVERSED'] },
       amountUnit: { not: null },
     };
-    let openingBalance = new Prisma.Decimal(0);
-    if (dateFrom) {
-      const opening = await this.prisma.ledgerEntry.aggregate({
-        where: { accountId, voucher: { ...eligibleVoucher, date: { lt: dateFrom } } },
-        _sum: { debit: true, credit: true },
-      });
-      openingBalance = new Prisma.Decimal(opening._sum.debit ?? 0).minus(opening._sum.credit ?? 0);
-    }
+    const entrySelection = { entries: { where: { accountId }, select: { id: true, debit: true, credit: true } } };
+    const openingVouchers = dateFrom
+      ? await this.prisma.journalVoucher.findMany({
+          where: { ...eligibleVouchers, date: { lt: dateFrom } },
+          include: entrySelection,
+          orderBy: [{ date: 'asc' }, { voucherNo: 'asc' }],
+        })
+      : [];
+    const openingBalance = openingVouchers.reduce((balance, voucher) =>
+      voucher.entries.reduce((sum, entry) => sum.plus(entry.debit).minus(entry.credit), balance),
+    new Prisma.Decimal(0));
 
-    const entries = await this.prisma.ledgerEntry.findMany({
+    const vouchers = await this.prisma.journalVoucher.findMany({
       where: {
-        accountId,
-        voucher: {
-          ...eligibleVoucher,
-          ...(dateFrom || dateTo ? { date: { ...(dateFrom ? { gte: dateFrom } : {}), ...(dateTo ? { lte: dateTo } : {}) } } : {}),
-        },
+        ...eligibleVouchers,
+        ...(dateFrom || dateTo ? { date: { ...(dateFrom ? { gte: dateFrom } : {}), ...(dateTo ? { lte: dateTo } : {}) } } : {}),
       },
       include: {
-        voucher: {
-          select: {
-            id: true, voucherNo: true, date: true, description: true,
-            status: true, reversalOfId: true, reversalReason: true, amountUnit: true,
-          },
-        },
+        ...entrySelection,
       },
-      orderBy: [{ voucher: { date: 'asc' } }, { voucher: { voucherNo: 'asc' } }, { id: 'asc' }],
+      orderBy: [{ date: 'asc' }, { voucherNo: 'asc' }],
     });
 
     let runningBalance = openingBalance;
-    const rows = entries.map(entry => {
+    const rows = vouchers.flatMap(voucher => voucher.entries.map(entry => {
       const debit = new Prisma.Decimal(entry.debit);
       const credit = new Prisma.Decimal(entry.credit);
       runningBalance = runningBalance.plus(debit).minus(credit);
       return {
         id: entry.id,
-        date: entry.voucher.date,
-        voucherId: entry.voucher.id,
-        voucherNo: entry.voucher.voucherNo,
-        description: entry.voucher.description,
-        voucherStatus: entry.voucher.status,
-        reversalOfId: entry.voucher.reversalOfId,
-        reversalReason: entry.voucher.reversalReason,
+        date: voucher.date,
+        voucherId: voucher.id,
+        voucherNo: voucher.voucherNo,
+        description: voucher.description,
+        voucherStatus: voucher.status,
+        reversalOfId: voucher.reversalOfId,
+        reversalReason: voucher.reversalReason,
         debit: debit.toNumber(),
         credit: credit.toNumber(),
         runningBalance: runningBalance.toNumber(),
-        amountUnit: entry.voucher.amountUnit,
+        amountUnit: voucher.amountUnit,
       };
-    });
+    }));
 
     return {
       account,
