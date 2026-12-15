@@ -796,6 +796,7 @@ it('includes completed refunds when recalculating an order after a later payment
   expect(refundAllocationAggregate).toHaveBeenCalledWith({
     where: {
       shopId: 'SHOP_A',
+      amountUnit: 'TOMAN',
       paymentAllocation: { is: { orderId: 'ORDER_WITH_REFUND' } },
       refund: { is: { status: 'COMPLETED' } },
     },

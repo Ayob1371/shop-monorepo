@@ -392,6 +392,7 @@ export class PaymentsService {
         const refunded = await tx.refundAllocation.aggregate({
           where: {
             shopId,
+            amountUnit: allocation.amountUnit,
             paymentAllocation: { is: { orderId: order.id } },
             refund: { is: { status: RefundStatus.COMPLETED } },
           },
@@ -717,7 +718,13 @@ export class PaymentsService {
       }
 
       const completedRefunds = await tx.refund.aggregate({
-        where: { shopId, paymentId: payment.id, status: RefundStatus.COMPLETED },
+        where: {
+          shopId,
+          paymentId: payment.id,
+          status: RefundStatus.COMPLETED,
+          currencyCode: payment.currencyCode,
+          amountUnit: payment.amountUnit,
+        },
         _sum: { amount: true },
       });
       const refundedAmount = completedRefunds._sum.amount ?? new Prisma.Decimal(0);
@@ -766,6 +773,7 @@ export class PaymentsService {
         const completedOrderRefunds = await tx.refundAllocation.aggregate({
           where: {
             shopId,
+            amountUnit: order.amountUnit,
             paymentAllocation: { is: { orderId } },
             refund: { is: { status: RefundStatus.COMPLETED } },
           },
