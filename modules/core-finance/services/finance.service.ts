@@ -345,14 +345,16 @@ export class FinanceService {
 
   async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
     // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
-    // Fix: فقط اسناد POSTED — اسناد DRAFT/REVERSED نباید در تراز دیده شوند
+    // سند اصلی پس از برگشت وضعیت REVERSED می‌گیرد، اما همچنان باید در دفترکل بماند؛
+    // سند برگشت POSTED با ردیف‌های معکوس اثر آن را خنثی می‌کند.
+    // اسناد DRAFT و legacy با واحد نامشخص در گزارش وارد نمی‌شوند.
     // اسکوپ مستأجری: فقط حساب‌های همین فروشگاه
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { shopId },
       include: {
         ledgerEntries: {
           // Legacy vouchers without a verified unit are intentionally excluded.
-          where: { voucher: { shopId, status: 'POSTED', amountUnit: { not: null } } },
+          where: { voucher: { shopId, status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null } } },
         },
       }
     });
