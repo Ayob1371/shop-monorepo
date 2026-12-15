@@ -729,6 +729,7 @@ it('does not accept a concurrent refund completion without rechecking its treasu
       findFirst: vi.fn().mockResolvedValue(pendingRefund),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }) },
     treasuryMovement: { findFirst: vi.fn() },
   };
   const prisma = {
