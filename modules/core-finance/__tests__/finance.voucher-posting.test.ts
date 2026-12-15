@@ -47,6 +47,29 @@ describe('FinanceService voucher posting', () => {
     expect(result.status).toBe('POSTED');
   });
 
+  it('marks the original voucher as reversed in the same transaction when its reversal is posted', async () => {
+    const { service, voucher, findFirst, updateMany } = setup();
+    findFirst.mockResolvedValueOnce({ ...voucher, reversalOfId: 'VOUCHER_ORIGINAL' });
+    await service.postVoucher('VOUCHER_A', 'SHOP_A', 'USER_A');
+    expect(updateMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: { id: 'VOUCHER_A', shopId: 'SHOP_A', status: 'DRAFT' },
+      data: expect.objectContaining({ status: 'POSTED', postedBy: 'USER_A' }),
+    }));
+    expect(updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'VOUCHER_ORIGINAL', shopId: 'SHOP_A', status: 'POSTED' },
+      data: { status: 'REVERSED' },
+    });
+  });
+
+  it('rolls back posting when the original voucher is no longer posted', async () => {
+    const { service, voucher, findFirst, updateMany } = setup();
+    findFirst.mockResolvedValueOnce({ ...voucher, reversalOfId: 'VOUCHER_ORIGINAL' });
+    updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await expect(service.postVoucher('VOUCHER_A', 'SHOP_A', 'USER_A'))
+      .rejects.toMatchObject({ code: 'REVERSAL_STATE_CONFLICT' });
+    expect(updateMany).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses posting when no open fiscal period covers the voucher date', async () => {
     const { service, updateMany } = setup(null);
     await expect(service.postVoucher('VOUCHER_A', 'SHOP_A', 'USER_A'))
