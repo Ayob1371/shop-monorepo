@@ -1055,3 +1055,82 @@ it('does not capture a pending payment when an existing treasury movement is inc
   expect(paymentUpdate).not.toHaveBeenCalled();
   expect(movementCreate).not.toHaveBeenCalled();
 });
+
+
+it('recalculates only the order allocations included in a multi-order refund', async () => {
+  const orderUpdate = vi.fn().mockResolvedValue({});
+  const refund = {
+    id: 'REFUND_MULTI_ORDER',
+    shopId: 'SHOP_A',
+    paymentId: 'PAYMENT_MULTI_ORDER',
+    amount: new Prisma.Decimal('25.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    reason: 'Partial return for first order',
+    status: 'REQUESTED',
+    payment: {
+      id: 'PAYMENT_MULTI_ORDER',
+      amount: new Prisma.Decimal('150.00'),
+      amountUnit: 'TOMAN',
+      currencyCode: 'IRR',
+      status: 'CAPTURED',
+      financialAccountId: 'CASH_1',
+      allocations: [
+        { id: 'PAY_ALLOC_ORDER_1', orderId: 'ORDER_1', allocatedAmount: new Prisma.Decimal('100.00'), amountUnit: 'TOMAN' },
+        { id: 'PAY_ALLOC_ORDER_2', orderId: 'ORDER_2', allocatedAmount: new Prisma.Decimal('50.00'), amountUnit: 'TOMAN' },
+      ],
+    },
+    allocations: [{
+      paymentAllocationId: 'PAY_ALLOC_ORDER_1',
+      amount: new Prisma.Decimal('25.00'),
+      amountUnit: 'TOMAN',
+      paymentAllocation: { id: 'PAY_ALLOC_ORDER_1', orderId: 'ORDER_1', amountUnit: 'TOMAN' },
+    }],
+  };
+  const tx = {
+    refund: {
+      findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
+      findFirstOrThrow: vi.fn().mockResolvedValue({ ...refund, status: 'COMPLETED' }),
+    },
+    financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1' }) },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: 'MOVEMENT_MULTI_ORDER_REFUND' }),
+    },
+    payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    paymentAllocation: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
+    },
+    refundAllocation: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
+    },
+    order: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_1',
+        total: new Prisma.Decimal('100.00'),
+        currencyCode: 'IRR',
+        amountUnit: 'TOMAN',
+      }),
+      update: orderUpdate,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await service.completeRefund('SHOP_A', 'REFUND_MULTI_ORDER', 'USER_A');
+
+  expect(tx.order.findFirst).toHaveBeenCalledTimes(1);
+  expect(tx.order.findFirst).toHaveBeenCalledWith({
+    where: { id: 'ORDER_1', shopId: 'SHOP_A' },
+    select: { id: true, total: true, currencyCode: true, amountUnit: true },
+  });
+  expect(orderUpdate).toHaveBeenCalledTimes(1);
+  expect(orderUpdate).toHaveBeenCalledWith({
+    where: { id: 'ORDER_1' },
+    data: { paymentStatus: 'PARTIALLY_PAID' },
+  });
+});
