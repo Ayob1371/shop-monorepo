@@ -21,10 +21,9 @@ describe('FinanceService journal vouchers', () => {
       })),
     }));
     const tx = { chartOfAccount: { findMany }, journalVoucher: { create } };
-    const prisma = {
-      $transaction: vi.fn(async (callback: (client: unknown) => unknown) => callback(tx)),
-    } as unknown as PrismaClient;
-    return { service: new FinanceService(prisma), findMany, create };
+    const transaction = vi.fn(async (callback: (client: unknown) => unknown) => callback(tx));
+    const prisma = { $transaction: transaction } as unknown as PrismaClient;
+    return { service: new FinanceService(prisma), findMany, create, transaction };
   }
 
   it('stores toman-entered journal lines in canonical rial exactly once', async () => {
@@ -83,6 +82,20 @@ describe('FinanceService journal vouchers', () => {
       amountUnit: 'RIAL',
       entries: [{ accountCode: '101', debit: 100, credit: 0 }],
     }, 'SHOP_A', 'USER_A')).rejects.toThrow('at least two entries');
+  });
+
+  it('rejects negative debit or credit amounts before opening a database transaction', async () => {
+    const { service, transaction, create } = setup();
+    await expect(service.createVoucher({
+      date: new Date(),
+      amountUnit: 'RIAL',
+      entries: [
+        { accountCode: '101', debit: -100, credit: 0 },
+        { accountCode: '401', debit: 0, credit: -100 },
+      ],
+    }, 'SHOP_A', 'USER_A')).rejects.toThrow(RangeError);
+    expect(transaction).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('rejects a row that debits and credits the same time', async () => {
