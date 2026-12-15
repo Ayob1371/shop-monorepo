@@ -174,7 +174,18 @@ describe('PaymentsService', () => {
         findFirst: vi.fn().mockResolvedValue({ id: 'CASH_USD', currencyCode: 'USD' }),
       },
       treasuryMovement: {
-        findFirst: vi.fn().mockResolvedValue({ id: 'MOVEMENT_1' }),
+        findFirst: vi.fn().mockResolvedValue({
+          id: 'MOVEMENT_1',
+          status: 'POSTED',
+          movementType: 'RECEIVE',
+          fromFinancialAccountId: null,
+          toFinancialAccountId: 'CASH_USD',
+          amount: new Prisma.Decimal('100.00'),
+          amountUnit: null,
+          currencyCode: 'USD',
+          referenceType: 'PAYMENT',
+          referenceId: 'PAYMENT_USD',
+        }),
         create: vi.fn(),
       },
       order: {
@@ -648,7 +659,18 @@ it('includes completed refunds when recalculating an order after a later payment
       findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }),
     },
     treasuryMovement: {
-      findFirst: vi.fn().mockResolvedValue({ id: 'MOVEMENT_LATER' }),
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'MOVEMENT_LATER',
+        status: 'POSTED',
+        movementType: 'RECEIVE',
+        fromFinancialAccountId: null,
+        toFinancialAccountId: 'CASH_1',
+        amount: new Prisma.Decimal('20.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        referenceType: 'PAYMENT',
+        referenceId: 'PAYMENT_LATER',
+      }),
       create: vi.fn(),
     },
     order: {
@@ -745,4 +767,118 @@ it('rejects a completed refund that has no matching posted treasury movement', a
 
   await expect(service.completeRefund('SHOP_A', 'REFUND_ALREADY_COMPLETED', 'USER_A'))
     .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+});
+
+
+it('rejects an already captured payment when its treasury movement is missing', async () => {
+  const payment = {
+    id: 'PAYMENT_CAPTURED',
+    status: 'CAPTURED',
+    amount: new Prisma.Decimal('50.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    financialAccountId: 'CASH_1',
+    allocations: [],
+  };
+  const movementFindFirst = vi.fn().mockResolvedValue(null);
+  const tx = {
+    payment: { findFirst: vi.fn().mockResolvedValue(payment) },
+    treasuryMovement: { findFirst: movementFindFirst },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.captureManual('SHOP_A', 'PAYMENT_CAPTURED', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+
+  expect(movementFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: { shopId: 'SHOP_A', idempotencyKey: 'payment-capture:PAYMENT_CAPTURED' },
+  }));
+});
+
+it('rejects an already captured payment when its treasury movement does not match', async () => {
+  const payment = {
+    id: 'PAYMENT_CAPTURED',
+    status: 'CAPTURED',
+    amount: new Prisma.Decimal('50.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    financialAccountId: 'CASH_1',
+    allocations: [],
+  };
+  const tx = {
+    payment: { findFirst: vi.fn().mockResolvedValue(payment) },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'MOVEMENT_WRONG',
+        status: 'POSTED',
+        movementType: 'RECEIVE',
+        fromFinancialAccountId: null,
+        toFinancialAccountId: 'CASH_1',
+        amount: new Prisma.Decimal('500.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        referenceType: 'PAYMENT',
+        referenceId: 'PAYMENT_CAPTURED',
+      }),
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.captureManual('SHOP_A', 'PAYMENT_CAPTURED', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+});
+
+it('does not capture a pending payment when an existing treasury movement is inconsistent', async () => {
+  const payment = {
+    id: 'PAYMENT_PENDING',
+    status: 'PENDING',
+    method: 'CASH',
+    amount: new Prisma.Decimal('50.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    financialAccountId: 'CASH_1',
+    allocations: [],
+  };
+  const paymentUpdate = vi.fn();
+  const movementCreate = vi.fn();
+  const tx = {
+    payment: {
+      findFirst: vi.fn().mockResolvedValue(payment),
+      update: paymentUpdate,
+    },
+    financialAccount: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }),
+    },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'MOVEMENT_WRONG',
+        status: 'DRAFT',
+        movementType: 'RECEIVE',
+        fromFinancialAccountId: null,
+        toFinancialAccountId: 'CASH_1',
+        amount: new Prisma.Decimal('50.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        referenceType: 'PAYMENT',
+        referenceId: 'PAYMENT_PENDING',
+      }),
+      create: movementCreate,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.captureManual('SHOP_A', 'PAYMENT_PENDING', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+
+  expect(paymentUpdate).not.toHaveBeenCalled();
+  expect(movementCreate).not.toHaveBeenCalled();
 });
