@@ -353,7 +353,7 @@ export function AccountingView() {
           </div>
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button type="button" disabled={reverseVoucher.isPending} onClick={() => setReversalTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-40">انصراف</button>
-            <button type="button" disabled={reverseVoucher.isPending || reversalReason.trim().length < 8 || reversalReason.trim().length > 500 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(reversalDate) || !Number.isFinite(new Date(reversalDate + 'T12:00:00').getTime())} onClick={() => {
+            <button type="button" disabled={reverseVoucher.isPending || reversalReason.trim().length < 8 || reversalReason.trim().length > 500 || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate) || !Number.isFinite(new Date(reversalDate + 'T12:00:00').getTime())} onClick={() => {
               const [year, month, day] = reversalDate.split('-').map(Number);
               const date = new Date(year, month - 1, day, 12, 0, 0, 0);
               if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return;
