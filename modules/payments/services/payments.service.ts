@@ -579,6 +579,7 @@ export class PaymentsService {
             completedMovement.status !== TreasuryMovementStatus.POSTED ||
             completedMovement.movementType !== TreasuryMovementType.PAY ||
             completedMovement.fromFinancialAccountId !== refund.payment.financialAccountId ||
+            completedMovement.toFinancialAccountId !== null ||
             !new Prisma.Decimal(completedMovement.amount).equals(refund.amount) ||
             completedMovement.currencyCode !== refund.currencyCode ||
             completedMovement.amountUnit !== refund.amountUnit ||
@@ -657,6 +658,7 @@ export class PaymentsService {
         if (existingMovement.status !== TreasuryMovementStatus.POSTED ||
             existingMovement.movementType !== TreasuryMovementType.PAY ||
             existingMovement.fromFinancialAccountId !== account.id ||
+            existingMovement.toFinancialAccountId !== null ||
             !new Prisma.Decimal(existingMovement.amount).equals(refund.amount) ||
             existingMovement.currencyCode !== refund.currencyCode ||
             existingMovement.amountUnit !== refund.amountUnit ||
