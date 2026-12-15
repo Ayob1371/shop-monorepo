@@ -514,11 +514,37 @@ export class PaymentsService {
           throw new PaymentDomainError('Refund allocations were supplied for a payment with no order allocations.', 'INVALID_REFUND_ALLOCATION');
         }
 
+        // Do not silently omit legacy reservations whose numeric denomination
+        // is unknown or differs from the source payment. They may already
+        // reserve part of the refundable balance.
+        const ambiguousPriorRefund = await tx.refund.findFirst({
+          where: {
+            shopId,
+            paymentId,
+            status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] },
+            OR: [
+              { currencyCode: { not: payment.currencyCode } },
+              ...(payment.currencyCode === 'IRR'
+                ? [{ amountUnit: null }, { amountUnit: { not: payment.amountUnit! } }]
+                : []),
+            ],
+          },
+          select: { id: true },
+        });
+        if (ambiguousPriorRefund) {
+          throw new PaymentDomainError(
+            'An existing refund reservation has an unknown or inconsistent currency unit; audit it before requesting another refund.',
+            'INVALID_REFUND_ALLOCATION',
+          );
+        }
+
         const priorRefunds = await tx.refund.aggregate({
           where: {
             shopId,
             paymentId,
             status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] },
+            currencyCode: payment.currencyCode,
+            amountUnit: payment.amountUnit,
           },
           _sum: { amount: true },
         });

@@ -1232,3 +1232,53 @@ it('rejects capture when an allocated order has an incompatible amount unit', as
     .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
   expect(orderUpdate).not.toHaveBeenCalled();
 });
+
+
+it('blocks a new refund when an existing reservation has an unknown IRR amount unit', async () => {
+  const refundCreate = vi.fn();
+  const ambiguous = { id: 'REFUND_LEGACY', amountUnit: null };
+  const refundFindFirst = vi.fn()
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(ambiguous);
+  const tx = {
+    refund: {
+      findFirst: refundFindFirst,
+      aggregate: vi.fn(),
+      create: refundCreate,
+    },
+    payment: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'PAYMENT_1',
+        amount: new Prisma.Decimal('100.00'),
+        amountUnit: 'TOMAN',
+        currencyCode: 'IRR',
+        status: 'CAPTURED',
+        allocations: [],
+      }),
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.requestRefund(
+    'SHOP_A', 'USER_A', 'PAYMENT_1', '10.00', 'Customer return', 'refund-legacy-reservation-1',
+  )).rejects.toMatchObject({ code: 'INVALID_REFUND_ALLOCATION' });
+
+  expect(refundFindFirst).toHaveBeenNthCalledWith(2, {
+    where: {
+      shopId: 'SHOP_A',
+      paymentId: 'PAYMENT_1',
+      status: { in: ['REQUESTED', 'PENDING', 'COMPLETED'] },
+      OR: [
+        { currencyCode: { not: 'IRR' } },
+        { amountUnit: null },
+        { amountUnit: { not: 'TOMAN' } },
+      ],
+    },
+    select: { id: true },
+  });
+  expect(tx.refund.aggregate).not.toHaveBeenCalled();
+  expect(refundCreate).not.toHaveBeenCalled();
+});
