@@ -362,14 +362,15 @@ export class FinanceService {
 
     const eligibleVouchers = {
       shopId,
-      status: { in: ['POSTED', 'REVERSED'] },
+      status: { in: ['POSTED', 'REVERSED'] as const },
       amountUnit: { not: null },
     };
-    const entrySelection = { entries: { where: { accountId }, select: { id: true, debit: true, credit: true } } };
     const openingVouchers = dateFrom
       ? await this.prisma.journalVoucher.findMany({
           where: { ...eligibleVouchers, date: { lt: dateFrom } },
-          include: entrySelection,
+          include: {
+            entries: { where: { accountId }, select: { id: true, debit: true, credit: true } },
+          },
           orderBy: [{ date: 'asc' }, { voucherNo: 'asc' }],
         })
       : [];
@@ -383,7 +384,7 @@ export class FinanceService {
         ...(dateFrom || dateTo ? { date: { ...(dateFrom ? { gte: dateFrom } : {}), ...(dateTo ? { lte: dateTo } : {}) } } : {}),
       },
       include: {
-        ...entrySelection,
+        entries: { where: { accountId }, select: { id: true, debit: true, credit: true } },
       },
       orderBy: [{ date: 'asc' }, { voucherNo: 'asc' }],
     });
