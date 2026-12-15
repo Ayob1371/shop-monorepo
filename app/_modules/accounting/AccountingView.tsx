@@ -37,6 +37,13 @@ export function AccountingView() {
   const [ledgerAccountId, setLedgerAccountId] = useState('');
   const [ledgerDateFrom, setLedgerDateFrom] = useState('');
   const [ledgerDateTo, setLedgerDateTo] = useState('');
+  const [reversalTarget, setReversalTarget] = useState<{ id: string; voucherNo: string } | null>(null);
+  const [reversalDate, setReversalDate] = useState(() => {
+    const now = new Date();
+    return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  });
+  const [reversalReason, setReversalReason] = useState('');
+
 
 
   const utils = trpc.useUtils();
@@ -316,7 +323,7 @@ export function AccountingView() {
           {postedVouchers.isLoading ? <p className="p-6 text-center text-sm text-slate-500">در حال دریافت اسناد قطعی…</p>
           : postedVouchers.isError ? <p className="p-6 text-sm text-rose-700">دریافت دفتر اسناد قطعی با خطا روبه‌رو شد.</p>
           : !postedVouchers.data?.length ? <p className="p-6 text-center text-sm text-slate-500">هنوز سند قطعی‌شده‌ای ثبت نشده است.</p>
-          : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">تاریخ</th><th className="px-4 py-3">شماره سند</th><th className="px-4 py-3">شرح</th><th className="px-4 py-3">دوره مالی</th><th className="px-4 py-3">مبلغ بدهکار</th><th className="px-4 py-3">واحد نمایش</th><th className="px-4 py-3">زمان قطعی‌سازی</th><th className="px-4 py-3">وضعیت و ارتباط سند</th></tr></thead><tbody>{postedVouchers.data.map(voucher=>{const total= voucher.entries.reduce((sum,entry)=>sum+Number(entry.debit),0);return <tr key={voucher.id} className="border-t border-slate-100"><td className="px-4 py-3 whitespace-nowrap">{new Intl.DateTimeFormat('fa-IR').format(new Date(voucher.date))}</td><td className="px-4 py-3 font-mono">{voucher.voucherNo}</td><td className="px-4 py-3">{voucher.description || '—'}</td><td className="px-4 py-3">{voucher.fiscalPeriod ? `${voucher.fiscalPeriod.periodNo}. ${voucher.fiscalPeriod.name}` : '—'}</td><td className="px-4 py-3 tabular-nums">{formatAmount(fromCanonicalRial(total, amountUnit))}</td><td className="px-4 py-3">{unitLabel}</td><td className="px-4 py-3 whitespace-nowrap">{voucher.postedAt ? new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short'}).format(new Date(voucher.postedAt)) : '—'}</td><td className="px-4 py-3"><div className="flex min-w-44 flex-col items-start gap-1">{voucher.status==='REVERSED' ? <><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">برگشت‌خورده</span>{voucher.reversedBy && <span className="text-xs text-slate-600">سند برگشت: {voucher.reversedBy.voucherNo}</span>}</> : <span className="text-xs font-bold text-teal-700">قطعی</span>}{voucher.reversalOf && <span className="text-xs text-slate-600">برگشتِ سند: {voucher.reversalOf.voucherNo}</span>}{voucher.reversalReason && <span className="max-w-52 text-xs text-slate-500">دلیل: {voucher.reversalReason}</span>}{voucher.status==='POSTED' && <button type="button" disabled={reverseVoucher.isPending} onClick={() => { const reason=window.prompt('دلیل برگشت سند (حداقل ۸ نویسه) را وارد کنید:'); if (!reason) return; const date=window.prompt('تاریخ سند برگشت را به‌صورت YYYY-MM-DD وارد کنید:', new Date().toISOString().slice(0,10)); if (!date || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) { setFormMessage('تاریخ سند برگشت معتبر نیست.'); return; } reverseVoucher.mutate({voucherId:voucher.id,reason,date:new Date(date+'T12:00:00')}); }} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-40">ایجاد سند برگشت</button>}</div></td></tr>})}</tbody></table></div>}
+          : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-4 py-3">تاریخ</th><th className="px-4 py-3">شماره سند</th><th className="px-4 py-3">شرح</th><th className="px-4 py-3">دوره مالی</th><th className="px-4 py-3">مبلغ بدهکار</th><th className="px-4 py-3">واحد نمایش</th><th className="px-4 py-3">زمان قطعی‌سازی</th><th className="px-4 py-3">وضعیت و ارتباط سند</th></tr></thead><tbody>{postedVouchers.data.map(voucher=>{const total= voucher.entries.reduce((sum,entry)=>sum+Number(entry.debit),0);return <tr key={voucher.id} className="border-t border-slate-100"><td className="px-4 py-3 whitespace-nowrap">{new Intl.DateTimeFormat('fa-IR').format(new Date(voucher.date))}</td><td className="px-4 py-3 font-mono">{voucher.voucherNo}</td><td className="px-4 py-3">{voucher.description || '—'}</td><td className="px-4 py-3">{voucher.fiscalPeriod ? `${voucher.fiscalPeriod.periodNo}. ${voucher.fiscalPeriod.name}` : '—'}</td><td className="px-4 py-3 tabular-nums">{formatAmount(fromCanonicalRial(total, amountUnit))}</td><td className="px-4 py-3">{unitLabel}</td><td className="px-4 py-3 whitespace-nowrap">{voucher.postedAt ? new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short'}).format(new Date(voucher.postedAt)) : '—'}</td><td className="px-4 py-3"><div className="flex min-w-44 flex-col items-start gap-1">{voucher.status==='REVERSED' ? <><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">برگشت‌خورده</span>{voucher.reversedBy && <span className="text-xs text-slate-600">سند برگشت: {voucher.reversedBy.voucherNo}</span>}</> : <span className="text-xs font-bold text-teal-700">قطعی</span>}{voucher.reversalOf && <span className="text-xs text-slate-600">برگشتِ سند: {voucher.reversalOf.voucherNo}</span>}{voucher.reversalReason && <span className="max-w-52 text-xs text-slate-500">دلیل: {voucher.reversalReason}</span>}{voucher.status==='POSTED' && <button type="button" disabled={reverseVoucher.isPending} onClick={() => { setReversalTarget({ id: voucher.id, voucherNo: voucher.voucherNo }); setReversalReason(''); setFormMessage(null); }} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-800 disabled:opacity-40">ایجاد سند برگشت</button>}</div></td></tr>})}</tbody></table></div>}
         </section>
 
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -327,6 +334,36 @@ export function AccountingView() {
           : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3">کد حساب</th><th className="px-5 py-3">عنوان حساب</th><th className="px-5 py-3">ماهیت مانده</th><th className="px-5 py-3 text-left">مبلغ ({unitLabel})</th></tr></thead><tbody>{displayRows.map(row => <tr key={row.accountCode} className="border-t border-slate-100"><td className="px-5 py-3 font-mono tabular-nums">{row.accountCode}</td><td className="px-5 py-3 font-semibold">{row.accountName}</td><td className="px-5 py-3">{row.balance > 0 ? 'بدهکار' : row.balance < 0 ? 'بستانکار' : 'تسویه'}</td><td className="px-5 py-3 text-left font-bold tabular-nums">{formatAmount(Math.abs(row.displayBalance))}</td></tr>)}</tbody></table></div>}
         </section>
       </div>
+      {reversalTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !reverseVoucher.isPending) setReversalTarget(null); }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="reversal-dialog-title" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div><h2 id="reversal-dialog-title" className="text-lg font-extrabold text-slate-900">ایجاد سند برگشت</h2><p className="mt-1 text-sm text-slate-500">سند شماره <span className="font-mono font-bold text-slate-800">{reversalTarget.voucherNo}</span> پس از قطعی‌سازی سند برگشت، با ثبت سند معکوس خنثی می‌شود.</p></div>
+            <button type="button" aria-label="بستن پنجره" disabled={reverseVoucher.isPending} onClick={() => setReversalTarget(null)} className="rounded-lg px-2 py-1 text-xl text-slate-400 hover:bg-slate-100 disabled:opacity-40">×</button>
+          </div>
+          <div className="mt-5 space-y-4">
+            <label className="block text-sm font-bold text-slate-700">تاریخ سند برگشت
+              <input type="date" value={reversalDate} onChange={event => setReversalDate(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-3 font-normal" />
+            </label>
+            <label className="block text-sm font-bold text-slate-700">دلیل برگشت <span className="font-normal text-slate-400">(۸ تا ۵۰۰ نویسه)</span>
+              <textarea value={reversalReason} onChange={event => setReversalReason(event.target.value)} rows={4} maxLength={500} placeholder="علت اصلاح یا ابطال اثر سند را دقیق توضیح دهید…" className="mt-2 w-full resize-y rounded-xl border border-slate-200 px-3 py-3 font-normal leading-7 outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-100" />
+              <span className="mt-1 block text-left text-xs font-normal text-slate-400">{reversalReason.trim().length}/500</span>
+            </label>
+            <p className="rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-900">این عملیات سند اصلی را حذف نمی‌کند. ابتدا پیش‌نویس سند برگشت ساخته می‌شود و فقط پس از بررسی و قطعی‌سازی آن، وضعیت سند اصلی به «برگشت‌خورده» تغییر می‌کند.</p>
+            {reverseVoucher.isError && <p role="alert" className="text-sm text-rose-700">{reverseVoucher.error.message || 'ایجاد سند برگشت انجام نشد.'}</p>}
+          </div>
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" disabled={reverseVoucher.isPending} onClick={() => setReversalTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-40">انصراف</button>
+            <button type="button" disabled={reverseVoucher.isPending || reversalReason.trim().length < 8 || reversalReason.trim().length > 500 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(reversalDate) || !Number.isFinite(new Date(reversalDate + 'T12:00:00').getTime())} onClick={() => {
+              const [year, month, day] = reversalDate.split('-').map(Number);
+              const date = new Date(year, month - 1, day, 12, 0, 0, 0);
+              if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return;
+              reverseVoucher.mutate({ voucherId: reversalTarget.id, date, reason: reversalReason.trim() }, {
+                onSuccess: () => { setReversalTarget(null); setReversalReason(''); },
+              });
+            }} className="rounded-xl bg-amber-700 px-5 py-2.5 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40">{reverseVoucher.isPending ? 'در حال ایجاد پیش‌نویس…' : 'ایجاد پیش‌نویس برگشت'}</button>
+          </div>
+        </section>
+      </div>}
     </main>
   );
 }
