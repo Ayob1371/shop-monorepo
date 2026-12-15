@@ -1,7 +1,7 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { toCanonicalRial } from '../domain/amount-unit';
 import { CreateVoucherInput, JournalVoucherDTO } from '../domain/types';
-import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError, InvalidEntrySideError, DuplicateVoucherError } from '../domain/errors';
+import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError, InvalidEntrySideError, DuplicateVoucherError, DomainError } from '../domain/errors';
 import { FinanceMapper } from '../infrastructure/mappers';
 
 export class FinanceService {
