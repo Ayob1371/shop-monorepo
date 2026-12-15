@@ -32,6 +32,38 @@ function mapFinanceError(err: unknown): never {
 }
 
 export const financeRouter = router({
+  listFiscalYears: scopedProcedure('finance:accounts:read')
+    .query(async ({ ctx }) => financeService.listFiscalYears(requireShopId(ctx.user.shopId))),
+
+  createFiscalYear: scopedProcedure('finance:accounts:manage')
+    .input(z.object({
+      code: z.string().trim().min(1).max(32),
+      name: z.string().trim().min(1).max(100),
+      startsOn: z.date(),
+      endsOn: z.date(),
+      periods: z.array(z.object({
+        periodNo: z.number().int().positive(),
+        name: z.string().trim().min(1).max(100),
+        startsOn: z.date(),
+        endsOn: z.date(),
+      })).min(1).max(24),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await financeService.createFiscalYear(input, requireShopId(ctx.user.shopId));
+      } catch (error) { mapFinanceError(error); }
+    }),
+
+  setFiscalPeriodStatus: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ periodId: z.string().min(1), status: z.enum(['OPEN', 'CLOSED']) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await financeService.setFiscalPeriodStatus(
+          requireShopId(ctx.user.shopId), input.periodId, ctx.user.id, input.status,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
   createVoucher: scopedProcedure('finance:accounts:manage')
     .input(z.object({
       date: z.date(),
