@@ -881,7 +881,9 @@ it('does not accept a concurrent refund completion without rechecking its treasu
   };
   const tx = {
     refund: {
-      findFirst: vi.fn().mockResolvedValue(pendingRefund),
+      findFirst: vi.fn()
+        .mockResolvedValueOnce(pendingRefund)
+        .mockResolvedValueOnce(null),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }) },
