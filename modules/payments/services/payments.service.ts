@@ -84,9 +84,8 @@ export class PaymentsService {
       description: input.description ?? null,
     });
 
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        return await this.prisma.$transaction(async (tx) => {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
         const existing = await tx.payment.findFirst({
           where: { shopId, idempotencyKey: input.idempotencyKey },
           include: { allocations: true, attempts: true, refunds: true },
@@ -429,8 +428,9 @@ export class PaymentsService {
     }
     const requestHash = this.hash({ paymentId, amount: amount.toFixed(4), reason: cleanReason, allocations: allocations.map(item => ({ paymentAllocationId: item.paymentAllocationId, amount: item.amount })).sort((a, b) => a.paymentAllocationId.localeCompare(b.paymentAllocationId)) });
 
-    try {
-      return await this.prisma.$transaction(async (tx) => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
         const existing = await tx.refund.findFirst({
           where: { shopId, idempotencyKey },
         });
