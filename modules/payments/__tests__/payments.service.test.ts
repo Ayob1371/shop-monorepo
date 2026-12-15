@@ -683,3 +683,66 @@ it('includes completed refunds when recalculating an order after a later payment
     data: { paymentStatus: 'PARTIALLY_PAID' },
   });
 });
+
+
+it('verifies the posted treasury movement before treating a completed refund as idempotent', async () => {
+  const completedRefund = {
+    id: 'REFUND_ALREADY_COMPLETED',
+    shopId: 'SHOP_A',
+    amount: new Prisma.Decimal('30.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    status: 'COMPLETED',
+    payment: { financialAccountId: 'CASH_1' },
+  };
+  const movement = {
+    status: 'POSTED',
+    movementType: 'PAY',
+    fromFinancialAccountId: 'CASH_1',
+    amount: new Prisma.Decimal('30.00'),
+    currencyCode: 'IRR',
+    amountUnit: 'TOMAN',
+    referenceType: 'REFUND',
+    referenceId: 'REFUND_ALREADY_COMPLETED',
+  };
+  const tx = {
+    refund: { findFirst: vi.fn().mockResolvedValue(completedRefund) },
+    treasuryMovement: { findFirst: vi.fn().mockResolvedValue(movement) },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.completeRefund('SHOP_A', 'REFUND_ALREADY_COMPLETED', 'USER_A'))
+    .resolves.toEqual(completedRefund);
+  expect(tx.treasuryMovement.findFirst).toHaveBeenCalledWith({
+    where: {
+      shopId: 'SHOP_A',
+      idempotencyKey: 'refund-completion:REFUND_ALREADY_COMPLETED',
+    },
+  });
+});
+
+it('rejects a completed refund that has no matching posted treasury movement', async () => {
+  const completedRefund = {
+    id: 'REFUND_ALREADY_COMPLETED',
+    shopId: 'SHOP_A',
+    amount: new Prisma.Decimal('30.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    status: 'COMPLETED',
+    payment: { financialAccountId: 'CASH_1' },
+  };
+  const tx = {
+    refund: { findFirst: vi.fn().mockResolvedValue(completedRefund) },
+    treasuryMovement: { findFirst: vi.fn().mockResolvedValue(null) },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.completeRefund('SHOP_A', 'REFUND_ALREADY_COMPLETED', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+});
