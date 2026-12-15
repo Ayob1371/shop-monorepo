@@ -399,7 +399,7 @@ export class PaymentsService {
             throw new PaymentDomainError('A payment allocation can appear only once in a refund.', 'INVALID_REFUND_ALLOCATION');
           }
           const requestedTotal = allocations.reduce((sum, item) => {
-            if (!/^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$/.test(item.amount)) {
+            if (!/^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/.test(item.amount)) {
               throw new PaymentDomainError('Refund allocation amount is invalid.', 'INVALID_PAYMENT_AMOUNT');
             }
             const value = new Prisma.Decimal(item.amount);
