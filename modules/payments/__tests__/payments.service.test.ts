@@ -415,6 +415,59 @@ it('requires explicit order allocation details before refunding a payment linked
 });
 
 
+it('blocks refund completion when a prior completed IRR refund has an unknown amount unit', async () => {
+  const refund = {
+    id: 'REFUND_NEW',
+    shopId: 'SHOP_A',
+    paymentId: 'PAYMENT_1',
+    amount: new Prisma.Decimal('10.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    reason: 'Customer return',
+    status: 'REQUESTED',
+    payment: {
+      id: 'PAYMENT_1',
+      amount: new Prisma.Decimal('100.00'),
+      amountUnit: 'TOMAN',
+      currencyCode: 'IRR',
+      status: 'CAPTURED',
+      financialAccountId: 'CASH_1',
+      allocations: [],
+    },
+    allocations: [],
+  };
+  const findFirst = vi.fn()
+    .mockResolvedValueOnce(refund)
+    .mockResolvedValueOnce({ id: 'REFUND_LEGACY', amountUnit: null });
+  const accountFindFirst = vi.fn();
+  const tx = {
+    refund: { findFirst, updateMany: vi.fn() },
+    financialAccount: { findFirst: accountFindFirst },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.completeRefund('SHOP_A', 'REFUND_NEW', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_REFUND_ALLOCATION' });
+  expect(findFirst).toHaveBeenNthCalledWith(2, {
+    where: {
+      shopId: 'SHOP_A',
+      paymentId: 'PAYMENT_1',
+      status: 'COMPLETED',
+      OR: [
+        { currencyCode: { not: 'IRR' } },
+        { amountUnit: null },
+        { amountUnit: { not: 'TOMAN' } },
+      ],
+    },
+    select: { id: true },
+  });
+  expect(accountFindFirst).not.toHaveBeenCalled();
+  expect(tx.refund.updateMany).not.toHaveBeenCalled();
+});
+
 it('completes a refund once, posts an idempotent treasury payment, and recalculates the order net of refunds', async () => {
     const orderUpdate = vi.fn().mockResolvedValue({});
     const refund = {
@@ -449,7 +502,7 @@ it('completes a refund once, posts an idempotent treasury payment, and recalcula
     };
     const tx = {
       refund: {
-        findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
+        findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce(null).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
         findFirstOrThrow: vi.fn().mockResolvedValue({ ...refund, status: 'COMPLETED' }),
@@ -539,7 +592,7 @@ it('marks an order fully refunded when its entire captured payment is returned',
     };
     const tx = {
       refund: {
-        findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
+        findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce(null).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('100.00') } }),
         findFirstOrThrow: vi.fn().mockResolvedValue({ ...refund, status: 'COMPLETED' }),
@@ -1089,7 +1142,7 @@ it('recalculates only the order allocations included in a multi-order refund', a
   };
   const tx = {
     refund: {
-      findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
+      findFirst: vi.fn().mockResolvedValueOnce(refund).mockResolvedValueOnce(null).mockResolvedValueOnce({ ...refund, status: 'COMPLETED' }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('25.00') } }),
       findFirstOrThrow: vi.fn().mockResolvedValue({ ...refund, status: 'COMPLETED' }),

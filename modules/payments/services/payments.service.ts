@@ -637,6 +637,30 @@ export class PaymentsService {
         throw new PaymentDomainError('The source payment is not in a refundable captured state.', 'INVALID_PAYMENT_STATE');
       }
 
+      // Do not calculate a payment's cumulative refunded amount by silently
+      // excluding historical completed refunds whose denomination is unknown
+      // or inconsistent with the source payment.
+      const ambiguousCompletedRefund = await tx.refund.findFirst({
+        where: {
+          shopId,
+          paymentId: payment.id,
+          status: RefundStatus.COMPLETED,
+          OR: [
+            { currencyCode: { not: payment.currencyCode } },
+            ...(payment.currencyCode === 'IRR'
+              ? [{ amountUnit: null }, { amountUnit: { not: payment.amountUnit! } }]
+              : []),
+          ],
+        },
+        select: { id: true },
+      });
+      if (ambiguousCompletedRefund) {
+        throw new PaymentDomainError(
+          'A completed historical refund has an unknown or inconsistent currency unit; audit it before completing another refund.',
+          'INVALID_REFUND_ALLOCATION',
+        );
+      }
+
       const account = await tx.financialAccount.findFirst({
         where: {
           id: payment.financialAccountId,
