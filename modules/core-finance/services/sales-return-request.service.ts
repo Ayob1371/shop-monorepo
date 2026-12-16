@@ -187,4 +187,76 @@ export class SalesReturnRequestService {
     }
     throw new DomainError('The return request could not be serialized; retry the operation.', 'SALES_RETURN_CONCURRENCY_RETRY');
   }
+
+  async approve(shopId: string, salesReturnId: string, userId: string) {
+    if (!shopId || !salesReturnId.trim() || !userId) {
+      throw new DomainError('Shop, return document and actor are required.', 'INVALID_SALES_RETURN_APPROVAL');
+    }
+
+    const execute = () => this.prisma.$transaction(async (tx) => {
+      const current = await tx.salesReturn.findFirst({
+        where: { id: salesReturnId, shopId },
+        include: { lines: true },
+      });
+      if (!current) {
+        throw new DomainError('The return request was not found in this shop.', 'SALES_RETURN_NOT_FOUND');
+      }
+      if (current.status === 'APPROVED') return current;
+      if (current.status !== 'REQUESTED') {
+        throw new DomainError('Only requested returns can be approved.', 'SALES_RETURN_INVALID_TRANSITION');
+      }
+
+      const changed = await tx.salesReturn.updateMany({
+        where: { id: salesReturnId, shopId, status: 'REQUESTED' },
+        data: { status: 'APPROVED', acceptedAt: new Date() },
+      });
+      if (changed.count !== 1) {
+        throw new DomainError('The return request changed concurrently; reload and retry.', 'SALES_RETURN_CONCURRENCY_CONFLICT');
+      }
+
+      const approved = await tx.salesReturn.findFirst({
+        where: { id: salesReturnId, shopId },
+        include: { lines: true },
+      });
+      if (!approved) {
+        throw new DomainError('The approved return could not be reloaded.', 'SALES_RETURN_NOT_FOUND');
+      }
+      await tx.domainEvent.create({
+        data: {
+          eventName: 'ORDER_RETURN_APPROVED',
+          payload: {
+            eventVersion: 1,
+            shopId,
+            salesReturnId,
+            orderId: approved.orderId,
+            approvedBy: userId,
+            currencyCode: approved.currencyCode,
+            amountUnit: approved.amountUnit,
+            // This is an operational approval only; no credit-note values,
+            // tax reversal, refund, or inventory movement are inferred here.
+            lines: approved.lines.map((line) => ({
+              orderItemId: line.orderItemId,
+              quantity: line.quantity,
+            })),
+          },
+          timestamp: new Date(),
+        },
+      });
+      return approved;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    for (let attempt = 1; attempt <= MAX_TRANSACTION_ATTEMPTS; attempt += 1) {
+      try {
+        return await execute();
+      } catch (error) {
+        if (isPrismaCode(error, 'P2034') && attempt < MAX_TRANSACTION_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 15));
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw new DomainError('The return approval could not be serialized; retry the operation.', 'SALES_RETURN_CONCURRENCY_RETRY');
+  }
+
 }

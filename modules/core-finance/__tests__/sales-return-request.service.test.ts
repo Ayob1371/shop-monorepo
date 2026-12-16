@@ -18,7 +18,7 @@ function setup(options: {
   }));
   const eventCreate = vi.fn().mockResolvedValue({ id: 'EVENT_1' });
   const tx = {
-    salesReturn: { findFirst: returnFindFirst, create: returnCreate },
+    salesReturn: { findFirst: returnFindFirst, create: returnCreate, updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     order: { findFirst: orderFindFirst },
     salesReturnLine: { findMany: priorFindMany },
     domainEvent: { create: eventCreate },
@@ -34,6 +34,7 @@ function setup(options: {
   return {
     service: new SalesReturnRequestService(prisma),
     orderFindFirst, returnFindFirst, priorFindMany, returnCreate, eventCreate, transaction,
+    returnUpdateMany: tx.salesReturn.updateMany,
   };
 }
 
@@ -142,4 +143,52 @@ describe('SalesReturnRequestService', () => {
       { orderItemId: 'ITEM_1', quantity: 1 },
     ], 'USER_A')).rejects.toMatchObject({ code: 'SALES_RETURN_UNSUPPORTED_DENOMINATION' });
   });
+
+  it('approves a requested return and emits an operational event without creating financial values', async () => {
+    const current = {
+      id: 'RETURN_1', shopId: 'SHOP_A', orderId: 'ORDER_1', status: 'REQUESTED',
+      currencyCode: 'IRR', amountUnit: 'TOMAN', totalAmount: null,
+      lines: [{ orderItemId: 'ITEM_1', quantity: 1, totalAmount: null }],
+    };
+    const approved = { ...current, status: 'APPROVED', acceptedAt: new Date() };
+    const ctx = setup();
+    ctx.returnFindFirst.mockResolvedValueOnce(current).mockResolvedValueOnce(approved);
+    const result = await ctx.service.approve('SHOP_A', 'RETURN_1', 'USER_A');
+    expect(result.status).toBe('APPROVED');
+    expect(ctx.returnUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'RETURN_1', shopId: 'SHOP_A', status: 'REQUESTED' },
+      data: expect.objectContaining({ status: 'APPROVED', acceptedAt: expect.any(Date) }),
+    });
+    expect(ctx.eventCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventName: 'ORDER_RETURN_APPROVED',
+        payload: expect.objectContaining({
+          eventVersion: 1, shopId: 'SHOP_A', salesReturnId: 'RETURN_1',
+          approvedBy: 'USER_A', lines: [{ orderItemId: 'ITEM_1', quantity: 1 }],
+        }),
+      }),
+    }));
+  });
+
+  it('does not approve a return belonging to another shop', async () => {
+    const ctx = setup();
+    ctx.returnFindFirst.mockResolvedValue(null);
+    await expect(ctx.service.approve('SHOP_B', 'RETURN_1', 'USER_B'))
+      .rejects.toMatchObject({ code: 'SALES_RETURN_NOT_FOUND' });
+    expect(ctx.returnUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('treats a repeated approval as idempotent and rejects invalid transitions', async () => {
+    const alreadyApproved = { id: 'RETURN_1', shopId: 'SHOP_A', orderId: 'ORDER_1', status: 'APPROVED', lines: [] };
+    const replay = setup();
+    replay.returnFindFirst.mockResolvedValue(alreadyApproved);
+    await expect(replay.service.approve('SHOP_A', 'RETURN_1', 'USER_A')).resolves.toEqual(alreadyApproved);
+    expect(replay.returnUpdateMany).not.toHaveBeenCalled();
+
+    const received = setup();
+    received.returnFindFirst.mockResolvedValue({ ...alreadyApproved, status: 'RECEIVED' });
+    await expect(received.service.approve('SHOP_A', 'RETURN_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'SALES_RETURN_INVALID_TRANSITION' });
+  });
+
 });

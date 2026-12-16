@@ -109,6 +109,17 @@ export const financeRouter = router({
       } catch (error) { mapFinanceError(error); }
     }),
 
+
+  approveSalesReturn: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ salesReturnId: z.string().trim().min(1).max(128) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await salesReturnRequestService.approve(
+          requireShopId(ctx.user.shopId), input.salesReturnId, ctx.user.id,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
   createSaleDraftFromFinalizedEvent: scopedProcedure('finance:accounts:manage')
     .input(z.object({ eventId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
