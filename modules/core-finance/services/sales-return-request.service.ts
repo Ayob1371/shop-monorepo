@@ -75,7 +75,8 @@ export class SalesReturnRequestService {
       if (order.status !== 'COMPLETED') {
         throw new DomainError('Only completed orders can have a return request.', 'SALES_RETURN_ORDER_NOT_COMPLETED');
       }
-      if (order.currencyCode !== 'IRR' || !order.amountUnit) {
+      const verifiedAmountUnit = order.amountUnit;
+      if (order.currencyCode !== 'IRR' || !verifiedAmountUnit) {
         throw new DomainError('Return requests require a verified IRR amount unit.', 'SALES_RETURN_UNSUPPORTED_DENOMINATION');
       }
 
@@ -115,7 +116,7 @@ export class SalesReturnRequestService {
           orderId,
           status: 'REQUESTED',
           currencyCode: order.currencyCode,
-          amountUnit: order.amountUnit,
+          amountUnit: verifiedAmountUnit,
           totalAmount: null,
           idempotencyKey: key,
           requestHash,
@@ -137,7 +138,7 @@ export class SalesReturnRequestService {
               taxRate: null,
               taxAmount: null,
               totalAmount: null,
-              amountUnit: order.amountUnit,
+              amountUnit: verifiedAmountUnit,
             })),
           },
         },
@@ -153,7 +154,7 @@ export class SalesReturnRequestService {
             orderId,
             salesReturnId: created.id,
             currencyCode: order.currencyCode,
-            amountUnit: order.amountUnit,
+            amountUnit: verifiedAmountUnit,
             requestHash,
             lines,
           },
