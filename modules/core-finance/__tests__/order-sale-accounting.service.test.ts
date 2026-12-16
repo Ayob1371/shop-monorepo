@@ -139,6 +139,58 @@ describe('OrderSaleAccountingService', () => {
     expect(createVoucher).not.toHaveBeenCalled();
   });
 
+  it('rejects partially populated version 2 line snapshots', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: 'VAT9', taxRate: '0.09',
+          subtotalAmount: '90000', taxAmount: null, totalAmount: '98100',
+        }],
+      },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INCOMPLETE_SALE_LINE_SNAPSHOT' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('rejects version 2 line totals that do not reconcile to the order header', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: 'VAT9', taxRate: '0.09',
+          subtotalAmount: '89000', taxAmount: '8100', totalAmount: '97100',
+        }],
+      },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_LINE_TOTALS' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('allows fully absent version 2 line snapshots without inferring tax evidence', async () => {
+    const { service, createVoucher } = setup(saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: null, taxRate: null,
+          subtotalAmount: null, taxAmount: null, totalAmount: null,
+        }],
+      },
+    }));
+    await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
+    expect(createVoucher).toHaveBeenCalledOnce();
+  });
+
   it('omits the tax mapping and line when tax is zero', async () => {
     const { service, mappingFindMany, createVoucher } = setup(saleEvent({
       payload: { ...(saleEvent().payload as object), tax: '0', total: '90000' },
