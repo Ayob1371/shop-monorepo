@@ -484,6 +484,81 @@ export class FinanceService {
     };
   }
 
+
+  async getSalesSummary(shopId: string, dateFrom: Date, dateTo: Date) {
+    if (!Number.isFinite(dateFrom.getTime()) || !Number.isFinite(dateTo.getTime()) || dateFrom > dateTo) {
+      throw new DomainError('A valid sales report date range is required.', 'INVALID_SALES_REPORT_DATE_RANGE');
+    }
+
+    const roles = ['SALES_REVENUE', 'SALES_DISCOUNTS', 'SALES_RETURNS', 'TAX_PAYABLE'] as const;
+    const mappings = await this.prisma.shopAccountingAccountMapping.findMany({
+      where: { shopId, role: { in: [...roles] } },
+      include: {
+        chartOfAccount: {
+          select: {
+            id: true, type: true, isActive: true, allowPosting: true, archivedAt: true,
+            ledgerEntries: {
+              where: {
+                voucher: {
+                  shopId, status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
+                  date: { gte: dateFrom, lte: dateTo },
+                },
+              },
+              select: { debit: true, credit: true },
+            },
+          },
+        },
+      },
+    });
+
+    const byRole = new Map(mappings.map(mapping => [mapping.role, mapping]));
+    const expectedTypes: Record<(typeof roles)[number], string> = {
+      SALES_REVENUE: 'REVENUE', SALES_DISCOUNTS: 'REVENUE',
+      SALES_RETURNS: 'REVENUE', TAX_PAYABLE: 'LIABILITY',
+    };
+    const totals = new Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>();
+    for (const role of roles) {
+      const mapping = byRole.get(role);
+      if (!mapping) {
+        if (role === 'SALES_REVENUE') {
+          throw new DomainError('Sales revenue account mapping is required for this report.', 'ACCOUNTING_MAPPING_MISSING');
+        }
+        continue;
+      }
+      const account = mapping.chartOfAccount;
+      if (!account || !account.isActive || !account.allowPosting || account.archivedAt !== null ||
+          account.type !== expectedTypes[role]) {
+        throw new DomainError(`Sales report account mapping is invalid for role: ${role}.`, 'ACCOUNTING_MAPPING_STALE');
+      }
+      if (totals.has(account.id)) {
+        throw new DomainError('Sales report roles must use separate ledger accounts.', 'SALES_REPORT_MAPPING_COLLISION');
+      }
+      const debit = account.ledgerEntries.reduce((sum, entry) => sum.plus(entry.debit), new Prisma.Decimal(0));
+      const credit = account.ledgerEntries.reduce((sum, entry) => sum.plus(entry.credit), new Prisma.Decimal(0));
+      totals.set(account.id, { debit, credit });
+      (mapping as typeof mapping & { __role?: string }).__role = role;
+    }
+
+    const amountFor = (role: (typeof roles)[number], side: 'debit' | 'credit') => {
+      const mapping = byRole.get(role);
+      if (!mapping) return new Prisma.Decimal(0);
+      const value = totals.get(mapping.chartOfAccount.id);
+      return value ? value[side] : new Prisma.Decimal(0);
+    };
+    const grossSales = amountFor('SALES_REVENUE', 'credit').minus(amountFor('SALES_REVENUE', 'debit'));
+    const discounts = amountFor('SALES_DISCOUNTS', 'debit').minus(amountFor('SALES_DISCOUNTS', 'credit'));
+    const returns = amountFor('SALES_RETURNS', 'debit').minus(amountFor('SALES_RETURNS', 'credit'));
+    const tax = amountFor('TAX_PAYABLE', 'credit').minus(amountFor('TAX_PAYABLE', 'debit'));
+    return {
+      dateFrom, dateTo,
+      grossSales: grossSales.toNumber(),
+      discounts: discounts.toNumber(),
+      returns: returns.toNumber(),
+      netSales: grossSales.minus(discounts).minus(returns).toNumber(),
+      tax: tax.toNumber(),
+    };
+  }
+
   async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; accountType: string; balance: number }>> {
     // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
     // سند اصلی پس از برگشت وضعیت REVERSED می‌گیرد، اما همچنان باید در دفترکل بماند؛
