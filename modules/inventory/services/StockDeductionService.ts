@@ -24,8 +24,6 @@ export class StockDeductionService {
       throw new InvalidOrderQuantityError(orderQuantity);
     }
 
-    // The unique orderItemId constraint is the durable idempotency key.
-    // This row must share the caller's transaction with all stock writes.
     const orderItem = await this.tx.orderItem.findFirst({
       where: { id: orderItemId, orderId, menuItemId, order: { is: { shopId } } },
       select: { id: true },
@@ -43,10 +41,6 @@ export class StockDeductionService {
       return { alreadyDeducted: true as const };
     }
 
-    await this.tx.inventoryDeduction.create({
-      data: { shopId, orderId, orderItemId },
-    });
-
     const [menuItem, warehouse] = await Promise.all([
       this.tx.menuItem.findFirst({
         where: { id: menuItemId, shopId },
@@ -57,10 +51,7 @@ export class StockDeductionService {
         select: { id: true },
       }),
     ]);
-
-    if (!menuItem || !warehouse) {
-      throw new RecipeNotFoundError(menuItemId);
-    }
+    if (!menuItem || !warehouse) throw new RecipeNotFoundError(menuItemId);
 
     const recipe = await this.tx.recipe.findFirst({
       where: { menuItemId },
@@ -77,40 +68,68 @@ export class StockDeductionService {
     });
 
     if (!recipe?.currentRevision || recipe.currentRevision.ingredients.length === 0) {
-      // Legacy mutable recipes are not safe inputs for automatic deduction.
       throw new RecipeNotFoundError(menuItemId);
     }
 
-    const revisionIngredients = recipe.currentRevision.ingredients;
+    const revision = recipe.currentRevision;
+    const revisionIngredients = revision.ingredients;
     if (revisionIngredients.some((item) =>
       item.ingredient.shopId !== shopId ||
       item.normalizedBaseQuantity === null ||
       !item.baseUnitSymbolSnapshot ||
+      item.conversionFactor === null ||
       !item.conversionRuleVersion
     )) {
       throw new Error('RECIPE_REVISION_UNIT_NORMALIZATION_REQUIRED');
     }
 
-    for (const item of revisionIngredients) {
-      const totalRequiredQuantity = new Prisma.Decimal(item.normalizedBaseQuantity!.toString())
-        .mul(orderQuantity);
+    const snapshotLines = revisionIngredients.map((item) => {
+      const normalizedBaseQuantity = new Prisma.Decimal(item.normalizedBaseQuantity!.toString());
+      const requiredBaseQuantity = normalizedBaseQuantity.mul(orderQuantity);
+      return {
+        revisionIngredientId: item.id,
+        ingredientId: item.ingredientId,
+        ingredientNameSnapshot: item.ingredientNameSnapshot,
+        recipeQuantity: item.quantity,
+        recipeUnit: item.unit,
+        normalizedBaseQuantity,
+        requiredBaseQuantity,
+        baseUnitSymbolSnapshot: item.baseUnitSymbolSnapshot!,
+        conversionFactor: item.conversionFactor!,
+        conversionRuleVersion: item.conversionRuleVersion!,
+      };
+    });
 
+    // Persist the immutable recipe/ingredient evidence before stock writes.
+    // The caller's transaction guarantees the snapshot and stock movements commit together.
+    await this.tx.inventoryDeduction.create({
+      data: {
+        shopId,
+        orderId,
+        orderItemId,
+        recipeRevisionId: revision.id,
+        recipeRevisionNumber: revision.revisionNumber,
+        lines: { create: snapshotLines },
+      },
+    });
+
+    for (const line of snapshotLines) {
       const updateResult = await this.tx.stock.updateMany({
         where: {
-          ingredientId: item.ingredientId,
+          ingredientId: line.ingredientId,
           warehouseId,
           shopId,
-          quantity: { gte: totalRequiredQuantity },
+          quantity: { gte: line.requiredBaseQuantity },
         },
         data: {
-          quantity: { decrement: totalRequiredQuantity },
+          quantity: { decrement: line.requiredBaseQuantity },
         },
       });
 
       if (updateResult.count === 0) {
         throw new InsufficientStockError(
-          item.ingredientNameSnapshot,
-          Number(totalRequiredQuantity.toString()),
+          line.ingredientNameSnapshot,
+          Number(line.requiredBaseQuantity.toString()),
           0
         );
       }
@@ -118,9 +137,9 @@ export class StockDeductionService {
       await this.tx.stockMovementLog.create({
         data: {
           shopId,
-          ingredientId: item.ingredientId,
+          ingredientId: line.ingredientId,
           warehouseId,
-          quantity: totalRequiredQuantity,
+          quantity: line.requiredBaseQuantity,
           type: 'CONSUMPTION',
           referenceId,
           sourceWarehouseId: null,
