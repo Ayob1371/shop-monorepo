@@ -191,4 +191,76 @@ describe('SalesReturnRequestService', () => {
       .rejects.toMatchObject({ code: 'SALES_RETURN_INVALID_TRANSITION' });
   });
 
+  it('receives an approved return with an explicit disposition for every line and emits an immutable event', async () => {
+    const current = {
+      id: 'RETURN_1', shopId: 'SHOP_A', orderId: 'ORDER_1', status: 'APPROVED',
+      currencyCode: 'IRR', amountUnit: 'TOMAN', receiptDetails: null,
+      lines: [{ orderItemId: 'ITEM_1', quantity: 2 }, { orderItemId: 'ITEM_2', quantity: 1 }],
+    };
+    const details = { version: 1, lines: [
+      { orderItemId: 'ITEM_1', disposition: 'RESTOCK' },
+      { orderItemId: 'ITEM_2', disposition: 'DAMAGED' },
+    ] };
+    const received = { ...current, status: 'RECEIVED', receiptDetails: details, receivedBy: 'USER_A' };
+    const ctx = setup();
+    ctx.returnFindFirst.mockResolvedValueOnce(current).mockResolvedValueOnce(received);
+    const result = await ctx.service.receive('SHOP_A', 'RETURN_1', 'USER_A', [
+      { orderItemId: 'ITEM_2', disposition: 'DAMAGED' },
+      { orderItemId: 'ITEM_1', disposition: 'RESTOCK' },
+    ]);
+    expect(result.status).toBe('RECEIVED');
+    expect(ctx.returnUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'RETURN_1', shopId: 'SHOP_A', status: 'APPROVED' },
+      data: expect.objectContaining({
+        status: 'RECEIVED', receivedBy: 'USER_A', receivedAt: expect.any(Date), receiptDetails: details,
+      }),
+    });
+    expect(ctx.eventCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventName: 'ORDER_RETURN_RECEIVED',
+        payload: expect.objectContaining({
+          eventVersion: 1, salesReturnId: 'RETURN_1', receivedBy: 'USER_A',
+          lines: [
+            { orderItemId: 'ITEM_1', quantity: 2, disposition: 'RESTOCK' },
+            { orderItemId: 'ITEM_2', quantity: 1, disposition: 'DAMAGED' },
+          ],
+        }),
+      }),
+    }));
+  });
+
+  it('rejects receipt unless every approved line has exactly one disposition', async () => {
+    const current = {
+      id: 'RETURN_1', shopId: 'SHOP_A', orderId: 'ORDER_1', status: 'APPROVED',
+      lines: [{ orderItemId: 'ITEM_1', quantity: 1 }, { orderItemId: 'ITEM_2', quantity: 1 }],
+    };
+    const ctx = setup();
+    ctx.returnFindFirst.mockResolvedValue(current);
+    await expect(ctx.service.receive('SHOP_A', 'RETURN_1', 'USER_A', [
+      { orderItemId: 'ITEM_1', disposition: 'RESTOCK' },
+    ])).rejects.toMatchObject({ code: 'INVALID_SALES_RETURN_RECEIPT' });
+    expect(ctx.returnUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('makes an identical receipt replay idempotent and rejects a different replay', async () => {
+    const details = { version: 1, lines: [{ orderItemId: 'ITEM_1', disposition: 'RESTOCK' }] };
+    const current = {
+      id: 'RETURN_1', shopId: 'SHOP_A', orderId: 'ORDER_1', status: 'RECEIVED',
+      receiptDetails: details, lines: [{ orderItemId: 'ITEM_1', quantity: 1 }],
+    };
+    const replay = setup();
+    replay.returnFindFirst.mockResolvedValue(current);
+    await expect(replay.service.receive('SHOP_A', 'RETURN_1', 'USER_A', [
+      { orderItemId: 'ITEM_1', disposition: 'RESTOCK' },
+    ])).resolves.toEqual(current);
+    expect(replay.returnUpdateMany).not.toHaveBeenCalled();
+
+    const conflict = setup();
+    conflict.returnFindFirst.mockResolvedValue(current);
+    await expect(conflict.service.receive('SHOP_A', 'RETURN_1', 'USER_A', [
+      { orderItemId: 'ITEM_1', disposition: 'DAMAGED' },
+    ])).rejects.toMatchObject({ code: 'SALES_RETURN_RECEIPT_CONFLICT' });
+  });
+
+
 });
