@@ -421,6 +421,7 @@ const dineInRouter = router({
       const { subtotal, tax, total } = saleSnapshot;
       dineinHit(ipKey);
       const order = await prisma.order.create({
+        include: { items: true },
         data: {
           tableId: input.tableId ?? null,
           shopId: dineInShopId,
@@ -444,7 +445,6 @@ const dineInRouter = router({
       } else {
         try {
           await getInventoryQueue().add('deduct-stock', {
-            items: lines.map((line) => ({ menuItemId: line.productId, quantityOrdered: line.quantity })),
             kitchenWarehouseId: kitchen.id,
             referenceId: order.id,
             shopId: dineInShopId,
@@ -697,7 +697,6 @@ const posRouter = router({
       } else {
         try {
           await getInventoryQueue().add('deduct-stock', {
-            items: created.lines.map((line) => ({ menuItemId: line.productId, quantityOrdered: line.quantity })),
             kitchenWarehouseId: kitchen.id,
             referenceId: created.order.id,
             shopId,
