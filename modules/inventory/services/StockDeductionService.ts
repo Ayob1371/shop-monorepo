@@ -27,7 +27,7 @@ export class StockDeductionService {
     // The unique orderItemId constraint is the durable idempotency key.
     // This row must share the caller's transaction with all stock writes.
     const orderItem = await this.tx.orderItem.findFirst({
-      where: { id: orderItemId, orderId, menuItemId, order: { shopId } },
+      where: { id: orderItemId, orderId, menuItemId, order: { is: { shopId } } },
       select: { id: true },
     });
     if (!orderItem) throw new Error('ORDER_ITEM_NOT_FOUND_OR_TENANT_MISMATCH');
