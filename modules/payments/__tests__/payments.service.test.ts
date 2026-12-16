@@ -1504,3 +1504,82 @@ it('blocks capture balance recalculation when a completed order refund has an un
   expect(refundAllocationAggregate).not.toHaveBeenCalled();
   expect(orderUpdate).not.toHaveBeenCalled();
 });
+
+it('blocks capture balance recalculation when a captured allocation uses another currency', async () => {
+  const orderUpdate = vi.fn();
+  const allocationAggregate = vi.fn();
+  const payment = {
+    id: 'PAYMENT_CAPTURE_FOREIGN_ALLOCATION',
+    status: 'PENDING',
+    method: 'CASH',
+    amount: new Prisma.Decimal('100.00'),
+    amountUnit: null,
+    currencyCode: 'USD',
+    financialAccountId: 'CASH_USD',
+    allocations: [{
+      id: 'ALLOCATION_USD',
+      orderId: 'ORDER_USD',
+      amountUnit: null,
+    }],
+  };
+  const ambiguousAllocationFindFirst = vi.fn().mockResolvedValue({
+    id: 'LEGACY_EUR_ALLOCATION',
+  });
+  const tx = {
+    payment: {
+      findFirst: vi.fn().mockResolvedValue(payment),
+      update: vi.fn().mockResolvedValue({ ...payment, status: 'CAPTURED' }),
+    },
+    financialAccount: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'CASH_USD', currencyCode: 'USD' }),
+    },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
+    },
+    order: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_USD',
+        total: new Prisma.Decimal('100.00'),
+        currencyCode: 'USD',
+        amountUnit: null,
+      }),
+      update: orderUpdate,
+    },
+    paymentAllocation: {
+      findFirst: ambiguousAllocationFindFirst,
+      aggregate: allocationAggregate,
+    },
+    refundAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn(),
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.captureManual('SHOP_A', payment.id, 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_PAYMENT_STATE' });
+
+  expect(ambiguousAllocationFindFirst).toHaveBeenCalledWith({
+    where: {
+      shopId: 'SHOP_A',
+      orderId: 'ORDER_USD',
+      payment: {
+        is: {
+          status: { in: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'] },
+          OR: [
+            { currencyCode: { not: 'USD' } },
+            { amountUnit: { not: null } },
+          ],
+        },
+      },
+      OR: [{ amountUnit: { not: null } }],
+    },
+    select: { id: true },
+  });
+  expect(allocationAggregate).not.toHaveBeenCalled();
+  expect(orderUpdate).not.toHaveBeenCalled();
+});
