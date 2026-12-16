@@ -6,12 +6,14 @@ import { FinanceService } from '../services/finance.service';
 import { ShopAccountingSettingsService } from '../services/shop-accounting-settings.service';
 import { OrderSaleAccountingService } from '../services/order-sale-accounting.service';
 import { PaymentSettlementAccountingService } from '../services/payment-settlement-accounting.service';
+import { RefundSettlementAccountingService } from '../services/refund-settlement-accounting.service';
 import { DomainError } from '../domain/errors';
 
 const financeService = new FinanceService(prisma);
 const accountingSettingsService = new ShopAccountingSettingsService(prisma);
 const orderSaleAccountingService = new OrderSaleAccountingService(prisma);
 const paymentSettlementAccountingService = new PaymentSettlementAccountingService(prisma);
+const refundSettlementAccountingService = new RefundSettlementAccountingService(prisma);
 
 function requireShopId(shopId: string | null): string {
   if (!shopId) {
@@ -25,7 +27,7 @@ function mapFinanceError(err: unknown): never {
   if (err instanceof TRPCError) throw err;
   if (err instanceof DomainError) {
     const code =
-      err.code === 'ACCOUNT_NOT_FOUND' || err.code === 'SALE_EVENT_NOT_FOUND'
+      err.code === 'ACCOUNT_NOT_FOUND' || err.code === 'SALE_EVENT_NOT_FOUND' || err.code === 'REFUND_NOT_FOUND'
         ? 'NOT_FOUND'
         : err.code === 'DUPLICATE_VOUCHER' || err.code === 'VOUCHER_IDEMPOTENCY_CONFLICT'
           ? 'CONFLICT'
@@ -100,6 +102,16 @@ export const financeRouter = router({
       try {
         return await paymentSettlementAccountingService.createDraftFromCapturedPayment(
           requireShopId(ctx.user.shopId), input.paymentId, ctx.user.id,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
+  createRefundSettlementDraft: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ refundId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await refundSettlementAccountingService.createDraftFromCompletedRefund(
+          requireShopId(ctx.user.shopId), input.refundId, ctx.user.id,
         );
       } catch (error) { mapFinanceError(error); }
     }),
