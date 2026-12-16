@@ -207,6 +207,7 @@ model MenuItem {
   @@index([shopId])
 }
 
+// currentRevisionId is populated only after a complete revision passes validation.
 model Recipe {
   id                String             @id @default(uuid())
   menuItemId        String             @unique
