@@ -1,0 +1,106 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { StockDeductionService } from '../services/StockDeductionService';
+
+const makeTx = () => ({
+  orderItem: { findFirst: vi.fn().mockResolvedValue({ id: 'order-item-1' }) },
+  inventoryDeduction: {
+    findUnique: vi.fn().mockResolvedValue(null),
+    create: vi.fn().mockResolvedValue({ id: 'deduction-1' }),
+  },
+  menuItem: { findFirst: vi.fn().mockResolvedValue({ id: 'menu-1' }) },
+  warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'warehouse-1' }) },
+  recipe: {
+    findFirst: vi.fn().mockResolvedValue({
+      currentRevision: {
+        id: 'revision-7',
+        revisionNumber: 7,
+        ingredients: [{
+          id: 'revision-ingredient-1',
+          ingredientId: 'ingredient-1',
+          ingredientNameSnapshot: 'Flour snapshot',
+          quantity: { toString: () => '0.25' },
+          unit: 'KG',
+          normalizedBaseQuantity: { toString: () => '250' },
+          baseUnitSymbolSnapshot: 'G',
+          conversionFactor: { toString: () => '1000' },
+          conversionRuleVersion: 'units-v1',
+          ingredient: { shopId: 'shop-1' },
+        }],
+      },
+    }),
+  },
+  stock: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+  stockMovementLog: { create: vi.fn().mockResolvedValue({ id: 'movement-1' }) },
+});
+
+describe('StockDeductionService immutable snapshots', () => {
+  let tx: ReturnType<typeof makeTx>;
+  const params = {
+    shopId: 'shop-1',
+    menuItemId: 'menu-1',
+    orderQuantity: 2,
+    warehouseId: 'warehouse-1',
+    referenceId: 'order-item-1',
+    orderId: 'order-1',
+    orderItemId: 'order-item-1',
+  };
+
+  beforeEach(() => {
+    tx = makeTx();
+  });
+
+  it('stores the exact recipe revision and scaled ingredient quantities before stock movement', async () => {
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction(params)).resolves.toEqual({ alreadyDeducted: false });
+
+    expect(tx.inventoryDeduction.create).toHaveBeenCalledTimes(1);
+    const createArgs = tx.inventoryDeduction.create.mock.calls[0][0];
+    expect(createArgs.data).toMatchObject({
+      shopId: 'shop-1',
+      orderId: 'order-1',
+      orderItemId: 'order-item-1',
+      recipeRevisionId: 'revision-7',
+      recipeRevisionNumber: 7,
+    });
+    expect(createArgs.data.lines.create[0]).toMatchObject({
+      revisionIngredientId: 'revision-ingredient-1',
+      ingredientId: 'ingredient-1',
+      ingredientNameSnapshot: 'Flour snapshot',
+      recipeUnit: 'KG',
+      requiredBaseQuantity: expect.objectContaining({ s: 1, e: 2 }),
+      baseUnitSymbolSnapshot: 'G',
+      conversionRuleVersion: 'units-v1',
+    });
+    expect(tx.stock.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.stockMovementLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not create another snapshot or decrement stock for an already deducted order item', async () => {
+    tx.inventoryDeduction.findUnique.mockResolvedValue({
+      id: 'deduction-existing',
+      shopId: 'shop-1',
+      orderId: 'order-1',
+    });
+
+    const service = new StockDeductionService(tx as never);
+    await expect(service.executeDeduction(params)).resolves.toEqual({ alreadyDeducted: true });
+
+    expect(tx.inventoryDeduction.create).not.toHaveBeenCalled();
+    expect(tx.stock.updateMany).not.toHaveBeenCalled();
+    expect(tx.stockMovementLog.create).not.toHaveBeenCalled();
+    expect(tx.recipe.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the recipe revision has no normalized base quantity', async () => {
+    const recipe = await tx.recipe.findFirst();
+    (recipe.currentRevision.ingredients[0] as { normalizedBaseQuantity: null }).normalizedBaseQuantity = null;
+    tx.recipe.findFirst.mockResolvedValue(recipe);
+
+    const service = new StockDeductionService(tx as never);
+    await expect(service.executeDeduction(params)).rejects.toThrow('RECIPE_REVISION_UNIT_NORMALIZATION_REQUIRED');
+
+    expect(tx.inventoryDeduction.create).not.toHaveBeenCalled();
+    expect(tx.stock.updateMany).not.toHaveBeenCalled();
+  });
+});
