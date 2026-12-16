@@ -225,10 +225,16 @@ model Warehouse {
   id                   String                @id @default(uuid())
   name                 String
   shopId               String
+  // Optional for legacy warehouses; when set, the composite FK guarantees
+  // the selected branch belongs to the same shop as this warehouse.
+  branchId             String?
   locationType         String?
+  branch               Branch?               @relation(fields: [shopId, branchId], references: [shopId, id], onDelete: Restrict)
   purchaseInvoices     PurchaseInvoice[]
   purchaseInvoiceItems PurchaseInvoiceItem[]
   stocks               Stock[]
+
+  @@index([shopId, branchId])
 }
 
 model UnitOfMeasure {
@@ -659,7 +665,8 @@ model Branch {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  warehouses Warehouse[]
 
   @@unique([shopId, code])
   @@unique([shopId, id])
