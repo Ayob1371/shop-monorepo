@@ -394,12 +394,45 @@ export class PaymentsService {
           },
           _sum: { allocatedAmount: true },
         });
+        const ambiguousOrderRefund = await tx.refundAllocation.findFirst({
+          where: {
+            shopId,
+            paymentAllocation: { is: { orderId: order.id } },
+            OR: [
+              ...(order.amountUnit !== null
+                ? [{ amountUnit: null }]
+                : []),
+              { amountUnit: { not: order.amountUnit } },
+              { refund: { is: { currencyCode: { not: order.currencyCode } } } },
+              ...(order.amountUnit !== null
+                ? [
+                    { refund: { is: { amountUnit: null } } },
+                    { refund: { is: { amountUnit: { not: order.amountUnit } } } },
+                  ]
+                : [{ refund: { is: { amountUnit: { not: null } } } }]),
+            ],
+            refund: { is: { status: RefundStatus.COMPLETED } },
+          },
+          select: { id: true },
+        });
+        if (ambiguousOrderRefund) {
+          throw new PaymentDomainError(
+            'Completed order refunds contain an unknown or inconsistent currency unit; audit them before recalculating the order balance.',
+            'INVALID_REFUND_ALLOCATION',
+          );
+        }
         const refunded = await tx.refundAllocation.aggregate({
           where: {
             shopId,
             amountUnit: allocation.amountUnit,
             paymentAllocation: { is: { orderId: order.id } },
-            refund: { is: { status: RefundStatus.COMPLETED } },
+            refund: {
+              is: {
+                status: RefundStatus.COMPLETED,
+                currencyCode: order.currencyCode,
+                amountUnit: order.amountUnit,
+              },
+            },
           },
           _sum: { amount: true },
         });
@@ -853,15 +886,17 @@ export class PaymentsService {
             shopId,
             paymentAllocation: { is: { orderId } },
             OR: [
-              { amountUnit: null },
+              ...(order.amountUnit !== null
+                ? [{ amountUnit: null }]
+                : []),
               { amountUnit: { not: order.amountUnit } },
               { refund: { is: { currencyCode: { not: order.currencyCode } } } },
-              ...(order.currencyCode === 'IRR'
+              ...(order.amountUnit !== null
                 ? [
                     { refund: { is: { amountUnit: null } } },
                     { refund: { is: { amountUnit: { not: order.amountUnit } } } },
                   ]
-                : []),
+                : [{ refund: { is: { amountUnit: { not: null } } } }]),
             ],
             refund: { is: { status: RefundStatus.COMPLETED } },
           },
