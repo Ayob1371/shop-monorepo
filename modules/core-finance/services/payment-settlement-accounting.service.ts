@@ -53,10 +53,15 @@ export class PaymentSettlementAccountingService {
       }
       const saleVoucher = await this.prisma.journalVoucher.findFirst({
         where: { shopId, sourceType: 'ORDER_SALE', sourceId: allocation.order.id, status: { in: ['DRAFT', 'POSTED'] } },
-        select: { id: true },
+        select: { id: true, sourceType: true, sourceId: true, amountUnit: true },
       });
-      if (!saleVoucher) {
-        throw new DomainError('A matching sale voucher must exist before its payment can be journalized.', 'SALE_VOUCHER_REQUIRED');
+      if (!saleVoucher || saleVoucher.sourceType !== 'ORDER_SALE' ||
+          saleVoucher.sourceId !== allocation.order.id ||
+          saleVoucher.amountUnit !== allocation.amountUnit) {
+        throw new DomainError(
+          'A matching sale voucher with the same amount unit must exist before its payment can be journalized.',
+          'SALE_VOUCHER_REQUIRED',
+        );
       }
       allocatedTotal = allocatedTotal.plus(allocation.allocatedAmount);
     }
