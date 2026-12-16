@@ -105,4 +105,28 @@ describe('StockDeductionService immutable snapshots', () => {
     expect(tx.inventoryDeduction.create).not.toHaveBeenCalled();
     expect(tx.stock.updateMany).not.toHaveBeenCalled();
   });
+
+  it('uses an atomic sufficient-stock predicate and matching decrement amount', async () => {
+    const service = new StockDeductionService(tx as never);
+    await expect(service.executeDeduction(params)).resolves.toEqual({ alreadyDeducted: false });
+
+    const update = tx.stock.updateMany.mock.calls[0][0];
+    expect(update.where).toMatchObject({
+      ingredientId: 'ingredient-1',
+      warehouseId: 'warehouse-1',
+      shopId: 'shop-1',
+    });
+    expect(update.where.quantity.gte.toString()).toBe('500');
+    expect(update.data.quantity.decrement.toString()).toBe('500');
+  });
+
+  it('does not write a consumption movement when the conditional stock update affects no row', async () => {
+    tx.stock.updateMany.mockResolvedValue({ count: 0 });
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction(params)).rejects.toThrow();
+    expect(tx.stock.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.stockMovementLog.create).not.toHaveBeenCalled();
+  });
+
 });
