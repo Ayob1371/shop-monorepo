@@ -132,6 +132,19 @@ consumption.
 
 ## Migration and rollout order
 
+### Implemented schema foundation (2026-12-17)
+
+- [x] Add nullable `Recipe.currentRevisionId` pointer and the additive
+  `RecipeRevision` / `RecipeRevisionIngredient` tables.
+- [x] Enforce unique revision numbers per recipe and unique ingredient rows
+  within each revision.
+- [x] Preserve source quantity/unit and ingredient-name snapshots. Fields for
+  normalized base quantity and conversion evidence remain nullable until a
+  validated unit-conversion policy exists.
+- [ ] Runtime writes still use legacy mutable `RecipeIngredient` rows.
+  No revision backfill or current-revision activation has been performed yet.
+  The new schema alone does not make stock deduction revision-aware.
+
 1. [x] Add nullable sold-line menu/variant identity fields and indexes/relations.
 2. [x] Update restaurant POS and public QR order creation to persist trusted
    `menuItemId`; `productVariantId` remains NULL until selection and catalog
