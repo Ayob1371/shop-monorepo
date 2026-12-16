@@ -115,3 +115,119 @@ export function buildSaleLineSnapshots(
     total,
   };
 }
+
+
+export interface SaleSnapshotHeader {
+  subtotal: number;
+  tax: number;
+  total: number;
+}
+
+export interface SaleLineSnapshotEvidence {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  taxCode?: string | null;
+  taxRate?: string | number | null;
+  subtotalAmount?: string | number | null;
+  taxAmount?: string | number | null;
+  totalAmount?: string | number | null;
+}
+
+/**
+ * Validates persisted line evidence before a sale is finalized.
+ * Legacy orders with no line snapshots remain readable; mixed or inconsistent
+ * evidence fails closed so accounting never receives a misleading event.
+ */
+export function assertSaleLineSnapshotsReconcile(
+  header: SaleSnapshotHeader,
+  lines: SaleLineSnapshotEvidence[],
+): boolean {
+  if (!Array.isArray(lines) || lines.length === 0) {
+    throw new RangeError('A finalized sale must contain at least one line.');
+  }
+
+  const populated = lines.filter((line) =>
+    [line.taxCode, line.taxRate, line.subtotalAmount, line.taxAmount, line.totalAmount]
+      .some((value) => value !== null && value !== undefined),
+  ).length;
+
+  if (populated === 0) return false;
+  if (populated !== lines.length) {
+    throw new RangeError('Sale contains a mixture of priced and unpriced line snapshots.');
+  }
+
+  let subtotalSum = 0;
+  let taxSum = 0;
+  let totalSum = 0;
+
+  for (const line of lines) {
+    if (
+      !line.productId ||
+      !Number.isSafeInteger(line.quantity) || line.quantity <= 0 ||
+      !Number.isSafeInteger(line.unitPrice) || line.unitPrice < 0 ||
+      !Number.isSafeInteger(line.discount) || line.discount < 0 ||
+      typeof line.taxCode !== 'string' || !line.taxCode.trim()
+    ) {
+      throw new RangeError('Sale line snapshot identity or base amounts are invalid.');
+    }
+
+    const gross = line.unitPrice * line.quantity;
+    if (!Number.isSafeInteger(gross) || line.discount > gross) {
+      throw new RangeError('Sale line gross or discount is invalid.');
+    }
+    const expectedSubtotal = gross - line.discount;
+    const rate = Number(line.taxRate);
+    const rateBasisPoints = Math.round(rate * 10000);
+    if (
+      !Number.isFinite(rate) || rate < 0 || rate > 1 ||
+      !Number.isSafeInteger(rateBasisPoints) ||
+      Math.abs(rate - rateBasisPoints / 10000) > 1e-10
+    ) {
+      throw new RangeError('Sale line tax rate is invalid.');
+    }
+
+    const lineSubtotal = Number(line.subtotalAmount);
+    const lineTax = Number(line.taxAmount);
+    const lineTotal = Number(line.totalAmount);
+    if (
+      !Number.isSafeInteger(lineSubtotal) ||
+      !Number.isSafeInteger(lineTax) ||
+      !Number.isSafeInteger(lineTotal) ||
+      lineSubtotal !== expectedSubtotal
+    ) {
+      throw new RangeError('Sale line amounts do not match quantity, price, and discount.');
+    }
+
+    const expectedTax = Math.floor(lineSubtotal / 10000) * rateBasisPoints
+      + Math.floor(((lineSubtotal % 10000) * rateBasisPoints + 5000) / 10000);
+    if (lineTax !== expectedTax || lineTotal !== lineSubtotal + lineTax) {
+      throw new RangeError('Sale line tax or total does not match its stored tax policy.');
+    }
+
+    subtotalSum += lineSubtotal;
+    taxSum += lineTax;
+    totalSum += lineTotal;
+    if (
+      !Number.isSafeInteger(subtotalSum) ||
+      !Number.isSafeInteger(taxSum) ||
+      !Number.isSafeInteger(totalSum)
+    ) {
+      throw new RangeError('Sale line aggregate exceeds the supported range.');
+    }
+  }
+
+  if (
+    !Number.isSafeInteger(header.subtotal) ||
+    !Number.isSafeInteger(header.tax) ||
+    !Number.isSafeInteger(header.total) ||
+    subtotalSum !== header.subtotal ||
+    taxSum !== header.tax ||
+    totalSum !== header.total
+  ) {
+    throw new RangeError('Sale line snapshots do not reconcile to the order header.');
+  }
+
+  return true;
+}
