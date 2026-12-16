@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+import type { FinanceService } from '../services/finance.service';
+import { OrderSaleAccountingService } from '../services/order-sale-accounting.service';
+
+const saleEvent = (overrides: Record<string, unknown> = {}) => ({
+  id: 'EVENT_1',
+  eventName: 'ORDER_FINALIZED',
+  payload: {
+    eventVersion: 1,
+    shopId: 'SHOP_A',
+    orderId: 'ORDER_1',
+    status: 'COMPLETED',
+    currencyCode: 'IRR',
+    amountUnit: 'TOMAN',
+    finalizedAt: '2026-12-16T10:00:00.000Z',
+    subtotal: '90000',
+    tax: '8100',
+    total: '98100',
+    items: [{ id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2, unitPrice: '50000', discount: '10000' }],
+  },
+  timestamp: new Date('2026-12-16T10:00:00.000Z'),
+  ...overrides,
+});
+
+function setup(event = saleEvent()) {
+  const findUnique = vi.fn().mockResolvedValue(event);
+  const mappingFindMany = vi.fn().mockResolvedValue([
+    { role: 'ACCOUNTS_RECEIVABLE', chartOfAccount: { id: 'COA_AR', type: 'ASSET', isActive: true, allowPosting: true, archivedAt: null } },
+    { role: 'SALES_REVENUE', chartOfAccount: { id: 'COA_REV', type: 'REVENUE', isActive: true, allowPosting: true, archivedAt: null } },
+    { role: 'TAX_PAYABLE', chartOfAccount: { id: 'COA_TAX', type: 'LIABILITY', isActive: true, allowPosting: true, archivedAt: null } },
+  ]);
+  const accountFindMany = vi.fn().mockResolvedValue([
+    { id: 'COA_AR', code: '1201' },
+    { id: 'COA_REV', code: '4101' },
+    { id: 'COA_TAX', code: '2101' },
+  ]);
+  const createVoucher = vi.fn().mockResolvedValue({ id: 'VOUCHER_1', status: 'DRAFT' });
+  const prisma = {
+    domainEvent: { findUnique },
+    shopAccountingAccountMapping: { findMany: mappingFindMany },
+    chartOfAccount: { findMany: accountFindMany },
+  } as unknown as PrismaClient;
+  const finance = { createVoucher } as unknown as FinanceService;
+  return {
+    service: new OrderSaleAccountingService(prisma, finance),
+    findUnique, mappingFindMany, accountFindMany, createVoucher,
+  };
+}
+
+describe('OrderSaleAccountingService', () => {
+  it('creates a draft sale voucher from the immutable event without booking payment as revenue', async () => {
+    const { service, mappingFindMany, accountFindMany, createVoucher } = setup();
+    await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
+
+    expect(mappingFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { shopId: 'SHOP_A', role: { in: ['ACCOUNTS_RECEIVABLE', 'SALES_REVENUE', 'TAX_PAYABLE'] } },
+    }));
+    expect(accountFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { in: ['COA_AR', 'COA_REV', 'COA_TAX'] }, shopId: 'SHOP_A', isActive: true, allowPosting: true, archivedAt: null },
+    }));
+    expect(createVoucher).toHaveBeenCalledWith(expect.objectContaining({
+      amountUnit: 'TOMAN',
+      sourceType: 'ORDER_SALE',
+      sourceId: 'ORDER_1',
+      sourceEventId: 'EVENT_1',
+      idempotencyKey: 'order-sale:ORDER_1:EVENT_1',
+      entries: [
+        { accountCode: '1201', debit: 98100, credit: 0 },
+        { accountCode: '4101', debit: 0, credit: 90000 },
+        { accountCode: '2101', debit: 0, credit: 8100 },
+      ],
+    }), 'SHOP_A', 'USER_A');
+    expect(createVoucher.mock.calls[0][0].entries).not.toContainEqual(expect.objectContaining({ accountCode: '1201', credit: 98100 }));
+  });
+
+  it('rejects events belonging to another shop before resolving mappings', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: { ...(saleEvent().payload as object), shopId: 'SHOP_B' },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'SALE_EVENT_FORBIDDEN' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported currency and ambiguous amount units', async () => {
+    const foreign = setup(saleEvent({ payload: { ...(saleEvent().payload as object), currencyCode: 'USD' } }));
+    await expect(foreign.service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'UNSUPPORTED_SALE_CURRENCY' });
+    expect(foreign.createVoucher).not.toHaveBeenCalled();
+
+    const unknownUnit = setup(saleEvent({ payload: { ...(saleEvent().payload as object), amountUnit: null } }));
+    await expect(unknownUnit.service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_EVENT' });
+  });
+
+  it('rejects fractional amounts rather than silently rounding accounting values', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: { ...(saleEvent().payload as object), subtotal: '90000.5', total: '98100.5' },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_EVENT' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('rejects inconsistent sale totals before creating a voucher', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: { ...(saleEvent().payload as object), total: '98101' },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_TOTALS' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('omits the tax mapping and line when tax is zero', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: { ...(saleEvent().payload as object), tax: '0', total: '90000' },
+    }));
+    await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
+    expect(mappingFindMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { shopId: 'SHOP_A', role: { in: ['ACCOUNTS_RECEIVABLE', 'SALES_REVENUE'] } },
+    }));
+    expect(createVoucher.mock.calls[0][0].entries).toEqual([
+      { accountCode: '1201', debit: 90000, credit: 0 },
+      { accountCode: '4101', debit: 0, credit: 90000 },
+    ]);
+  });
+});
