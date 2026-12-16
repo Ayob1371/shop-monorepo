@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSaleLineSnapshots } from '../domain/sale-line-snapshot';
+import { assertSaleLineSnapshotsReconcile, buildSaleLineSnapshots } from '../domain/sale-line-snapshot';
 
 describe('buildSaleLineSnapshots', () => {
   it('captures per-line subtotal, tax and total with deterministic integer rounding', () => {
@@ -75,7 +75,6 @@ describe('buildSaleLineSnapshots', () => {
 
 
   it('accepts a complete line snapshot that reconciles to the sale header', () => {
-    const { assertSaleLineSnapshotsReconcile } = require('../domain/sale-line-snapshot') as typeof import('../domain/sale-line-snapshot');
     expect(assertSaleLineSnapshotsReconcile(
       { subtotal: 90000, tax: 8100, total: 98100 },
       [{
@@ -87,7 +86,6 @@ describe('buildSaleLineSnapshots', () => {
   });
 
   it('allows fully absent legacy snapshots but rejects partial snapshots', () => {
-    const { assertSaleLineSnapshotsReconcile } = require('../domain/sale-line-snapshot') as typeof import('../domain/sale-line-snapshot');
     expect(assertSaleLineSnapshotsReconcile(
       { subtotal: 100, tax: 9, total: 109 },
       [{ productId: 'OLD', quantity: 1, unitPrice: 100, discount: 0 }],
@@ -103,7 +101,6 @@ describe('buildSaleLineSnapshots', () => {
   });
 
   it('rejects line evidence that no longer matches the order header or discount', () => {
-    const { assertSaleLineSnapshotsReconcile } = require('../domain/sale-line-snapshot') as typeof import('../domain/sale-line-snapshot');
     const line = {
       productId: 'MENU_A', quantity: 2, unitPrice: 50000, discount: 10000,
       taxCode: 'VAT9', taxRate: '0.09',
