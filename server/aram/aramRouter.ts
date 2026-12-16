@@ -431,7 +431,7 @@ const dineInRouter = router({
           subtotal,
           tax,
           total,
-          items: { create: saleSnapshot.lines },
+          items: { create: saleSnapshot.lines.map((line) => ({ ...line, menuItemId: line.productId })) },
         },
       });
       // یک job برای تمام اقلام سفارش؛ کسر موجودی در Worker به‌صورت اتمیک انجام می‌شود.
@@ -671,7 +671,7 @@ const posRouter = router({
             subtotal,
             tax,
             total,
-            items: { create: saleSnapshot.lines },
+            items: { create: saleSnapshot.lines.map((line) => ({ ...line, menuItemId: line.productId })) },
           },
           include: { items: true },
         });
