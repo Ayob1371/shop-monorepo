@@ -12,6 +12,7 @@ import { deliveryRouter } from '@shop/module-delivery';
 import { inventoryRouter } from '../modules/inventory/router';
 import { financeRouter } from '../modules/core-finance/routers/finance.router';
 import { financialAccountsRouter } from '../modules/core-finance/routers/financial-accounts.router';
+import { accountingMappingsRouter } from '../modules/core-finance/routers/accounting-mappings.router';
 import { purchasingRouter } from '../modules/purchasing/routers/purchasing.router';
 import { crmRouter } from '../modules/crm/routers/crm.router';
 import { analyticsRouter } from '../modules/analytics/routers/analytics.router';
@@ -27,6 +28,7 @@ export const appRouter = router({
   inventory: inventoryRouter,
   finance: financeRouter,
   financialAccounts: financialAccountsRouter,
+  accountingMappings: accountingMappingsRouter,
   purchasing: purchasingRouter,
   crm: crmRouter,
   analytics: analyticsRouter,
