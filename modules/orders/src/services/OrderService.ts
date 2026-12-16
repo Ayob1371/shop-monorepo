@@ -106,6 +106,7 @@ export class OrderService {
             eventVersion: 3,
             shopId,
             orderId,
+            branchId: order.branchId ?? null,
             status: OrderStatus.COMPLETED,
             currencyCode: order.currencyCode ?? null,
             amountUnit: order.amountUnit ?? null,
