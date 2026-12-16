@@ -484,7 +484,7 @@ export class FinanceService {
     };
   }
 
-  async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
+  async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; accountType: string; balance: number }>> {
     // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
     // سند اصلی پس از برگشت وضعیت REVERSED می‌گیرد، اما همچنان باید در دفترکل بماند؛
     // سند برگشت POSTED با ردیف‌های معکوس اثر آن را خنثی می‌کند.
@@ -508,6 +508,7 @@ export class FinanceService {
       return {
         accountCode: acc.code,
         accountName: acc.name,
+        accountType: acc.type,
         balance
       };
     });
