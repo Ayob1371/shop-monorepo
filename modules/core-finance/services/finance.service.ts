@@ -87,6 +87,7 @@ export class FinanceService {
           reference,
           status: 'DRAFT',
           amountUnit: input.amountUnit,
+          branchId: input.branchId ?? null,
           ...(hasSourceMetadata ? {
             sourceType: input.sourceType,
             sourceId: input.sourceId,
@@ -137,6 +138,7 @@ export class FinanceService {
       existing.sourceEventId === input.sourceEventId &&
       existing.idempotencyKey === input.idempotencyKey &&
       existing.amountUnit === input.amountUnit &&
+      (existing.branchId ?? null) === (input.branchId ?? null) &&
       new Date(existing.date).getTime() === input.date.getTime() &&
       (existing.description ?? null) === (input.description ?? null) &&
       (existing.reference ?? null) === (input.reference ?? null);
