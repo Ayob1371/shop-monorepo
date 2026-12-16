@@ -1,7 +1,7 @@
 import { PrismaClient, Prisma } from '@prisma/client';
 import { toCanonicalRial } from '../domain/amount-unit';
 import { CreateVoucherInput, JournalVoucherDTO } from '../domain/types';
-import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError, InvalidEntrySideError, DuplicateVoucherError, DomainError } from '../domain/errors';
+import { AccountNotFoundError, UnbalancedVoucherError, ZeroAmountEntryError, InvalidEntrySideError, DuplicateVoucherError, DomainError, VoucherIdempotencyConflictError } from '../domain/errors';
 import { FinanceMapper } from '../infrastructure/mappers';
 
 export class FinanceService {
@@ -9,6 +9,17 @@ export class FinanceService {
 
   async createVoucher(input: CreateVoucherInput, shopId: string, userId: string): Promise<JournalVoucherDTO> {
     const { entries, date, description, reference } = input;
+    const sourceFields = [input.sourceType, input.sourceId, input.sourceEventId, input.idempotencyKey];
+    const hasSourceMetadata = sourceFields.some(value => value !== undefined);
+    if (hasSourceMetadata && sourceFields.some(value => typeof value !== 'string' || value.trim().length === 0)) {
+      throw new DomainError('Source type, source id, source event id, and idempotency key must be provided together.', 'INVALID_VOUCHER_SOURCE');
+    }
+    if (sourceFields.some(value => typeof value === 'string' && value.trim() !== value)) {
+      throw new DomainError('Voucher source identifiers must not contain surrounding whitespace.', 'INVALID_VOUCHER_SOURCE');
+    }
+    if (!Number.isFinite(date.getTime())) {
+      throw new DomainError('A valid voucher date is required.', 'INVALID_VOUCHER_DATE');
+    }
 
     if (entries.length < 2) {
       throw new RangeError('A journal voucher must contain at least two entries');
@@ -35,6 +46,17 @@ export class FinanceService {
 
     if (!totalDebit.equals(totalCredit)) {
       throw new UnbalancedVoucherError(totalDebit.toNumber(), totalCredit.toNumber());
+    }
+
+    if (hasSourceMetadata) {
+      const existing = await this.prisma.journalVoucher.findFirst({
+        where: { shopId, idempotencyKey: input.idempotencyKey },
+        include: { entries: { include: { account: { select: { code: true } } } } },
+      });
+      if (existing) {
+        this.assertSameSourceVoucher(existing, input);
+        return FinanceMapper.toVoucherDTO(existing);
+      }
     }
 
     const voucher = await this.prisma.$transaction(async (tx) => {
@@ -65,6 +87,14 @@ export class FinanceService {
           reference,
           status: 'DRAFT',
           amountUnit: input.amountUnit,
+          ...(hasSourceMetadata ? {
+            sourceType: input.sourceType,
+            sourceId: input.sourceId,
+            sourceEventId: input.sourceEventId,
+            idempotencyKey: input.idempotencyKey,
+            voucherType: 'SYSTEM',
+            seriesCode: 'SYSTEM',
+          } : {}),
           createdBy: userId,
           entries: {
             create: entries.map(entry => ({
@@ -79,15 +109,50 @@ export class FinanceService {
       });
 
       return createdVoucher;
-    }).catch((error) => {
-      // تصادم voucherNo (قید unique دیتابیس) → خطای typed به‌جای 500
+    }).catch(async (error) => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        // Concurrent replay: the tenant-scoped unique key is the final race guard.
+        if (hasSourceMetadata) {
+          const existing = await this.prisma.journalVoucher.findFirst({
+            where: { shopId, idempotencyKey: input.idempotencyKey },
+            include: { entries: { include: { account: { select: { code: true } } } } },
+          });
+          if (existing) {
+            this.assertSameSourceVoucher(existing, input);
+            return existing;
+          }
+        }
         throw new DuplicateVoucherError(input.reference || 'unknown');
       }
       throw error;
     });
 
     return FinanceMapper.toVoucherDTO(voucher);
+  }
+
+  private assertSameSourceVoucher(existing: any, input: CreateVoucherInput): void {
+    const sameHeader =
+      existing.sourceType === input.sourceType &&
+      existing.sourceId === input.sourceId &&
+      existing.sourceEventId === input.sourceEventId &&
+      existing.idempotencyKey === input.idempotencyKey &&
+      existing.amountUnit === input.amountUnit &&
+      new Date(existing.date).getTime() === input.date.getTime() &&
+      (existing.description ?? null) === (input.description ?? null) &&
+      (existing.reference ?? null) === (input.reference ?? null);
+    const expectedEntries = input.entries.map(entry => ({
+      accountCode: entry.accountCode,
+      debit: new Prisma.Decimal(toCanonicalRial(entry.debit, input.amountUnit)).toString(),
+      credit: new Prisma.Decimal(toCanonicalRial(entry.credit, input.amountUnit)).toString(),
+    })).sort((a, b) => a.accountCode.localeCompare(b.accountCode));
+    const actualEntries = (existing.entries ?? []).map((entry: any) => ({
+      accountCode: entry.account?.code,
+      debit: new Prisma.Decimal(entry.debit).toString(),
+      credit: new Prisma.Decimal(entry.credit).toString(),
+    })).sort((a: any, b: any) => String(a.accountCode).localeCompare(String(b.accountCode)));
+    if (!sameHeader || JSON.stringify(actualEntries) !== JSON.stringify(expectedEntries)) {
+      throw new VoucherIdempotencyConflictError();
+    }
   }
 
   async reverseVoucher(input: { voucherId: string; date: Date; reason: string }, shopId: string, userId: string): Promise<JournalVoucherDTO> {
