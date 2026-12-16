@@ -142,6 +142,14 @@ describe.skipIf(!hasDatabase)('PostgreSQL stock deduction concurrency', () => {
               `;
               return { count: Number(count) };
             },
+            findFirst: async ({ where }: { where: { ingredientId: string } }) => {
+              const rows = await tx.$queryRaw<Array<{ quantity: number }>>`
+                SELECT "quantity"
+                FROM "InventoryConcurrencyProbe"
+                WHERE "id" = ${where.ingredientId}
+              `;
+              return rows[0] ? { quantity: rows[0].quantity } : null;
+            },
           },
           stockMovementLog: { create: async () => ({ id: 'integration-movement' }) },
         };
