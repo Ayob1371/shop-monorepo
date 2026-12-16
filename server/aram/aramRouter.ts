@@ -16,6 +16,7 @@ import { prisma } from '@shop/database';
 import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
 import { getInventoryQueue } from '../../modules/inventory/queue';
 import { convertAmountUnitForDisplay, toCanonicalRial } from '../../modules/core-finance/domain/amount-unit';
+import { buildSaleLineSnapshots } from '../../modules/orders/src/domain/sale-line-snapshot';
 
 // ── هلپرها ──────────────────────────────────────────────────
 
