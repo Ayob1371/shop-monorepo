@@ -4,10 +4,12 @@ import { z } from 'zod';
 import { prisma } from '@shop/database';
 import { FinanceService } from '../services/finance.service';
 import { ShopAccountingSettingsService } from '../services/shop-accounting-settings.service';
+import { OrderSaleAccountingService } from '../services/order-sale-accounting.service';
 import { DomainError } from '../domain/errors';
 
 const financeService = new FinanceService(prisma);
 const accountingSettingsService = new ShopAccountingSettingsService(prisma);
+const orderSaleAccountingService = new OrderSaleAccountingService(prisma);
 
 function requireShopId(shopId: string | null): string {
   if (!shopId) {
@@ -21,11 +23,15 @@ function mapFinanceError(err: unknown): never {
   if (err instanceof TRPCError) throw err;
   if (err instanceof DomainError) {
     const code =
-      err.code === 'ACCOUNT_NOT_FOUND'
+      err.code === 'ACCOUNT_NOT_FOUND' || err.code === 'SALE_EVENT_NOT_FOUND'
         ? 'NOT_FOUND'
-        : err.code === 'DUPLICATE_VOUCHER'
+        : err.code === 'DUPLICATE_VOUCHER' || err.code === 'VOUCHER_IDEMPOTENCY_CONFLICT'
           ? 'CONFLICT'
-          : 'BAD_REQUEST';
+          : err.code === 'ACCOUNTING_MAPPING_MISSING' || err.code === 'ACCOUNTING_MAPPING_STALE'
+            ? 'PRECONDITION_FAILED'
+            : err.code === 'SALE_EVENT_FORBIDDEN'
+              ? 'FORBIDDEN'
+              : 'BAD_REQUEST';
     throw new TRPCError({ code, message: err.message });
   }
   throw err;
@@ -72,6 +78,16 @@ export const financeRouter = router({
       try {
         return await financeService.setFiscalPeriodStatus(
           requireShopId(ctx.user.shopId), input.periodId, ctx.user.id, input.status, input.reopenReason,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
+  createSaleDraftFromFinalizedEvent: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ eventId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await orderSaleAccountingService.createDraftFromFinalizedEvent(
+          requireShopId(ctx.user.shopId), input.eventId, ctx.user.id,
         );
       } catch (error) { mapFinanceError(error); }
     }),
