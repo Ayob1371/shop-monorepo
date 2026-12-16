@@ -1,5 +1,5 @@
 // External Imports
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 // Workspace Internal Imports
 import { prisma } from '@shop/database';
@@ -18,26 +18,61 @@ export class StockDeductionService {
   }) {
     const { shopId, menuItemId, orderQuantity, warehouseId, referenceId } = params;
 
-    const recipe = await this.tx.recipe.findFirst({
-      where: { 
-        menuItemId,
-        ingredients: { some: { ingredient: { shopId } } }
-      },
-      include: {
-        ingredients: { include: { ingredient: true } },
-      },
-    });
+    if (!Number.isSafeInteger(orderQuantity) || orderQuantity <= 0) {
+      throw new Error('INVALID_ORDER_QUANTITY');
+    }
 
-    if (!recipe) {
+    const [menuItem, warehouse] = await Promise.all([
+      this.tx.menuItem.findFirst({
+        where: { id: menuItemId, shopId },
+        select: { id: true },
+      }),
+      this.tx.warehouse.findFirst({
+        where: { id: warehouseId, shopId },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!menuItem || !warehouse) {
       throw new RecipeNotFoundError(menuItemId);
     }
 
-    for (const r of recipe.ingredients) {
-      const totalRequiredQuantity = parseFloat(r.quantity.toString()) * orderQuantity;
+    const recipe = await this.tx.recipe.findFirst({
+      where: { menuItemId },
+      include: {
+        currentRevision: {
+          include: {
+            ingredients: {
+              include: { ingredient: true },
+              orderBy: { ingredientId: 'asc' },
+            },
+          },
+        },
+      },
+    });
+
+    if (!recipe?.currentRevision || recipe.currentRevision.ingredients.length === 0) {
+      // Legacy mutable recipes are not safe inputs for automatic deduction.
+      throw new RecipeNotFoundError(menuItemId);
+    }
+
+    const revisionIngredients = recipe.currentRevision.ingredients;
+    if (revisionIngredients.some((item) =>
+      item.ingredient.shopId !== shopId ||
+      item.normalizedBaseQuantity === null ||
+      !item.baseUnitSymbolSnapshot ||
+      !item.conversionRuleVersion
+    )) {
+      throw new Error('RECIPE_REVISION_UNIT_NORMALIZATION_REQUIRED');
+    }
+
+    for (const item of revisionIngredients) {
+      const totalRequiredQuantity = new Prisma.Decimal(item.normalizedBaseQuantity!.toString())
+        .mul(orderQuantity);
 
       const updateResult = await this.tx.stock.updateMany({
         where: {
-          ingredientId: r.ingredientId,
+          ingredientId: item.ingredientId,
           warehouseId,
           shopId,
           quantity: { gte: totalRequiredQuantity },
@@ -49,8 +84,8 @@ export class StockDeductionService {
 
       if (updateResult.count === 0) {
         throw new InsufficientStockError(
-          r.ingredient.name,
-          totalRequiredQuantity,
+          item.ingredientNameSnapshot,
+          Number(totalRequiredQuantity.toString()),
           0
         );
       }
@@ -58,7 +93,7 @@ export class StockDeductionService {
       await this.tx.stockMovementLog.create({
         data: {
           shopId,
-          ingredientId: r.ingredientId,
+          ingredientId: item.ingredientId,
           warehouseId,
           quantity: totalRequiredQuantity,
           type: 'CONSUMPTION',
