@@ -24,6 +24,7 @@ export interface JournalVoucherDTO {
   description: string | null;
   status: VoucherStatus;
   amountUnit: AmountUnit | null;
+  branchId?: string | null;
   entries: LedgerEntryDTO[];
 }
 
@@ -33,6 +34,7 @@ export interface CreateVoucherInput {
   sourceId?: string;
   sourceEventId?: string;
   idempotencyKey?: string;
+  branchId?: string | null;
   date: Date;
   amountUnit: AmountUnit;
   description?: string;
