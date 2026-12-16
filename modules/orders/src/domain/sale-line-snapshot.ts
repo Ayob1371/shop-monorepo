@@ -260,6 +260,12 @@ export function applyOrderDiscountToSaleLineSnapshots(
   }
 
   const subtotal = subtotalByLine.reduce((sum, value) => sum + value, 0);
+  const existingTax = lines.reduce((sum, line) => sum + Number(line.taxAmount), 0);
+  const existingTotal = lines.reduce((sum, line) => sum + Number(line.totalAmount), 0);
+  assertSaleLineSnapshotsReconcile(
+    { subtotal, tax: existingTax, total: existingTotal },
+    lines,
+  );
   if (!Number.isSafeInteger(subtotal) || amount > subtotal || subtotal <= 0) {
     throw new RangeError('Order discount exceeds the available line subtotal.');
   }
