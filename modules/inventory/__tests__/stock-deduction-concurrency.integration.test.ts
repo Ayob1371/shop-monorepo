@@ -16,7 +16,8 @@ describe.skipIf(!hasDatabase)('PostgreSQL stock deduction concurrency', () => {
 
   afterAll(async () => {
     await prisma.$executeRaw`
-      DELETE FROM "InventoryConcurrencyProbe" WHERE "id" = ${probeId}
+      DELETE FROM "InventoryConcurrencyProbe"
+      WHERE "id" IN (${probeId}, ${probeId + '-line-a'}, ${probeId + '-line-b'})
     `;
   });
 
@@ -47,5 +48,44 @@ describe.skipIf(!hasDatabase)('PostgreSQL stock deduction concurrency', () => {
     `;
     expect(rows).toHaveLength(1);
     expect(Number(rows[0].quantity)).toBe(3);
+  });
+
+  it('rolls back earlier ingredient deductions when a later ingredient fails', async () => {
+    const firstId = probeId + '-line-a';
+    const secondId = probeId + '-line-b';
+
+    await prisma.$executeRaw`
+      INSERT INTO "InventoryConcurrencyProbe" ("id", "quantity")
+      VALUES (${firstId}, 10), (${secondId}, 2)
+      ON CONFLICT ("id") DO UPDATE SET "quantity" = EXCLUDED."quantity"
+    `;
+
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const first = await tx.$executeRaw`
+          UPDATE "InventoryConcurrencyProbe"
+          SET "quantity" = "quantity" - 7
+          WHERE "id" = ${firstId} AND "quantity" >= 7
+        `;
+        if (first !== 1) throw new Error('FIRST_INGREDIENT_DEDUCTION_FAILED');
+
+        const second = await tx.$executeRaw`
+          UPDATE "InventoryConcurrencyProbe"
+          SET "quantity" = "quantity" - 7
+          WHERE "id" = ${secondId} AND "quantity" >= 7
+        `;
+        if (second !== 1) throw new Error('SECOND_INGREDIENT_DEDUCTION_FAILED');
+      }),
+    ).rejects.toThrow('SECOND_INGREDIENT_DEDUCTION_FAILED');
+
+    const rows = await prisma.$queryRaw<Array<{ id: string; quantity: number }>>`
+      SELECT "id", "quantity"
+      FROM "InventoryConcurrencyProbe"
+      WHERE "id" IN (${firstId}, ${secondId})
+      ORDER BY "id"
+    `;
+
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => Number(row.quantity))).toEqual([10, 2]);
   });
 });
