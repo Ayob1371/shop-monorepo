@@ -408,7 +408,7 @@ const dineInRouter = router({
       const lines = input.items.map((i) => ({
         productId: i.menuItemId,
         quantity: i.quantity,
-        unitPrice: priceOf.get(i.menuItemId) ?? 0,
+        unitPrice: Math.round(priceOf.get(i.menuItemId) ?? 0),
         discount: 0,
         notes: input.note,
       }));
