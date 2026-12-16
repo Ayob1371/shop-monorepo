@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '@shop/database';
+import { StockDeductionService } from '../services/StockDeductionService';
 
 const probeId = 'inventory-deduction-concurrency-probe';
 const hasDatabase = Boolean(process.env.DATABASE_URL);
@@ -88,4 +89,89 @@ describe.skipIf(!hasDatabase)('PostgreSQL stock deduction concurrency', () => {
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => Number(row.quantity))).toEqual([10, 2]);
   });
+
+  it('rolls back real StockDeductionService stock updates when a later order line has insufficient stock', async () => {
+    const firstId = probeId + '-line-a';
+    const secondId = probeId + '-line-b';
+
+    await prisma.$executeRaw`
+      INSERT INTO "InventoryConcurrencyProbe" ("id", "quantity")
+      VALUES (${firstId}, 10), (${secondId}, 2)
+      ON CONFLICT ("id") DO UPDATE SET "quantity" = EXCLUDED."quantity"
+    `;
+
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const adapter = {
+          orderItem: { findFirst: async () => ({ id: 'integration-order-item' }) },
+          inventoryDeduction: {
+            findUnique: async () => null,
+            create: async () => ({ id: 'integration-deduction' }),
+          },
+          menuItem: { findFirst: async () => ({ id: 'menu-item' }) },
+          warehouse: { findFirst: async () => ({ id: 'warehouse' }) },
+          recipe: {
+            findFirst: async ({ where }: { where: { menuItemId: string } }) => {
+              const ingredientId = where.menuItemId === 'menu-a' ? firstId : secondId;
+              return {
+                currentRevision: {
+                  id: 'revision-' + where.menuItemId,
+                  revisionNumber: 1,
+                  ingredients: [{
+                    id: 'revision-ingredient-' + where.menuItemId,
+                    ingredientId,
+                    ingredientNameSnapshot: ingredientId,
+                    quantity: '7',
+                    unit: 'G',
+                    normalizedBaseQuantity: '7',
+                    baseUnitSymbolSnapshot: 'G',
+                    conversionFactor: '1',
+                    conversionRuleVersion: 'integration-test-v1',
+                    ingredient: { shopId: 'shop-1' },
+                  }],
+                },
+              };
+            },
+          },
+          stock: {
+            updateMany: async ({ where }: { where: { ingredientId: string; quantity: { gte: unknown } } }) => {
+              const count = await tx.$executeRaw`
+                UPDATE "InventoryConcurrencyProbe"
+                SET "quantity" = "quantity" - 7
+                WHERE "id" = ${where.ingredientId} AND "quantity" >= 7
+              `;
+              return { count: Number(count) };
+            },
+          },
+          stockMovementLog: { create: async () => ({ id: 'integration-movement' }) },
+        };
+
+        const service = new StockDeductionService(adapter as never);
+        for (const [menuItemId, orderItemId] of [
+          ['menu-a', 'order-item-a'],
+          ['menu-b', 'order-item-b'],
+        ]) {
+          await service.executeDeduction({
+            shopId: 'shop-1',
+            menuItemId,
+            orderQuantity: 1,
+            warehouseId: 'warehouse-1',
+            referenceId: orderItemId,
+            orderId: 'order-1',
+            orderItemId,
+          });
+        }
+      }),
+    ).rejects.toThrow('Insufficient stock');
+
+    const rows = await prisma.$queryRaw<Array<{ id: string; quantity: number }>>`
+      SELECT "id", "quantity"
+      FROM "InventoryConcurrencyProbe"
+      WHERE "id" IN (${firstId}, ${secondId})
+      ORDER BY "id"
+    `;
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => Number(row.quantity))).toEqual([10, 2]);
+  });
+
 });
