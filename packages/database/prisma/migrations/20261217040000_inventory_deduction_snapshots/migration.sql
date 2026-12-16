@@ -3,12 +3,7 @@ ALTER TABLE "InventoryDeduction"
   ADD COLUMN "recipeRevisionId" TEXT,
   ADD COLUMN "recipeRevisionNumber" INTEGER;
 
--- Existing rows predate snapshots. Keep the migration deployable, but do not
--- fabricate historical recipe evidence. New deductions must populate both fields.
-ALTER TABLE "InventoryDeduction"
-  ALTER COLUMN "recipeRevisionId" SET NOT NULL,
-  ALTER COLUMN "recipeRevisionNumber" SET NOT NULL;
-
+-- Existing rows predate snapshots; NULL preserves their unknown historical recipe evidence.
 ALTER TABLE "InventoryDeduction"
   ADD CONSTRAINT "InventoryDeduction_recipeRevisionId_fkey"
   FOREIGN KEY ("recipeRevisionId") REFERENCES "RecipeRevision"("id")
