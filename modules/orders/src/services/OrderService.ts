@@ -65,11 +65,33 @@ export class OrderService {
         include: { items: true },
       });
 
+      const finalizedAt = new Date();
+      // Persist an immutable, JSON-safe sale snapshot in the same transaction as
+      // the status transition. Accounting consumes this outbox event later; it
+      // must not infer historical amounts from mutable order rows or payments.
       await tx.domainEvent.create({
         data: {
           eventName: 'ORDER_FINALIZED',
-          payload: { orderId, items: order.items },
-          timestamp: new Date(),
+          payload: {
+            eventVersion: 1,
+            shopId,
+            orderId,
+            status: OrderStatus.COMPLETED,
+            currencyCode: order.currencyCode ?? null,
+            amountUnit: order.amountUnit ?? null,
+            finalizedAt: finalizedAt.toISOString(),
+            subtotal: order.subtotal.toString(),
+            tax: order.tax.toString(),
+            total: order.total.toString(),
+            items: order.items.map((item) => ({
+              id: item.id,
+              productId: item.productId,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice.toString(),
+              discount: item.discount.toString(),
+            })),
+          },
+          timestamp: finalizedAt,
         },
       });
 
