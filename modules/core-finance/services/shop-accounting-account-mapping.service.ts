@@ -61,6 +61,32 @@ export class ShopAccountingAccountMappingService {
     });
   }
 
+  async resolveRequired(shopId: string, roles: AccountingAccountRole[]): Promise<Record<string, string>> {
+    const uniqueRoles = [...new Set(roles)];
+    if (uniqueRoles.some(role => !Object.prototype.hasOwnProperty.call(ACCOUNTING_ACCOUNT_ROLES, role))) {
+      throw new DomainError('Unknown accounting mapping role.', 'INVALID_ACCOUNTING_MAPPING_ROLE');
+    }
+    const mappings = await this.prisma.shopAccountingAccountMapping.findMany({
+      where: { shopId, role: { in: uniqueRoles } },
+      include: { chartOfAccount: { select: { id: true, type: true, isActive: true, allowPosting: true, archivedAt: true } } },
+    });
+    const byRole = new Map(mappings.map(mapping => [mapping.role, mapping]));
+    const resolved: Record<string, string> = {};
+    for (const role of uniqueRoles) {
+      const mapping = byRole.get(role);
+      if (!mapping) {
+        throw new DomainError(`Accounting account mapping is missing for role: ${role}.`, 'ACCOUNTING_MAPPING_MISSING');
+      }
+      const account = mapping.chartOfAccount;
+      if (!account || !account.isActive || !account.allowPosting || account.archivedAt !== null ||
+          account.type !== ACCOUNTING_ACCOUNT_ROLES[role]) {
+        throw new DomainError(`Accounting account mapping is no longer valid for role: ${role}.`, 'ACCOUNTING_MAPPING_STALE');
+      }
+      resolved[role] = account.id;
+    }
+    return resolved;
+  }
+
   async clear(shopId: string, role: AccountingAccountRole): Promise<boolean> {
     if (!Object.prototype.hasOwnProperty.call(ACCOUNTING_ACCOUNT_ROLES, role)) {
       throw new DomainError('Unknown accounting mapping role.', 'INVALID_ACCOUNTING_MAPPING_ROLE');
