@@ -259,4 +259,102 @@ export class SalesReturnRequestService {
     throw new DomainError('The return approval could not be serialized; retry the operation.', 'SALES_RETURN_CONCURRENCY_RETRY');
   }
 
+  async receive(
+    shopId: string,
+    salesReturnId: string,
+    userId: string,
+    inputLines: Array<{ orderItemId: string; disposition: 'RESTOCK' | 'DAMAGED' | 'DISPOSAL' | 'NO_STOCK' }>,
+  ) {
+    if (!shopId || !salesReturnId.trim() || !userId || !Array.isArray(inputLines) ||
+        inputLines.length === 0 || inputLines.length > 100) {
+      throw new DomainError('Shop, return, actor and receipt lines are required.', 'INVALID_SALES_RETURN_RECEIPT');
+    }
+    const allowed = new Set(['RESTOCK', 'DAMAGED', 'DISPOSAL', 'NO_STOCK']);
+    const lines = inputLines.map((line) => {
+      if (!line || typeof line.orderItemId !== 'string' || !line.orderItemId.trim() ||
+          !allowed.has(line.disposition)) {
+        throw new DomainError('Each received item requires a valid physical disposition.', 'INVALID_SALES_RETURN_RECEIPT');
+      }
+      return { orderItemId: line.orderItemId.trim(), disposition: line.disposition };
+    }).sort((a, b) => a.orderItemId.localeCompare(b.orderItemId));
+    if (new Set(lines.map((line) => line.orderItemId)).size !== lines.length) {
+      throw new DomainError('Each return item must have exactly one receipt disposition.', 'INVALID_SALES_RETURN_RECEIPT');
+    }
+    const receiptDetails = { version: 1, lines };
+
+    const execute = () => this.prisma.$transaction(async (tx) => {
+      const current = await tx.salesReturn.findFirst({
+        where: { id: salesReturnId, shopId },
+        include: { lines: true },
+      });
+      if (!current) throw new DomainError('The return request was not found in this shop.', 'SALES_RETURN_NOT_FOUND');
+      if (current.status === 'RECEIVED') {
+        if (JSON.stringify(current.receiptDetails) !== JSON.stringify(receiptDetails)) {
+          throw new DomainError('This return was already received with different dispositions.', 'SALES_RETURN_RECEIPT_CONFLICT');
+        }
+        return current;
+      }
+      if (current.status !== 'APPROVED') {
+        throw new DomainError('Only approved returns can be physically received.', 'SALES_RETURN_INVALID_TRANSITION');
+      }
+      const expectedIds = current.lines.map((line) => line.orderItemId).sort();
+      if (expectedIds.length !== lines.length || expectedIds.some((id, index) => id !== lines[index]?.orderItemId)) {
+        throw new DomainError('A disposition is required for every approved return line and no other item.', 'INVALID_SALES_RETURN_RECEIPT');
+      }
+
+      const now = new Date();
+      const changed = await tx.salesReturn.updateMany({
+        where: { id: salesReturnId, shopId, status: 'APPROVED' },
+        data: { status: 'RECEIVED', receivedAt: now, receivedBy: userId, receiptDetails },
+      });
+      if (changed.count !== 1) {
+        throw new DomainError('The return changed concurrently; reload and retry.', 'SALES_RETURN_CONCURRENCY_CONFLICT');
+      }
+      const received = await tx.salesReturn.findFirst({
+        where: { id: salesReturnId, shopId },
+        include: { lines: true },
+      });
+      if (!received) throw new DomainError('The received return could not be reloaded.', 'SALES_RETURN_NOT_FOUND');
+
+      await tx.domainEvent.create({
+        data: {
+          eventName: 'ORDER_RETURN_RECEIVED',
+          payload: {
+            eventVersion: 1,
+            shopId,
+            salesReturnId,
+            orderId: received.orderId,
+            receivedBy: userId,
+            receivedAt: now.toISOString(),
+            currencyCode: received.currencyCode,
+            amountUnit: received.amountUnit,
+            // Disposition is an auditable physical-receipt decision only.
+            // It does not create stock movements, refunds, or accounting vouchers.
+            lines: received.lines.map((line) => ({
+              orderItemId: line.orderItemId,
+              quantity: line.quantity,
+              disposition: lines.find((entry) => entry.orderItemId === line.orderItemId)!.disposition,
+            })),
+          },
+          timestamp: now,
+        },
+      });
+      return received;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    for (let attempt = 1; attempt <= MAX_TRANSACTION_ATTEMPTS; attempt += 1) {
+      try {
+        return await execute();
+      } catch (error) {
+        if (isPrismaCode(error, 'P2034') && attempt < MAX_TRANSACTION_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 15));
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw new DomainError('The return receipt could not be serialized; retry the operation.', 'SALES_RETURN_CONCURRENCY_RETRY');
+  }
+
+
 }
