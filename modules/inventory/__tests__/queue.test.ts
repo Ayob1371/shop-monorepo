@@ -16,6 +16,7 @@ vi.mock('bullmq', () => ({
 describe('inventory queue lifecycle', () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.stubEnv('REDIS_URL', 'redis://127.0.0.1:6379');
     mocks.redisConstructor.mockClear();
     mocks.queueConstructor.mockClear();
   });
