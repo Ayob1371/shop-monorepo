@@ -794,7 +794,8 @@ model SalesReturn {
   status         String   @default("REQUESTED")
   currencyCode   String
   amountUnit     AmountUnit
-  totalAmount    Decimal  @db.Decimal(24, 4)
+  // Null while a return request is unpriced; populated only after original line tax evidence is verified.
+  totalAmount    Decimal? @db.Decimal(24, 4)
   idempotencyKey String
   requestHash    String
   requestedBy    String?
@@ -821,13 +822,14 @@ model SalesReturnLine {
   orderId         String
   orderItemId     String
   quantity        Int
-  unitPrice       Decimal  @db.Decimal(24, 4)
-  discountAmount  Decimal  @db.Decimal(24, 4)
-  subtotalAmount  Decimal  @db.Decimal(24, 4)
+  // Monetary snapshots remain NULL on a REQUESTED return until tax/discount evidence is available.
+  unitPrice       Decimal? @db.Decimal(24, 4)
+  discountAmount  Decimal? @db.Decimal(24, 4)
+  subtotalAmount  Decimal? @db.Decimal(24, 4)
   taxCode         String?
   taxRate         Decimal? @db.Decimal(9, 6)
-  taxAmount       Decimal  @db.Decimal(24, 4)
-  totalAmount     Decimal  @db.Decimal(24, 4)
+  taxAmount       Decimal? @db.Decimal(24, 4)
+  totalAmount     Decimal? @db.Decimal(24, 4)
   amountUnit      AmountUnit
   createdAt       DateTime @default(now())
 

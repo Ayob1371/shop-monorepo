@@ -24,6 +24,10 @@ Design decision for the next implementation slice. This document does not enable
 8. Tenant isolation must be enforced in every read and relation, not only in the final voucher creation.
 9. Inventory and COGS reversal are separate effects. A financial credit note must not silently restock an item that was consumed, damaged, non-stock, or not physically received.
 
+## Request-stage pricing boundary
+
+The first request endpoint reserves item quantities and creates a REQUESTED operational document only. Its header and line monetary fields are nullable and remain NULL at this stage. This is intentional: the current finalized-sale event does not carry per-line tax evidence, so a request must not fabricate a credit-note total, tax reversal, or price snapshot. A later pricing/approval step must consume verified immutable sale-line evidence before populating monetary fields or creating any accounting voucher.
+
 ## Proposed data contract
 
 Introduce an explicit return document (names may be aligned with repository conventions during implementation):
@@ -50,8 +54,8 @@ Before enabling this contract, extend the sale-finalization snapshot (and, where
 ## Implementation order
 
 - [ ] Persist per-line tax and monetary breakdown in the immutable finalized-sale event.
-- [ ] Add tenant-scoped return header/line schema and migration.
-- [ ] Add serializable return-request service with quantity reservation and idempotency.
+- [x] Add tenant-scoped return header/line schema and migration.
+- [x] Add serializable quantity-only return-request service with quantity reservation and idempotency; monetary fields remain NULL pending verified sale-line tax evidence.
 - [ ] Add approval/receipt transition and immutable accepted-return event.
 - [ ] Add credit-note DRAFT generation with revenue/returns and tax reversal mappings.
 - [ ] Add inventory disposition workflow and COGS reversal only when recipe/stock cost evidence exists.

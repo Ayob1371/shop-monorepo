@@ -7,6 +7,7 @@ import { ShopAccountingSettingsService } from '../services/shop-accounting-setti
 import { OrderSaleAccountingService } from '../services/order-sale-accounting.service';
 import { PaymentSettlementAccountingService } from '../services/payment-settlement-accounting.service';
 import { RefundSettlementAccountingService } from '../services/refund-settlement-accounting.service';
+import { SalesReturnRequestService } from '../services/sales-return-request.service';
 import { DomainError } from '../domain/errors';
 
 const financeService = new FinanceService(prisma);
@@ -14,6 +15,7 @@ const accountingSettingsService = new ShopAccountingSettingsService(prisma);
 const orderSaleAccountingService = new OrderSaleAccountingService(prisma);
 const paymentSettlementAccountingService = new PaymentSettlementAccountingService(prisma);
 const refundSettlementAccountingService = new RefundSettlementAccountingService(prisma);
+const salesReturnRequestService = new SalesReturnRequestService(prisma);
 
 function requireShopId(shopId: string | null): string {
   if (!shopId) {
@@ -27,7 +29,11 @@ function mapFinanceError(err: unknown): never {
   if (err instanceof TRPCError) throw err;
   if (err instanceof DomainError) {
     const code =
-      err.code === 'ACCOUNT_NOT_FOUND' || err.code === 'SALE_EVENT_NOT_FOUND' || err.code === 'REFUND_NOT_FOUND'
+      err.code === 'SALES_RETURN_IDEMPOTENCY_CONFLICT'
+        ? 'CONFLICT'
+        : err.code === 'SALES_RETURN_ORDER_NOT_FOUND'
+          ? 'NOT_FOUND'
+          : err.code === 'ACCOUNT_NOT_FOUND' || err.code === 'SALE_EVENT_NOT_FOUND' || err.code === 'REFUND_NOT_FOUND'
         ? 'NOT_FOUND'
         : err.code === 'DUPLICATE_VOUCHER' || err.code === 'VOUCHER_IDEMPOTENCY_CONFLICT'
           ? 'CONFLICT'
@@ -82,6 +88,23 @@ export const financeRouter = router({
       try {
         return await financeService.setFiscalPeriodStatus(
           requireShopId(ctx.user.shopId), input.periodId, ctx.user.id, input.status, input.reopenReason,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
+  requestSalesReturn: scopedProcedure('finance:accounts:manage')
+    .input(z.object({
+      orderId: z.string().trim().min(1).max(128),
+      idempotencyKey: z.string().trim().min(8).max(128),
+      lines: z.array(z.object({
+        orderItemId: z.string().trim().min(1).max(128),
+        quantity: z.number().int().positive().safe(),
+      })).min(1).max(100),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await salesReturnRequestService.request(
+          requireShopId(ctx.user.shopId), input.orderId, input.idempotencyKey, input.lines, ctx.user.id,
         );
       } catch (error) { mapFinanceError(error); }
     }),
