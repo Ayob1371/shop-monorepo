@@ -26,7 +26,7 @@ export class StockDeductionService {
 
     const orderItem = await this.tx.orderItem.findFirst({
       where: { id: orderItemId, orderId, menuItemId, order: { is: { shopId } } },
-      select: { id: true },
+      select: { id: true, order: { select: { branchId: true } } },
     });
     if (!orderItem) throw new Error('ORDER_ITEM_NOT_FOUND_OR_TENANT_MISMATCH');
 
@@ -47,7 +47,11 @@ export class StockDeductionService {
         select: { id: true },
       }),
       this.tx.warehouse.findFirst({
-        where: { id: warehouseId, shopId },
+        where: {
+          id: warehouseId,
+          shopId,
+          ...(orderItem.order.branchId ? { branchId: orderItem.order.branchId } : {}),
+        },
         select: { id: true },
       }),
     ]);
