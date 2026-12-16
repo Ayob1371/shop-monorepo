@@ -52,12 +52,12 @@ export class PaymentSettlementAccountingService {
         throw new DomainError('Payment allocation has an unknown, invalid, or mismatched order amount.', 'PAYMENT_ALLOCATION_INVALID');
       }
       const saleVoucher = await this.prisma.journalVoucher.findFirst({
-        where: { shopId, sourceType: 'ORDER_SALE', sourceId: allocation.order.id, status: { in: ['DRAFT', 'POSTED'] } },
-        select: { id: true, sourceType: true, sourceId: true, amountUnit: true },
+        where: { shopId, sourceType: 'ORDER_SALE', sourceId: allocation.order.id, status: 'POSTED' },
+        select: { id: true, sourceType: true, sourceId: true, amountUnit: true, status: true },
       });
       if (!saleVoucher || saleVoucher.sourceType !== 'ORDER_SALE' ||
           saleVoucher.sourceId !== allocation.order.id ||
-          saleVoucher.amountUnit !== allocation.amountUnit) {
+          saleVoucher.amountUnit !== allocation.amountUnit || saleVoucher.status !== 'POSTED') {
         throw new DomainError(
           'A matching sale voucher with the same amount unit must exist before its payment can be journalized.',
           'SALE_VOUCHER_REQUIRED',
