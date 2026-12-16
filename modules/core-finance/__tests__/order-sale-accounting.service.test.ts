@@ -88,6 +88,20 @@ describe('OrderSaleAccountingService', () => {
     expect(createVoucher.mock.calls[0][0].entries).not.toContainEqual(expect.objectContaining({ accountCode: '1201', credit: 98100 }));
   });
 
+  it('accepts version 3 events and carries the originating branch into the draft voucher', async () => {
+    const event = saleEvent({ payload: {
+      ...(saleEvent().payload as object),
+      eventVersion: 3,
+      branchId: 'BRANCH_A',
+    } });
+    const { service, createVoucher } = setup(event);
+    await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
+    expect(createVoucher).toHaveBeenCalledWith(expect.objectContaining({
+      branchId: 'BRANCH_A',
+      sourceEventId: 'EVENT_1',
+    }), 'SHOP_A', 'USER_A');
+  });
+
   it('does not require a sales-discount mapping when no discount was granted', async () => {
     const noDiscount = saleEvent({
       payload: {
