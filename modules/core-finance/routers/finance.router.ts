@@ -110,6 +110,22 @@ export const financeRouter = router({
     }),
 
 
+  receiveSalesReturn: scopedProcedure('finance:accounts:manage')
+    .input(z.object({
+      salesReturnId: z.string().trim().min(1).max(128),
+      lines: z.array(z.object({
+        orderItemId: z.string().trim().min(1).max(128),
+        disposition: z.enum(['RESTOCK', 'DAMAGED', 'DISPOSAL', 'NO_STOCK']),
+      })).min(1).max(100),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await salesReturnRequestService.receive(
+          requireShopId(ctx.user.shopId), input.salesReturnId, ctx.user.id, input.lines,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
   approveSalesReturn: scopedProcedure('finance:accounts:manage')
     .input(z.object({ salesReturnId: z.string().trim().min(1).max(128) }))
     .mutation(async ({ ctx, input }) => {
