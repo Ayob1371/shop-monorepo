@@ -70,7 +70,7 @@ describe('OrderSaleAccountingService', () => {
       where: { shopId: 'SHOP_A', role: { in: ['ACCOUNTS_RECEIVABLE', 'SALES_REVENUE', 'SALES_DISCOUNTS', 'TAX_PAYABLE'] } },
     }));
     expect(accountFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: { in: ['COA_AR', 'COA_DISC', 'COA_REV', 'COA_TAX'] }, shopId: 'SHOP_A', isActive: true, allowPosting: true, archivedAt: null },
+      where: { id: { in: ['COA_AR', 'COA_REV', 'COA_DISC', 'COA_TAX'] }, shopId: 'SHOP_A', isActive: true, allowPosting: true, archivedAt: null },
     }));
     expect(createVoucher).toHaveBeenCalledWith(expect.objectContaining({
       amountUnit: 'TOMAN',
