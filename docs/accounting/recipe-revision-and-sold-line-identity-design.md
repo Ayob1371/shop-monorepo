@@ -9,16 +9,29 @@ changed.
 
 ## Verified current model
 
-- `OrderItem` persists `productId`, quantity, and financial snapshots. It does
-  not persist a `menuItemId` or `productVariantId`.
+- `OrderItem` now has nullable `menuItemId` and `productVariantId` columns,
+  relations, and indexes. The restaurant POS and public QR order writers persist
+  the trusted `MenuItem.id` into `menuItemId`; legacy/non-menu order writers
+  remain compatible with NULL.
+- The POS create input selects `menuItemId` only. It does not expose a variant
+  selector, so current restaurant sales correctly leave `productVariantId`
+  NULL rather than inventing a selection.
 - `MenuItem` owns one mutable `Recipe` through the unique `menuItemId`
   relation.
 - `RecipeIngredient` rows are replaced during recipe updates. Each row stores
   ingredient, Decimal quantity, optional free-text unit, and optional variant.
-- `ProductVariant` has an optional relation to a `RecipeIngredient`; it is not
-  currently an immutable recipe revision.
-- `OrderService.finalizeOrder` emits `ORDER_FINALIZED` version 2 but does not
-  commit stock deduction or a recipe/ingredient snapshot.
+- `ProductVariant` belongs to `Product` and has an optional one-to-one
+  relation to `RecipeIngredient`. It is not linked to `MenuItem` and is not
+  currently an immutable recipe revision. This relation currently describes a
+  variant associated with a recipe ingredient; it does not prove that a
+  customer selected that variant on a sold menu item.
+- `Product` and `MenuItem` are separate catalog models with no direct
+  relation in the current Prisma schema. POS uses the menu-item ID as the
+  legacy `productId` value when building sale snapshots; that compatibility
+  convention must not be mistaken for a validated Product-to-MenuItem mapping.
+- `OrderService.finalizeOrder` emits `ORDER_FINALIZED` version 3 including
+  nullable menu/variant identity, but does not itself commit stock deduction
+  or a recipe/ingredient snapshot.
 
 ## Design decisions
 
@@ -32,10 +45,14 @@ Add nullable, backward-compatible identity fields to `OrderItem`:
 - Keep `productId` unchanged for existing commerce behavior.
 
 The fields are nullable because non-restaurant products and historical orders
-may not have a safe menu mapping. New restaurant-menu order creation must write
-the menu identity from the trusted server-side catalog selection, not from a
-client-supplied display name. Validate that the selected menu item and variant
-belong to the same shop and that the variant is valid for that menu item.
+may not have a safe menu mapping. Restaurant POS and QR creation now write the
+menu identity from the trusted server-side catalog selection, not from a
+client-supplied display name. The current schema does not establish a
+ProductVariant-to-MenuItem association, and the POS does not collect a selected
+variant. Therefore variant identity must remain NULL until a deliberate
+catalog-domain design introduces and validates that association end-to-end.
+Do not infer it from Product.shopId, ProductVariant.shopId, a recipe ingredient,
+SKU, or matching names.
 
 Do not backfill old rows by matching names, SKU text, or current catalog
 relationships. An unmapped historical line remains explicitly unmapped and
@@ -115,19 +132,22 @@ consumption.
 
 ## Migration and rollout order
 
-1. Add nullable sold-line menu/variant identity fields and indexes/relations
-   required by the existing schema conventions.
-2. Add recipe revision tables and a current-revision pointer without deleting or
+1. [x] Add nullable sold-line menu/variant identity fields and indexes/relations.
+2. [x] Update restaurant POS and public QR order creation to persist trusted
+   `menuItemId`; `productVariantId` remains NULL until selection and catalog
+   association are real.
+3. Design an explicit, tenant-safe association for sellable menu options and
+   product variants only if the product requirements need variants on the menu.
+4. Add recipe revision tables and a current-revision pointer without deleting or
    rewriting existing `Recipe` / `RecipeIngredient` data.
-3. On recipe save, create and validate a new immutable revision in the same
+5. On recipe save, create and validate a new immutable revision in the same
    transaction; only then move the current pointer.
-4. Add a controlled backfill that creates an initial revision from the current
-   recipe only for recipes that pass unit and tenant validation. Record that it
-   is a migration-time snapshot, not historical proof for past sales.
-5. Update restaurant order creation to persist trusted menu/variant identity.
-6. Add the consumption operation and its idempotency constraints, with tests
+6. Add a controlled backfill that creates an initial revision from the current
+   recipe only for recipes that pass unit and tenant validation. Record it as a
+   migration-time snapshot, not historical proof for past sales.
+7. Add the consumption operation and its idempotency constraints, with tests
    proving rollback and replay behavior.
-7. Only then integrate the order state machine and expose consumption evidence
+8. Only then integrate the order state machine and expose consumption evidence
    to the sales-return workflow.
 
 ## Compatibility and safety rules
