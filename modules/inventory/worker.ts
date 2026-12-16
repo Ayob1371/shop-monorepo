@@ -6,7 +6,6 @@ import { StockDeductionService } from './services/StockDeductionService';
 import { InsufficientStockError, RecipeNotFoundError, InvalidOrderQuantityError } from './domain/errors';
 
 interface DeductionJobData {
-  items: Array<{ menuItemId: string; quantityOrdered: number }>;
   kitchenWarehouseId: string;
   referenceId: string;
   shopId: string;
@@ -16,31 +15,35 @@ export const startInventoryWorker = () => {
   const worker = new Worker<DeductionJobData>(
     'inventory-deduction-queue',
     async (job: Job<DeductionJobData>) => {
-      const { items, kitchenWarehouseId, referenceId, shopId } = job.data;
-      console.log(`[Worker] Processing ${items.length} inventory lines for Order: ${referenceId}`);
+      const { kitchenWarehouseId, referenceId, shopId } = job.data;
+      console.log(`[Worker] Processing inventory for Order: ${referenceId}`);
 
       try {
         await prisma.$transaction(
           async (tx) => {
-            // A cancelled/processed order must never consume stock on a late or duplicate delivery.
+            // Read authoritative order lines from the database, never from queue payload.
             const order = await tx.order.findFirst({
               where: { id: referenceId, shopId, status: 'PENDING' },
-              select: { id: true },
+              include: { items: { orderBy: { id: 'asc' } } },
             });
             if (!order) return;
 
             const deductionService = new StockDeductionService(tx);
-            for (const item of items) {
+            for (const item of order.items) {
+              if (!item.menuItemId) {
+                throw new UnrecoverableError('ORDER_ITEM_MENU_ITEM_ID_REQUIRED');
+              }
               await deductionService.executeDeduction({
                 shopId,
                 menuItemId: item.menuItemId,
-                orderQuantity: item.quantityOrdered,
+                orderQuantity: item.quantity,
                 warehouseId: kitchenWarehouseId,
-                referenceId,
+                referenceId: item.id,
+                orderId: order.id,
+                orderItemId: item.id,
               });
             }
 
-            // All recipe lines and the status transition commit or roll back together.
             const updated = await tx.order.updateMany({
               where: { id: referenceId, shopId, status: 'PENDING' },
               data: { status: 'DEDUCTED', failureReason: null },
@@ -51,19 +54,21 @@ export const startInventoryWorker = () => {
           },
           { timeout: 30000, maxWait: 20000 },
         );
-
         console.log(`[Worker] Inventory deduction completed for Order: ${referenceId}`);
       } catch (err) {
         const isBusinessError =
           err instanceof InsufficientStockError ||
           err instanceof RecipeNotFoundError ||
-          err instanceof InvalidOrderQuantityError;
+          err instanceof InvalidOrderQuantityError ||
+          err instanceof UnrecoverableError;
         const isOrderNotFoundError =
           err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025';
 
         if (isBusinessError || isOrderNotFoundError) {
           throw new UnrecoverableError(err instanceof Error ? err.message : String(err));
         }
+        // P2002 from a concurrent duplicate worker is retryable. After the
+        // winning transaction commits, the retry observes DEDUCTED and exits.
         throw err;
       }
     },
