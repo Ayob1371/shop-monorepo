@@ -101,7 +101,7 @@ function validateV2LineSnapshots(payload: FinalizedSalePayload): void {
     if (!hasAnySnapshot) continue;
     if (
       typeof item.taxCode !== 'string' || !item.taxCode.trim() ||
-      typeof item.taxRate !== 'string' || !/^(0|[1-9]\\d*)(\\.\\d+)?$/.test(item.taxRate) ||
+      typeof item.taxRate !== 'string' || !/^(0|[1-9]\d*)(\.\d+)?$/.test(item.taxRate) ||
       !Number.isFinite(Number(item.taxRate)) ||
       Number(item.taxRate) < 0 ||
       item.subtotalAmount == null || item.taxAmount == null || item.totalAmount == null
@@ -171,14 +171,14 @@ export class OrderSaleAccountingService {
       throw new DomainError('Only IRR sales can be converted to the current rial ledger.', 'UNSUPPORTED_SALE_CURRENCY');
     }
 
-    validateV2LineSnapshots(payload);
-
     const subtotal = parseNonNegativeInteger(payload.subtotal, 'subtotal');
     const tax = parseNonNegativeInteger(payload.tax, 'tax');
     const total = parseNonNegativeInteger(payload.total, 'total');
     if (subtotal <= 0 || total <= 0 || !new Prisma.Decimal(subtotal).plus(tax).equals(total)) {
       throw new DomainError('Sale subtotal, tax, and total are inconsistent or non-postable.', 'INVALID_SALE_TOTALS');
     }
+
+    validateV2LineSnapshots(payload);
 
     const roles: AccountingAccountRole[] = ['ACCOUNTS_RECEIVABLE', 'SALES_REVENUE'];
     if (tax > 0) roles.push('TAX_PAYABLE');
