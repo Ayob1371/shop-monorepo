@@ -175,6 +175,47 @@ describe('OrderSaleAccountingService', () => {
     expect(createVoucher).not.toHaveBeenCalled();
   });
 
+  it('rejects line subtotals that do not equal gross less the recorded discount', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        subtotal: '89000',
+        tax: '8010',
+        total: '97010',
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: 'VAT9', taxRate: '0.09',
+          subtotalAmount: '89000', taxAmount: '8010', totalAmount: '97010',
+        }],
+      },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_LINE_TOTALS' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('rejects line tax amounts that do not follow the recorded tax rate', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        tax: '8000',
+        total: '98000',
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: 'VAT9', taxRate: '0.09',
+          subtotalAmount: '90000', taxAmount: '8000', totalAmount: '98000',
+        }],
+      },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_LINE_TOTALS' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
   it('allows fully absent version 2 line snapshots without inferring tax evidence', async () => {
     const { service, createVoucher } = setup(saleEvent({
       payload: {
