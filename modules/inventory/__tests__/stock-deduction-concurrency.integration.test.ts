@@ -103,7 +103,7 @@ describe.skipIf(!hasDatabase)('PostgreSQL stock deduction concurrency', () => {
     await expect(
       prisma.$transaction(async (tx) => {
         const adapter = {
-          orderItem: { findFirst: async () => ({ id: 'integration-order-item' }) },
+          orderItem: { findFirst: async () => ({ id: 'integration-order-item', order: { branchId: null } }) },
           inventoryDeduction: {
             findUnique: async () => null,
             create: async () => ({ id: 'integration-deduction' }),
