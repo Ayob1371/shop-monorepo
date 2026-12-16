@@ -8,6 +8,7 @@ describe('FinanceService trial balance reversal accounting', () => {
       {
         code: '101',
         name: 'صندوق',
+        type: 'ASSET',
         ledgerEntries: [
           // Original posted voucher: debit 1,000 rial.
           { debit: new Prisma.Decimal(1_000), credit: new Prisma.Decimal(0) },
@@ -35,6 +36,6 @@ describe('FinanceService trial balance reversal accounting', () => {
         },
       },
     });
-    expect(result).toEqual([{ accountCode: '101', accountName: 'صندوق', balance: 0 }]);
+    expect(result).toEqual([{ accountCode: '101', accountName: 'صندوق', accountType: 'ASSET', balance: 0 }]);
   });
 });
