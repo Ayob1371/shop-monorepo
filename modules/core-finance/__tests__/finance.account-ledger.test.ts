@@ -32,7 +32,7 @@ describe('FinanceService account ledger', () => {
     } as unknown as PrismaClient;
     const service = new FinanceService(prisma);
 
-    const result = await service.getAccountLedger('SHOP_A', 'ACCOUNT_A', dateFrom, dateTo);
+    const result = await service.getAccountLedger('SHOP_A', 'ACCOUNT_A', dateFrom, dateTo, 'BRANCH_A');
 
     expect(findFirst).toHaveBeenCalledWith({
       where: { id: 'ACCOUNT_A', shopId: 'SHOP_A' },
@@ -40,7 +40,7 @@ describe('FinanceService account ledger', () => {
     });
     expect(findMany).toHaveBeenNthCalledWith(1, {
       where: {
-        shopId: 'SHOP_A', status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
+        shopId: 'SHOP_A', branchId: 'BRANCH_A', status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
         date: { lt: dateFrom },
       },
       include: { entries: { where: { accountId: 'ACCOUNT_A' }, select: { id: true, debit: true, credit: true } } },
