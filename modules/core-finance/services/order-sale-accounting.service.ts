@@ -112,7 +112,24 @@ function validateV2LineSnapshots(payload: FinalizedSalePayload): void {
     const lineSubtotal = parseNonNegativeInteger(item.subtotalAmount, `items[${index}].subtotalAmount`);
     const lineTax = parseNonNegativeInteger(item.taxAmount, `items[${index}].taxAmount`);
     const lineTotal = parseNonNegativeInteger(item.totalAmount, `items[${index}].totalAmount`);
-    if (lineSubtotal + lineTax !== lineTotal || !Number.isSafeInteger(lineSubtotal + lineTax)) {
+    const gross = unitPrice * item.quantity;
+    const rate = Number(item.taxRate);
+    const rateBasisPoints = Math.round(rate * 10000);
+    if (
+      lineSubtotal !== gross - discount ||
+      !Number.isFinite(rate) || rate < 0 || rate > 1 ||
+      !Number.isSafeInteger(rateBasisPoints) ||
+      Math.abs(rate - rateBasisPoints / 10000) > 1e-10
+    ) {
+      throw new DomainError(`Finalized sale item ${index + 1} does not match its price, discount, or tax policy.`, 'INVALID_SALE_LINE_TOTALS');
+    }
+    const expectedTax = Math.floor(lineSubtotal / 10000) * rateBasisPoints
+      + Math.floor(((lineSubtotal % 10000) * rateBasisPoints + 5000) / 10000);
+    if (
+      lineTax !== expectedTax ||
+      lineSubtotal + lineTax !== lineTotal ||
+      !Number.isSafeInteger(lineSubtotal + lineTax)
+    ) {
       throw new DomainError(`Finalized sale item ${index + 1} has inconsistent totals.`, 'INVALID_SALE_LINE_TOTALS');
     }
 
