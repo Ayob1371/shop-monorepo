@@ -480,6 +480,8 @@ model JournalVoucher {
   voucherNo   String        @unique
   shopId      String?
   shop        Shop?         @relation(fields: [shopId], references: [id])
+  branchId    String?
+  branch      Branch?       @relation(fields: [shopId, branchId], references: [shopId, id], onDelete: Restrict)
   date        DateTime
   description String?
   status          VoucherStatus @default(DRAFT)
@@ -672,6 +674,7 @@ model Branch {
   shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Restrict)
   warehouses Warehouse[]
   orders     Order[]
+  journalVouchers JournalVoucher[]
 
   @@unique([shopId, code])
   @@unique([shopId, id])
