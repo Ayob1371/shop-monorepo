@@ -68,6 +68,79 @@ function parsePayload(value: unknown): FinalizedSalePayload {
   return payload as unknown as FinalizedSalePayload;
 }
 
+/**
+ * Version 2 may be emitted by older/unpriced order writers with all item
+ * snapshots NULL. That remains valid for header-level sale posting, but a
+ * partially populated or internally inconsistent line snapshot is rejected.
+ * Credit-note generation must additionally require every line to have evidence.
+ */
+function validateV2LineSnapshots(payload: FinalizedSalePayload): void {
+  if (payload.eventVersion !== 2) return;
+
+  let subtotalSum = 0;
+  let taxSum = 0;
+  let totalSum = 0;
+  let populatedLines = 0;
+
+  for (const [index, item] of payload.items.entries()) {
+    if (
+      typeof item.id !== 'string' || !item.id ||
+      typeof item.productId !== 'string' || !item.productId ||
+      !Number.isSafeInteger(item.quantity) || item.quantity <= 0
+    ) {
+      throw new DomainError(`Finalized sale item ${index + 1} has invalid identity or quantity.`, 'INVALID_SALE_EVENT');
+    }
+    const unitPrice = parseNonNegativeInteger(item.unitPrice, `items[${index}].unitPrice`);
+    const discount = parseNonNegativeInteger(item.discountAmount, `items[${index}].discountAmount`);
+    if (!Number.isSafeInteger(unitPrice * item.quantity) || discount > unitPrice * item.quantity) {
+      throw new DomainError(`Finalized sale item ${index + 1} has an invalid discount.`, 'INVALID_SALE_LINE_TOTALS');
+    }
+
+    const snapshotValues = [item.taxCode, item.taxRate, item.subtotalAmount, item.taxAmount, item.totalAmount];
+    const hasAnySnapshot = snapshotValues.some(value => value !== null && value !== undefined);
+    if (!hasAnySnapshot) continue;
+    if (
+      typeof item.taxCode !== 'string' || !item.taxCode.trim() ||
+      typeof item.taxRate !== 'string' || !/^(0|[1-9]\\d*)(\\.\\d+)?$/.test(item.taxRate) ||
+      !Number.isFinite(Number(item.taxRate)) ||
+      Number(item.taxRate) < 0 ||
+      item.subtotalAmount == null || item.taxAmount == null || item.totalAmount == null
+    ) {
+      throw new DomainError(`Finalized sale item ${index + 1} has incomplete tax or amount evidence.`, 'INCOMPLETE_SALE_LINE_SNAPSHOT');
+    }
+
+    const lineSubtotal = parseNonNegativeInteger(item.subtotalAmount, `items[${index}].subtotalAmount`);
+    const lineTax = parseNonNegativeInteger(item.taxAmount, `items[${index}].taxAmount`);
+    const lineTotal = parseNonNegativeInteger(item.totalAmount, `items[${index}].totalAmount`);
+    if (lineSubtotal + lineTax !== lineTotal || !Number.isSafeInteger(lineSubtotal + lineTax)) {
+      throw new DomainError(`Finalized sale item ${index + 1} has inconsistent totals.`, 'INVALID_SALE_LINE_TOTALS');
+    }
+
+    subtotalSum += lineSubtotal;
+    taxSum += lineTax;
+    totalSum += lineTotal;
+    populatedLines += 1;
+  }
+
+  // NULL on every line means this order writer has not yet captured verified
+  // line-level pricing/tax evidence. Do not invent it from header totals.
+  if (populatedLines === 0) return;
+  if (populatedLines !== payload.items.length) {
+    throw new DomainError('Finalized sale mixes priced and unpriced item snapshots.', 'INCOMPLETE_SALE_LINE_SNAPSHOT');
+  }
+  const headerSubtotal = parseNonNegativeInteger(payload.subtotal, 'subtotal');
+  const headerTax = parseNonNegativeInteger(payload.tax, 'tax');
+  const headerTotal = parseNonNegativeInteger(payload.total, 'total');
+  if (
+    !Number.isSafeInteger(subtotalSum + taxSum) ||
+    subtotalSum !== headerSubtotal ||
+    taxSum !== headerTax ||
+    totalSum !== headerTotal
+  ) {
+    throw new DomainError('Finalized sale line snapshots do not reconcile to order totals.', 'INVALID_SALE_LINE_TOTALS');
+  }
+}
+
 export class OrderSaleAccountingService {
   private readonly mappings: ShopAccountingAccountMappingService;
   private readonly finance: FinanceService;
@@ -97,6 +170,8 @@ export class OrderSaleAccountingService {
     if (payload.currencyCode !== 'IRR') {
       throw new DomainError('Only IRR sales can be converted to the current rial ledger.', 'UNSUPPORTED_SALE_CURRENCY');
     }
+
+    validateV2LineSnapshots(payload);
 
     const subtotal = parseNonNegativeInteger(payload.subtotal, 'subtotal');
     const tax = parseNonNegativeInteger(payload.tax, 'tax');
