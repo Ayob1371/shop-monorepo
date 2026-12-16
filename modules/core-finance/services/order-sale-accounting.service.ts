@@ -48,7 +48,7 @@ function parsePayload(value: unknown): FinalizedSalePayload {
     typeof payload.shopId !== 'string' || !payload.shopId ||
     typeof payload.orderId !== 'string' || !payload.orderId ||
     payload.status !== 'COMPLETED' ||
-    (payload.currencyCode !== 'IRR' && payload.currencyCode !== null) ||
+    (typeof payload.currencyCode !== 'string' || !payload.currencyCode.trim()) ||
     (payload.amountUnit !== 'RIAL' && payload.amountUnit !== 'TOMAN') ||
     typeof payload.finalizedAt !== 'string' ||
     !Array.isArray(payload.items) || payload.items.length === 0
