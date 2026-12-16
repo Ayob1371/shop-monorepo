@@ -8,8 +8,9 @@ import {
 } from './shop-accounting-account-mapping.service';
 
 type FinalizedSalePayload = {
-  eventVersion: 1 | 2;
+  eventVersion: 1 | 2 | 3;
   shopId: string;
+  branchId?: string | null;
   orderId: string;
   status: string;
   currencyCode: string | null;
@@ -50,7 +51,7 @@ function parsePayload(value: unknown): FinalizedSalePayload {
   }
   const payload = value as Record<string, unknown>;
   if (
-    (payload.eventVersion !== 1 && payload.eventVersion !== 2) ||
+    (payload.eventVersion !== 1 && payload.eventVersion !== 2 && payload.eventVersion !== 3) ||
     typeof payload.shopId !== 'string' || !payload.shopId ||
     typeof payload.orderId !== 'string' || !payload.orderId ||
     payload.status !== 'COMPLETED' ||
@@ -75,7 +76,7 @@ function parsePayload(value: unknown): FinalizedSalePayload {
  * Credit-note generation must additionally require every line to have evidence.
  */
 function validateV2LineSnapshots(payload: FinalizedSalePayload): void {
-  if (payload.eventVersion !== 2) return;
+  if (payload.eventVersion !== 2 && payload.eventVersion !== 3) return;
 
   let subtotalSum = 0;
   let taxSum = 0;
@@ -202,7 +203,7 @@ export class OrderSaleAccountingService {
     // reportable; legacy version 1 keeps its historical net-revenue treatment.
     let grossSales = subtotal;
     let discountTotal = 0;
-    if (payload.eventVersion === 2) {
+    if (payload.eventVersion === 2 || payload.eventVersion === 3) {
       grossSales = 0;
       for (const [index, item] of payload.items.entries()) {
         if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
@@ -251,6 +252,7 @@ export class OrderSaleAccountingService {
 
     return this.finance.createVoucher({
       date: new Date(payload.finalizedAt),
+      branchId: payload.branchId ?? null,
       amountUnit: payload.amountUnit,
       description: `ثبت فروش سفارش ${payload.orderId}`,
       reference: payload.orderId,
