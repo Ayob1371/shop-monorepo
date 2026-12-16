@@ -375,6 +375,43 @@ export class PaymentsService {
           );
         }
 
+        const ambiguousOrderPaymentAllocation = await tx.paymentAllocation.findFirst({
+          where: {
+            shopId,
+            orderId: order.id,
+            payment: {
+              is: {
+                status: {
+                  in: [
+                    PaymentRecordStatus.CAPTURED,
+                    PaymentRecordStatus.PARTIALLY_REFUNDED,
+                    PaymentRecordStatus.REFUNDED,
+                  ],
+                },
+                OR: [
+                  { currencyCode: { not: order.currencyCode } },
+                  ...(order.amountUnit !== null
+                    ? [{ amountUnit: null }, { amountUnit: { not: order.amountUnit } }]
+                    : [{ amountUnit: { not: null } }]),
+                ],
+              },
+            },
+            OR: [
+              ...(order.amountUnit !== null
+                ? [{ amountUnit: null }]
+                : []),
+              { amountUnit: { not: order.amountUnit } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (ambiguousOrderPaymentAllocation) {
+          throw new PaymentDomainError(
+            'Captured order allocations contain an unknown or inconsistent currency unit; audit them before recalculating the order balance.',
+            'INVALID_PAYMENT_STATE',
+          );
+        }
+
         const paid = await tx.paymentAllocation.aggregate({
           where: {
             shopId,
@@ -382,6 +419,8 @@ export class PaymentsService {
             amountUnit: allocation.amountUnit,
             payment: {
               is: {
+                currencyCode: order.currencyCode,
+                amountUnit: order.amountUnit,
                 status: {
                   in: [
                     PaymentRecordStatus.CAPTURED,
@@ -860,6 +899,43 @@ export class PaymentsService {
           throw new PaymentDomainError('An affected order has a different or unknown currency unit.', 'INVALID_REFUND_ALLOCATION');
         }
 
+        const ambiguousOrderPaymentAllocation = await tx.paymentAllocation.findFirst({
+          where: {
+            shopId,
+            orderId,
+            payment: {
+              is: {
+                status: {
+                  in: [
+                    PaymentRecordStatus.CAPTURED,
+                    PaymentRecordStatus.PARTIALLY_REFUNDED,
+                    PaymentRecordStatus.REFUNDED,
+                  ],
+                },
+                OR: [
+                  { currencyCode: { not: order.currencyCode } },
+                  ...(order.amountUnit !== null
+                    ? [{ amountUnit: null }, { amountUnit: { not: order.amountUnit } }]
+                    : [{ amountUnit: { not: null } }]),
+                ],
+              },
+            },
+            OR: [
+              ...(order.amountUnit !== null
+                ? [{ amountUnit: null }]
+                : []),
+              { amountUnit: { not: order.amountUnit } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (ambiguousOrderPaymentAllocation) {
+          throw new PaymentDomainError(
+            'Captured order allocations contain an unknown or inconsistent currency unit; audit them before recalculating the order balance.',
+            'INVALID_REFUND_ALLOCATION',
+          );
+        }
+
         const capturedAllocations = await tx.paymentAllocation.aggregate({
           where: {
             shopId,
@@ -867,6 +943,8 @@ export class PaymentsService {
             amountUnit: order.amountUnit,
             payment: {
               is: {
+                currencyCode: order.currencyCode,
+                amountUnit: order.amountUnit,
                 status: {
                   in: [
                     PaymentRecordStatus.CAPTURED,
