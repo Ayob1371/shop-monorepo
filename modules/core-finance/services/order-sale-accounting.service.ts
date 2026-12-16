@@ -28,7 +28,7 @@ type FinalizedSalePayload = {
 };
 
 function parseNonNegativeInteger(value: unknown, field: string): number {
-  if (typeof value !== 'string' || !/^(0|[1-9]\\d*)$/.test(value)) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) {
     throw new DomainError(`Finalized sale has an invalid ${field} amount.`, 'INVALID_SALE_EVENT');
   }
   const parsed = Number(value);
