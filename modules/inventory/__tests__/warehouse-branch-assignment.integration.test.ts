@@ -12,6 +12,8 @@ const branchBId = `warehouse-branch-b-${suffix}`;
 const warehouseAId = `warehouse-branch-warehouse-a-${suffix}`;
 const warehouseBId = `warehouse-branch-warehouse-b-${suffix}`;
 const legacyWarehouseId = `warehouse-branch-legacy-${suffix}`;
+const orderAId = `warehouse-branch-order-a-${suffix}`;
+const orderBId = `warehouse-branch-order-b-${suffix}`;
 
 describe.skipIf(!hasDatabase)('PostgreSQL warehouse branch assignment', () => {
   beforeAll(async () => {
@@ -37,6 +39,9 @@ describe.skipIf(!hasDatabase)('PostgreSQL warehouse branch assignment', () => {
   });
 
   afterAll(async () => {
+    await prisma.$executeRaw`
+      DELETE FROM "Order" WHERE "id" IN (${orderAId}, ${orderBId})
+    `;
     await prisma.$executeRaw`
       DELETE FROM "Warehouse"
       WHERE "id" IN (${warehouseAId}, ${warehouseBId}, ${legacyWarehouseId})
@@ -75,6 +80,27 @@ describe.skipIf(!hasDatabase)('PostgreSQL warehouse branch assignment', () => {
   it('prevents deleting a branch while a warehouse references it', async () => {
     await expect(
       prisma.$executeRaw`DELETE FROM "Branch" WHERE "id" = ${branchAId}`,
+    ).rejects.toThrow();
+  });
+
+  it('allows an order to reference a branch from its own shop', async () => {
+    await prisma.$executeRaw`
+      INSERT INTO "Order" ("id", "shopId", "branchId", "updatedAt")
+      VALUES (${orderAId}, ${shopAId}, ${branchAId}, ${new Date()})
+    `;
+
+    const rows = await prisma.$queryRaw<Array<{ shopId: string | null; branchId: string | null }>>`
+      SELECT "shopId", "branchId" FROM "Order" WHERE "id" = ${orderAId}
+    `;
+    expect(rows).toEqual([{ shopId: shopAId, branchId: branchAId }]);
+  });
+
+  it('rejects an order assigned to a branch from another shop', async () => {
+    await expect(
+      prisma.$executeRaw`
+        INSERT INTO "Order" ("id", "shopId", "branchId", "updatedAt")
+        VALUES (${orderBId}, ${shopAId}, ${branchBId}, ${new Date()})
+      `,
     ).rejects.toThrow();
   });
 
