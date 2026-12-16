@@ -68,10 +68,12 @@ describe('StockDeductionService immutable snapshots', () => {
       ingredientId: 'ingredient-1',
       ingredientNameSnapshot: 'Flour snapshot',
       recipeUnit: 'KG',
-      requiredBaseQuantity: expect.objectContaining({ s: 1, e: 2 }),
       baseUnitSymbolSnapshot: 'G',
       conversionRuleVersion: 'units-v1',
     });
+    const stockUpdate = tx.stock.updateMany.mock.calls[0][0];
+    expect(stockUpdate.where.quantity.gte.toString()).toBe('500');
+    expect(stockUpdate.data.quantity.decrement.toString()).toBe('500');
     expect(tx.stock.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.stockMovementLog.create).toHaveBeenCalledTimes(1);
   });
