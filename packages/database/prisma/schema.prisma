@@ -22,6 +22,9 @@ model Order {
   total           Decimal       @default(0)
   failureReason   String?
   shopId          String?
+  // Nullable for legacy orders; branch-aware orders constrain stock consumption to this branch.
+  branchId        String?
+  branch          Branch?       @relation(fields: [shopId, branchId], references: [shopId, id], onDelete: Restrict)
   deliveryAddress String?
   deliveryLat     Decimal?
   deliveryLng     Decimal?
@@ -36,6 +39,7 @@ model Order {
   salesReturns       SalesReturn[]
 
   @@unique([shopId, id])
+  @@index([shopId, branchId])
 }
 
 model OrderItem {
@@ -667,6 +671,7 @@ model Branch {
 
   shop       Shop        @relation(fields: [shopId], references: [id], onDelete: Restrict)
   warehouses Warehouse[]
+  orders     Order[]
 
   @@unique([shopId, code])
   @@unique([shopId, id])
