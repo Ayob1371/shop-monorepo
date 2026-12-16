@@ -39,7 +39,7 @@ describe('FinanceService sales summary', () => {
     const dateFrom = new Date('2026-12-01T00:00:00.000Z');
     const dateTo = new Date('2026-12-31T23:59:59.999Z');
 
-    await expect(service.getSalesSummary('SHOP_A', dateFrom, dateTo)).resolves.toEqual({
+    await expect(service.getSalesSummary('SHOP_A', dateFrom, dateTo, 'BRANCH_A')).resolves.toEqual({
       dateFrom,
       dateTo,
       grossSales: 100_000,
@@ -56,7 +56,7 @@ describe('FinanceService sales summary', () => {
             ledgerEntries: expect.objectContaining({
               where: expect.objectContaining({
                 voucher: expect.objectContaining({
-                  shopId: 'SHOP_A',
+                  shopId: 'SHOP_A', branchId: 'BRANCH_A',
                   status: { in: ['POSTED', 'REVERSED'] },
                   amountUnit: { not: null },
                   date: { gte: dateFrom, lte: dateTo },
