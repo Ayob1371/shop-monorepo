@@ -411,7 +411,7 @@ export class FinanceService {
     return accounts.map(account => ({ accountId: account.id, accountCode: account.code, accountName: account.name, type: account.type }));
   }
 
-  async getAccountLedger(shopId: string, accountId: string, dateFrom?: Date, dateTo?: Date) {
+  async getAccountLedger(shopId: string, accountId: string, dateFrom?: Date, dateTo?: Date, branchId?: string) {
     if (dateFrom && !Number.isFinite(dateFrom.getTime())) {
       throw new DomainError('Invalid ledger start date.', 'INVALID_LEDGER_DATE_RANGE');
     }
@@ -430,6 +430,7 @@ export class FinanceService {
 
     const eligibleVouchers: Prisma.JournalVoucherWhereInput = {
       shopId,
+      ...(branchId ? { branchId } : {}),
       status: { in: ['POSTED', 'REVERSED'] },
       amountUnit: { not: null },
     };
@@ -487,7 +488,7 @@ export class FinanceService {
   }
 
 
-  async getSalesSummary(shopId: string, dateFrom: Date, dateTo: Date) {
+  async getSalesSummary(shopId: string, dateFrom: Date, dateTo: Date, branchId?: string) {
     if (!Number.isFinite(dateFrom.getTime()) || !Number.isFinite(dateTo.getTime()) || dateFrom > dateTo) {
       throw new DomainError('A valid sales report date range is required.', 'INVALID_SALES_REPORT_DATE_RANGE');
     }
@@ -502,7 +503,7 @@ export class FinanceService {
             ledgerEntries: {
               where: {
                 voucher: {
-                  shopId, status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
+                  shopId, ...(branchId ? { branchId } : {}), status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
                   date: { gte: dateFrom, lte: dateTo },
                 },
               },
@@ -560,7 +561,7 @@ export class FinanceService {
     };
   }
 
-  async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; accountType: string; balance: number }>> {
+  async getTrialBalance(shopId: string, branchId?: string): Promise<Array<{ accountCode: string; accountName: string; accountType: string; balance: number }>> {
     // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
     // سند اصلی پس از برگشت وضعیت REVERSED می‌گیرد، اما همچنان باید در دفترکل بماند؛
     // سند برگشت POSTED با ردیف‌های معکوس اثر آن را خنثی می‌کند.
@@ -571,7 +572,7 @@ export class FinanceService {
       include: {
         ledgerEntries: {
           // Legacy vouchers without a verified unit are intentionally excluded.
-          where: { voucher: { shopId, status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null } } },
+          where: { voucher: { shopId, ...(branchId ? { branchId } : {}), status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null } } },
         },
       }
     });
