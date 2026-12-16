@@ -1,9 +1,9 @@
 /**
  * Produces immutable, integer-denominated line evidence for finalized sales.
  *
- * The current restaurant order flow applies the existing 9% VAT assumption.
- * Keep that policy explicit here; changing tax policy must be a separate,
- * audited configuration change rather than a silent rewrite of old orders.
+ * The default preserves the legacy 9% restaurant tax assumption. Callers may
+ * supply an explicit policy; a shop-level policy resolver can be wired here
+ * without changing the immutable snapshot contract.
  */
 export interface SaleLineInput {
   productId: string;
@@ -11,6 +11,11 @@ export interface SaleLineInput {
   unitPrice: number;
   discount: number;
   notes?: string | null;
+}
+
+export interface SaleTaxPolicy {
+  taxCode: string;
+  rateBasisPoints: number;
 }
 
 export interface SaleLineSnapshot extends SaleLineInput {
@@ -28,17 +33,33 @@ export interface SaleSnapshotTotals {
   total: number;
 }
 
-const TAX_CODE = 'VAT9';
-const TAX_RATE_BASIS_POINTS = 900;
-const TAX_RATE = '0.09';
+const LEGACY_TAX_POLICY: SaleTaxPolicy = { taxCode: 'VAT9', rateBasisPoints: 900 };
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
+function decimalRate(rateBasisPoints: number): string {
+  return (rateBasisPoints / 10000).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}
+
 /** Uses integer arithmetic so line-level tax rounding is deterministic. */
-export function buildSaleLineSnapshots(lines: SaleLineInput[]): SaleSnapshotTotals {
+export function buildSaleLineSnapshots(
+  lines: SaleLineInput[],
+  taxPolicy: SaleTaxPolicy = LEGACY_TAX_POLICY,
+): SaleSnapshotTotals {
   if (!Array.isArray(lines) || lines.length === 0) {
     throw new RangeError('A sale must contain at least one line.');
   }
+  if (
+    !taxPolicy ||
+    typeof taxPolicy.taxCode !== 'string' ||
+    !taxPolicy.taxCode.trim() ||
+    !Number.isSafeInteger(taxPolicy.rateBasisPoints) ||
+    taxPolicy.rateBasisPoints < 0 ||
+    taxPolicy.rateBasisPoints > 10000
+  ) {
+    throw new RangeError('Sale tax policy is invalid.');
+  }
 
+  const taxRate = decimalRate(taxPolicy.rateBasisPoints);
   let subtotalTotal = 0;
   let taxTotal = 0;
   const snapshots = lines.map((line) => {
@@ -61,8 +82,8 @@ export function buildSaleLineSnapshots(lines: SaleLineInput[]): SaleSnapshotTota
     }
     const subtotal = gross - discount;
     // Split quotient/remainder so the intermediate multiplication stays safe.
-    const tax = Math.floor(subtotal / 10000) * TAX_RATE_BASIS_POINTS
-      + Math.floor(((subtotal % 10000) * TAX_RATE_BASIS_POINTS + 5000) / 10000);
+    const tax = Math.floor(subtotal / 10000) * taxPolicy.rateBasisPoints
+      + Math.floor(((subtotal % 10000) * taxPolicy.rateBasisPoints + 5000) / 10000);
     const total = subtotal + tax;
     if (!Number.isSafeInteger(total)) {
       throw new RangeError('Sale line total exceeds the supported range.');
@@ -75,8 +96,8 @@ export function buildSaleLineSnapshots(lines: SaleLineInput[]): SaleSnapshotTota
     }
     return {
       ...line,
-      taxCode: TAX_CODE,
-      taxRate: TAX_RATE,
+      taxCode: taxPolicy.taxCode,
+      taxRate,
       subtotalAmount: subtotal,
       taxAmount: tax,
       totalAmount: total,
