@@ -103,7 +103,7 @@ export class OrderService {
         data: {
           eventName: 'ORDER_FINALIZED',
           payload: {
-            eventVersion: 2,
+            eventVersion: 3,
             shopId,
             orderId,
             status: OrderStatus.COMPLETED,
@@ -116,6 +116,8 @@ export class OrderService {
             items: order.items.map((item) => ({
               id: item.id,
               productId: item.productId,
+              menuItemId: item.menuItemId ?? null,
+              productVariantId: item.productVariantId ?? null,
               quantity: item.quantity,
               unitPrice: item.unitPrice.toString(),
               discountAmount: item.discount.toString(),
