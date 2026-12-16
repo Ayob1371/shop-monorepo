@@ -7,7 +7,7 @@ const saleEvent = (overrides: Record<string, unknown> = {}) => ({
   id: 'EVENT_1',
   eventName: 'ORDER_FINALIZED',
   payload: {
-    eventVersion: 1,
+    eventVersion: 2,
     shopId: 'SHOP_A',
     orderId: 'ORDER_1',
     status: 'COMPLETED',
@@ -17,7 +17,18 @@ const saleEvent = (overrides: Record<string, unknown> = {}) => ({
     subtotal: '90000',
     tax: '8100',
     total: '98100',
-    items: [{ id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2, unitPrice: '50000', discount: '10000' }],
+    items: [{
+      id: 'ITEM_1',
+      productId: 'PRODUCT_1',
+      quantity: 2,
+      unitPrice: '50000',
+      discountAmount: '10000',
+      taxCode: 'VAT9',
+      taxRate: '0.09',
+      subtotalAmount: '90000',
+      taxAmount: '8100',
+      totalAmount: '98100',
+    }],
   },
   timestamp: new Date('2026-12-16T10:00:00.000Z'),
   ...overrides,
@@ -49,7 +60,7 @@ function setup(event = saleEvent()) {
 }
 
 describe('OrderSaleAccountingService', () => {
-  it('creates a draft sale voucher from the immutable event without booking payment as revenue', async () => {
+  it('creates a draft sale voucher from event version 2 without booking payment as revenue', async () => {
     const { service, mappingFindMany, accountFindMany, createVoucher } = setup();
     await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
 
@@ -72,6 +83,19 @@ describe('OrderSaleAccountingService', () => {
       ],
     }), 'SHOP_A', 'USER_A');
     expect(createVoucher.mock.calls[0][0].entries).not.toContainEqual(expect.objectContaining({ accountCode: '1201', credit: 98100 }));
+  });
+
+  it('continues to accept legacy event version 1', async () => {
+    const legacy = saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        eventVersion: 1,
+        items: [{ id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2, unitPrice: '50000', discount: '10000' }],
+      },
+    });
+    const { service, createVoucher } = setup(legacy);
+    await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
+    expect(createVoucher).toHaveBeenCalledOnce();
   });
 
   it('rejects events belonging to another shop before resolving mappings', async () => {
