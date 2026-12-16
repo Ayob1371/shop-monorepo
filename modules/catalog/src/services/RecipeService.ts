@@ -86,21 +86,49 @@ export class RecipeService {
         throw new RecipeNotFoundError(variantId);
       }
 
-      // C1 fix: guard مستأجری برای عملیات نوشتن
-      if (shopId && variant.shopId !== shopId) {
+      // Recipe writes must always have an authenticated tenant scope.
+      if (!shopId || variant.shopId !== shopId) {
         throw new RecipeNotFoundError(variantId);
       }
 
       const recipeId = variant.recipe.recipeId;
-
-      // Fix: پیاده‌سازی Optimistic Locking با expectedVersion
-      if (expectedVersion !== undefined) {
-        const currentRecipe = await tx.recipe.findUnique({ where: { id: recipeId } });
-        // نکته: در اسکیمای فعلی شما فیلد version وجود ندارد، پس این بخش تا زمان اضافه شدن فیلد به اسکیما کامنت می‌ماند
-        // if (currentRecipe?.version !== expectedVersion) {
-        //   throw new Error('CONFLICT: Recipe has been modified by another user');
-        // }
+      const recipe = await tx.recipe.findFirst({
+        where: { id: recipeId, menuItem: { shopId } },
+        select: { id: true },
+      });
+      if (!recipe) {
+        throw new RecipeNotFoundError(variantId);
       }
+
+      if (!Number.isInteger(preparationTime) || preparationTime < 0) {
+        throw new Error('INVALID_RECIPE_PREPARATION_TIME');
+      }
+      if (ingredients.length === 0) {
+        throw new Error('RECIPE_REQUIRES_AT_LEAST_ONE_INGREDIENT');
+      }
+
+      const ingredientIds = ingredients.map((item) => item.inventoryItemId);
+      if (new Set(ingredientIds).size !== ingredientIds.length) {
+        throw new Error('DUPLICATE_RECIPE_INGREDIENT');
+      }
+      if (ingredients.some((item) =>
+        !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+        typeof item.unit !== 'string' || item.unit.trim().length === 0
+      )) {
+        throw new Error('INVALID_RECIPE_INGREDIENT_QUANTITY_OR_UNIT');
+      }
+
+      const ownedIngredients = await tx.ingredient.findMany({
+        where: { id: { in: ingredientIds }, shopId },
+        select: { id: true },
+      });
+      if (ownedIngredients.length !== ingredientIds.length) {
+        throw new RecipeNotFoundError(variantId);
+      }
+
+      // expectedVersion remains reserved for the forthcoming immutable revision
+      // contract; the mutable schema does not yet expose a version column.
+      void expectedVersion;
 
       await tx.recipeIngredient.deleteMany({
         where: { recipeId },
