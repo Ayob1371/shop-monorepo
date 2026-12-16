@@ -3,7 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 // Workspace Internal Imports
 import { prisma } from '@shop/database';
-import { RecipeNotFoundError, InsufficientStockError } from '../domain/errors';
+import { RecipeNotFoundError, InsufficientStockError, InvalidOrderQuantityError } from '../domain/errors';
 
 // Main Logic Implementation
 export class StockDeductionService {
@@ -21,22 +21,27 @@ export class StockDeductionService {
     const { shopId, menuItemId, orderQuantity, warehouseId, referenceId, orderId, orderItemId } = params;
 
     if (!Number.isSafeInteger(orderQuantity) || orderQuantity <= 0) {
-      throw new Error('INVALID_ORDER_QUANTITY');
+      throw new InvalidOrderQuantityError(orderQuantity);
     }
 
     // The unique orderItemId constraint is the durable idempotency key.
     // This row must share the caller's transaction with all stock writes.
-    const existingDeduction = await this.tx.inventoryDeduction.findUnique({
-      where: { orderItemId },
-      select: { id: true },
-    });
-    if (existingDeduction) return { alreadyDeducted: true as const };
-
     const orderItem = await this.tx.orderItem.findFirst({
       where: { id: orderItemId, orderId, menuItemId, order: { shopId } },
       select: { id: true },
     });
     if (!orderItem) throw new Error('ORDER_ITEM_NOT_FOUND_OR_TENANT_MISMATCH');
+
+    const existingDeduction = await this.tx.inventoryDeduction.findUnique({
+      where: { orderItemId },
+      select: { id: true, shopId: true, orderId: true },
+    });
+    if (existingDeduction) {
+      if (existingDeduction.shopId !== shopId || existingDeduction.orderId !== orderId) {
+        throw new Error('INVENTORY_DEDUCTION_TENANT_MISMATCH');
+      }
+      return { alreadyDeducted: true as const };
+    }
 
     await this.tx.inventoryDeduction.create({
       data: { shopId, orderId, orderItemId },
