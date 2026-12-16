@@ -20,7 +20,7 @@ describe('FinanceService trial balance reversal accounting', () => {
     const prisma = { chartOfAccount: { findMany } } as unknown as PrismaClient;
     const service = new FinanceService(prisma);
 
-    const result = await service.getTrialBalance('SHOP_A');
+    const result = await service.getTrialBalance('SHOP_A', 'BRANCH_A');
 
     expect(findMany).toHaveBeenCalledWith({
       where: { shopId: 'SHOP_A' },
@@ -28,7 +28,7 @@ describe('FinanceService trial balance reversal accounting', () => {
         ledgerEntries: {
           where: {
             voucher: {
-              shopId: 'SHOP_A',
+              shopId: 'SHOP_A', branchId: 'BRANCH_A',
               status: { in: ['POSTED', 'REVERSED'] },
               amountUnit: { not: null },
             },
