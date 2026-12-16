@@ -137,3 +137,88 @@ describe('FinanceService journal vouchers', () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+
+describe('FinanceService source-event idempotency', () => {
+  const input = () => ({
+    date: new Date('2026-12-15T00:00:00.000Z'),
+    amountUnit: 'TOMAN' as const,
+    description: 'ثبت فروش سفارش',
+    reference: 'ORDER_1',
+    sourceType: 'ORDER_SALE',
+    sourceId: 'ORDER_1',
+    sourceEventId: 'ORDER_1:SALE:1',
+    idempotencyKey: 'order-sale:ORDER_1:1',
+    entries: [
+      { accountCode: '101', debit: 125_000, credit: 0 },
+      { accountCode: '401', debit: 0, credit: 125_000 },
+    ],
+  });
+
+  function existingVoucher(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'VOUCHER_EXISTING',
+      voucherNo: 'SYS-001',
+      date: new Date('2026-12-15T00:00:00.000Z'),
+      description: 'ثبت فروش سفارش',
+      reference: 'ORDER_1',
+      status: 'DRAFT',
+      amountUnit: 'TOMAN',
+      sourceType: 'ORDER_SALE',
+      sourceId: 'ORDER_1',
+      sourceEventId: 'ORDER_1:SALE:1',
+      idempotencyKey: 'order-sale:ORDER_1:1',
+      entries: [
+        { id: 'E1', accountId: 'A1', debit: new Prisma.Decimal(1_250_000), credit: new Prisma.Decimal(0), account: { code: '101' } },
+        { id: 'E2', accountId: 'A2', debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(1_250_000), account: { code: '401' } },
+      ],
+      ...overrides,
+    };
+  }
+
+  it('returns the original voucher for an identical source-event replay without writing', async () => {
+    const existing = existingVoucher();
+    const findFirst = vi.fn().mockResolvedValue(existing);
+    const transaction = vi.fn();
+    const prisma = { journalVoucher: { findFirst }, $transaction: transaction } as unknown as PrismaClient;
+    const service = new FinanceService(prisma);
+
+    const result = await service.createVoucher(input(), 'SHOP_A', 'USER_A');
+
+    expect(result.id).toBe('VOUCHER_EXISTING');
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { shopId: 'SHOP_A', idempotencyKey: 'order-sale:ORDER_1:1' },
+      include: { entries: { include: { account: { select: { code: true } } } } },
+    });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects reuse of a source-event key with a different amount or account payload', async () => {
+    const existing = existingVoucher();
+    const findFirst = vi.fn().mockResolvedValue(existing);
+    const transaction = vi.fn();
+    const prisma = { journalVoucher: { findFirst }, $transaction: transaction } as unknown as PrismaClient;
+    const service = new FinanceService(prisma);
+
+    await expect(service.createVoucher({
+      ...input(),
+      entries: [
+        { accountCode: '101', debit: 130_000, credit: 0 },
+        { accountCode: '401', debit: 0, credit: 130_000 },
+      ],
+    }, 'SHOP_A', 'USER_A')).rejects.toMatchObject({ code: 'VOUCHER_IDEMPOTENCY_CONFLICT' });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('requires all source-event identity fields together', async () => {
+    const transaction = vi.fn();
+    const prisma = { $transaction: transaction } as unknown as PrismaClient;
+    const service = new FinanceService(prisma);
+
+    await expect(service.createVoucher({
+      ...input(),
+      sourceType: undefined,
+    }, 'SHOP_A', 'USER_A')).rejects.toMatchObject({ code: 'INVALID_VOUCHER_SOURCE' });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
