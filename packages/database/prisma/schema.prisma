@@ -33,6 +33,7 @@ model Order {
   items              OrderItem[]
   shift              Shift?        @relation(fields: [shiftId], references: [id])
   paymentAllocations PaymentAllocation[]
+  salesReturns       SalesReturn[]
 
   @@unique([shopId, id])
 }
@@ -46,6 +47,7 @@ model OrderItem {
   discount  Decimal @default(0)
   notes     String?
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  returnLines SalesReturnLine[]
 }
 
 model Reservation {
@@ -780,6 +782,59 @@ model RefundAllocation {
   @@index([shopId, paymentAllocationId])
 }
 
+
+/// Explicit item-level return document; separate from the payment refund lifecycle.
+model SalesReturn {
+  id             String   @id @default(uuid())
+  shopId         String
+  orderId        String
+  sourceRefundId String?
+  status         String   @default("REQUESTED")
+  currencyCode   String
+  amountUnit     AmountUnit
+  totalAmount    Decimal  @db.Decimal(24, 4)
+  idempotencyKey String
+  requestHash    String
+  requestedBy    String?
+  acceptedAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  shop  Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  order Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  lines SalesReturnLine[]
+
+  @@unique([shopId, id])
+  @@unique([shopId, idempotencyKey])
+  @@index([shopId, orderId, status])
+  @@index([shopId, sourceRefundId])
+}
+
+/// Monetary values are immutable snapshots from the original sale/return approval.
+model SalesReturnLine {
+  id              String   @id @default(uuid())
+  shopId          String
+  salesReturnId   String
+  orderItemId     String
+  quantity        Int
+  unitPrice       Decimal  @db.Decimal(24, 4)
+  discountAmount  Decimal  @db.Decimal(24, 4)
+  subtotalAmount  Decimal  @db.Decimal(24, 4)
+  taxCode         String?
+  taxRate         Decimal? @db.Decimal(9, 6)
+  taxAmount       Decimal  @db.Decimal(24, 4)
+  totalAmount     Decimal  @db.Decimal(24, 4)
+  amountUnit      AmountUnit
+  createdAt       DateTime @default(now())
+
+  salesReturn SalesReturn @relation(fields: [shopId, salesReturnId], references: [shopId, id], onDelete: Restrict)
+  orderItem   OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, id])
+  @@unique([shopId, salesReturnId, orderItemId])
+  @@index([shopId, orderItemId])
+}
+
 model Settlement {
   id                  String           @id @default(uuid())
   shopId              String
@@ -1060,6 +1115,7 @@ model Shop {
   payments          Payment[]
   settlements       Settlement[]
   treasuryMovements TreasuryMovement[]
+  salesReturns      SalesReturn[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
