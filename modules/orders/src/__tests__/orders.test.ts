@@ -132,6 +132,7 @@ describe('Orders Module Security & Logic', () => {
     const order = {
       id: 'ORDER_1',
       shopId: 'SHOP_1',
+      branchId: 'BRANCH_1',
       status: 'READY',
       currencyCode: 'IRR',
       amountUnit: 'TOMAN',
@@ -171,6 +172,7 @@ describe('Orders Module Security & Logic', () => {
           eventVersion: 3,
           shopId: 'SHOP_1',
           orderId: 'ORDER_1',
+          branchId: 'BRANCH_1',
           status: 'COMPLETED',
           currencyCode: 'IRR',
           amountUnit: 'TOMAN',
