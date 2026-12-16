@@ -59,4 +59,25 @@ describe('ShopAccountingAccountMappingService', () => {
       .rejects.toMatchObject({ code: 'INVALID_ACCOUNTING_MAPPING_ROLE' });
     expect(deleteMany).not.toHaveBeenCalled();
   });
+  it('resolves required mappings and rejects a missing role', async () => {
+    const findMany = vi.fn().mockResolvedValue([{
+      role: 'SALES_REVENUE',
+      chartOfAccount: { id: 'COA_REV', type: 'REVENUE', isActive: true, allowPosting: true, archivedAt: null },
+    }]);
+    const prisma = { shopAccountingAccountMapping: { findMany } } as unknown as PrismaClient;
+    const service = new ShopAccountingAccountMappingService(prisma);
+    await expect(service.resolveRequired('SHOP_A', ['SALES_REVENUE'])).resolves.toEqual({ SALES_REVENUE: 'COA_REV' });
+    await expect(service.resolveRequired('SHOP_A', ['BANK'])).rejects.toMatchObject({ code: 'ACCOUNTING_MAPPING_MISSING' });
+  });
+
+  it('fails closed when a mapped ledger account becomes inactive', async () => {
+    const findMany = vi.fn().mockResolvedValue([{
+      role: 'CASH_ON_HAND',
+      chartOfAccount: { id: 'COA_CASH', type: 'ASSET', isActive: false, allowPosting: true, archivedAt: null },
+    }]);
+    const prisma = { shopAccountingAccountMapping: { findMany } } as unknown as PrismaClient;
+    await expect(new ShopAccountingAccountMappingService(prisma).resolveRequired('SHOP_A', ['CASH_ON_HAND']))
+      .rejects.toMatchObject({ code: 'ACCOUNTING_MAPPING_STALE' });
+  });
+
 });
