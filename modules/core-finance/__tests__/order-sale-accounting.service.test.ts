@@ -216,6 +216,27 @@ describe('OrderSaleAccountingService', () => {
     expect(createVoucher).not.toHaveBeenCalled();
   });
 
+  it('rejects a tax rate outside the supported sale policy range', async () => {
+    const { service, mappingFindMany, createVoucher } = setup(saleEvent({
+      payload: {
+        ...(saleEvent().payload as object),
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: 'INVALID', taxRate: '1.01',
+          subtotalAmount: '90000', taxAmount: '90900', totalAmount: '180900',
+        }],
+        subtotal: '90000',
+        tax: '90900',
+        total: '180900',
+      },
+    }));
+    await expect(service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'INVALID_SALE_LINE_TOTALS' });
+    expect(mappingFindMany).not.toHaveBeenCalled();
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
   it('allows fully absent version 2 line snapshots without inferring tax evidence', async () => {
     const { service, createVoucher } = setup(saleEvent({
       payload: {
