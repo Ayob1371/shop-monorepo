@@ -34,6 +34,8 @@ export type ShiftAmountUnit = 'RIAL' | 'TOMAN';
 export interface OrderItem {
   id?: string;
   productId: string;
+  menuItemId?: string;
+  productVariantId?: string;
   quantity: number;
   unitPrice: number;
   discount: number;
