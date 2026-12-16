@@ -71,3 +71,47 @@ When a returned line is physically received:
 
 Until these prerequisites exist, physical receipt remains an audited operational
 event only. This fail-closed boundary is intentional.
+
+## Repository implementation findings (2026-12-17)
+
+The current code confirms additional prerequisites before this integration can be
+implemented safely:
+
+- `OrderService.finalizeOrder` validates sale-line monetary snapshots, changes the
+  order status to `COMPLETED`, and writes `ORDER_FINALIZED` version 2 in one
+  repository transaction. Its current implementation does not invoke
+  `StockDeductionService.executeDeduction` and does not persist inventory evidence.
+- `StockDeductionService.executeDeduction` loads the mutable recipe by
+  `menuItemId`, multiplies recipe quantities by order quantity, decrements stock,
+  and writes one `StockMovementLog` per ingredient. It receives a generic
+  `referenceId`, not a durable order-line identity or recipe revision.
+- The deduction service does not itself open a transaction. Its caller must prove
+  that the supplied transaction client encloses every stock decrement and movement
+  insert; otherwise a later ingredient failure could leave a partial deduction.
+- `StockMovementLog` currently has no dedicated idempotency key or unique constraint
+  for an order-line/ingredient consumption. Repeating a deduction can therefore
+  risk duplicate consumption unless the caller provides stronger protection.
+- `Recipe` has no revision/version field. Recipe updates replace ingredient rows,
+  so a historical recipe cannot currently be reconstructed from the live recipe
+  tables alone.
+- Recipe quantities and stock quantities are Decimal values, but the current
+  deduction path uses JavaScript `parseFloat` and multiplication without an
+  explicit base-unit conversion or precision policy. The new evidence path must
+  avoid introducing additional floating-point ambiguity.
+
+### Safe implementation boundary
+
+Do not wire deduction directly into `finalizeOrder` until the application flow
+establishes which order states trigger stock commitment, how the cashier's selected
+menu item/variant maps to each persisted order line, and how failed deductions
+change order state. The existing `OrderStatus` includes `DEDUCTED` and
+`DEDUCTION_FAILED`, but the inspected finalization method transitions directly to
+`COMPLETED`; this state-machine mismatch must be resolved as part of the stock
+commit design, not bypassed by a second independent write.
+
+The first implementation slice should therefore be a backward-compatible,
+immutable recipe revision and line-to-menu mapping design, followed by a single
+transactional deduction command with a unique idempotency identity. Only after
+that command emits verifiable movement IDs should the return workflow consume its
+snapshot. Existing orders without this evidence remain ineligible for automatic
+ingredient restock and require an explicit manual inventory process.
