@@ -7,7 +7,7 @@ import { RecipeNotFoundError, InsufficientStockError } from '../domain/errors';
 
 // Main Logic Implementation
 export class StockDeductionService {
-  constructor(private readonly tx: PrismaClient | any = prisma) {}
+  constructor(private readonly tx: PrismaClient | Prisma.TransactionClient = prisma) {}
 
   async executeDeduction(params: {
     shopId: string;
