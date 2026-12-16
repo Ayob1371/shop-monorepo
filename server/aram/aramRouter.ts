@@ -411,9 +411,13 @@ const dineInRouter = router({
         discount: 0,
         notes: input.note,
       }));
-      const subtotal = Math.round(lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0));
-      const tax = Math.round(subtotal * 0.09);
-      const total = subtotal + tax;
+      let saleSnapshot;
+      try {
+        saleSnapshot = buildSaleLineSnapshots(lines);
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبالغ اقلام سفارش معتبر یا در محدوده مجاز نیستند' });
+      }
+      const { subtotal, tax, total } = saleSnapshot;
       dineinHit(ipKey);
       const order = await prisma.order.create({
         data: {
@@ -426,7 +430,7 @@ const dineInRouter = router({
           subtotal,
           tax,
           total,
-          items: { create: lines },
+          items: { create: saleSnapshot.lines },
         },
       });
       // یک job برای تمام اقلام سفارش؛ کسر موجودی در Worker به‌صورت اتمیک انجام می‌شود.
@@ -641,8 +645,13 @@ const posRouter = router({
             notes: line.notes || input.note || null,
           };
         });
-        const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-        const tax = Math.round(subtotal * 0.09);
+        let saleSnapshot;
+        try {
+          saleSnapshot = buildSaleLineSnapshots(lines);
+        } catch {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'مبالغ اقلام سفارش معتبر یا در محدوده مجاز نیستند' });
+        }
+        const { subtotal, tax, total } = saleSnapshot;
         const activeShift = await tx.shift.findFirst({
           where: { cashierId: ctx.user.id, shopId, status: 'OPEN' },
           orderBy: { openedAt: 'desc' },
@@ -660,8 +669,8 @@ const posRouter = router({
             currencyCode: 'IRR',
             subtotal,
             tax,
-            total: subtotal + tax,
-            items: { create: lines },
+            total,
+            items: { create: saleSnapshot.lines },
           },
           include: { items: true },
         });
