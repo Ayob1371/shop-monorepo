@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertSaleLineSnapshotsReconcile, buildSaleLineSnapshots } from '../domain/sale-line-snapshot';
+import { assertSaleLineSnapshotsReconcile, applyOrderDiscountToSaleLineSnapshots, buildSaleLineSnapshots } from '../domain/sale-line-snapshot';
 
 describe('buildSaleLineSnapshots', () => {
   it('captures per-line subtotal, tax and total with deterministic integer rounding', () => {
@@ -111,6 +111,33 @@ describe('buildSaleLineSnapshots', () => {
     )).toThrow(RangeError);
     expect(() => assertSaleLineSnapshotsReconcile(
       { subtotal: 90000, tax: 8100, total: 98100 }, [{ ...line, discount: 9000 }],
+    )).toThrow(RangeError);
+  });
+});
+
+
+describe('applyOrderDiscountToSaleLineSnapshots', () => {
+  it('allocates the discount deterministically and recalculates each line tax', () => {
+    const original = buildSaleLineSnapshots([
+      { productId: 'A', quantity: 1, unitPrice: 10000, discount: 0 },
+      { productId: 'B', quantity: 1, unitPrice: 20000, discount: 0 },
+      { productId: 'C', quantity: 1, unitPrice: 30000, discount: 0 },
+    ]);
+    const result = applyOrderDiscountToSaleLineSnapshots(original.lines, 10000);
+    expect(result.lines.map((line) => line.discount)).toEqual([1667, 3333, 5000]);
+    expect(result.subtotal).toBe(50000);
+    expect(result.tax).toBe(4500);
+    expect(result.total).toBe(54500);
+    expect(result.lines.reduce((sum, line) => sum + line.discount, 0)).toBe(10000);
+  });
+
+  it('rejects discounts beyond subtotal and incomplete snapshots', () => {
+    const original = buildSaleLineSnapshots([
+      { productId: 'A', quantity: 1, unitPrice: 100, discount: 0 },
+    ]);
+    expect(() => applyOrderDiscountToSaleLineSnapshots(original.lines, 101)).toThrow(RangeError);
+    expect(() => applyOrderDiscountToSaleLineSnapshots(
+      [{ ...original.lines[0], taxAmount: null }], 10,
     )).toThrow(RangeError);
   });
 });

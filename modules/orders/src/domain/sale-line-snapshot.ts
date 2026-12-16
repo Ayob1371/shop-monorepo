@@ -231,3 +231,88 @@ export function assertSaleLineSnapshotsReconcile(
 
   return true;
 }
+
+
+/**
+ * Applies an order-level discount to already-priced lines without losing the
+ * original tax policy. The discount is apportioned by each line's current
+ * taxable subtotal; largest remainders receive the final minor units.
+ */
+export function applyOrderDiscountToSaleLineSnapshots(
+  lines: SaleLineSnapshotEvidence[],
+  amount: number,
+): SaleSnapshotTotals {
+  if (!Array.isArray(lines) || lines.length === 0 ||
+      !Number.isSafeInteger(amount) || amount <= 0) {
+    throw new RangeError('Order discount or sale lines are invalid.');
+  }
+
+  const subtotalByLine = lines.map((line) => Number(line.subtotalAmount));
+  if (lines.some((line, index) =>
+    typeof line.taxCode !== 'string' || !line.taxCode.trim() ||
+    line.taxRate === null || line.taxRate === undefined ||
+    line.subtotalAmount === null || line.subtotalAmount === undefined ||
+    line.taxAmount === null || line.taxAmount === undefined ||
+    line.totalAmount === null || line.totalAmount === undefined ||
+    !Number.isSafeInteger(subtotalByLine[index]) || subtotalByLine[index] < 0
+  )) {
+    throw new RangeError('Order discount requires complete line snapshots.');
+  }
+
+  const subtotal = subtotalByLine.reduce((sum, value) => sum + value, 0);
+  if (!Number.isSafeInteger(subtotal) || amount > subtotal || subtotal <= 0) {
+    throw new RangeError('Order discount exceeds the available line subtotal.');
+  }
+
+  const shares = subtotalByLine.map((base, index) => {
+    if (base === 0) return { index, amount: 0, remainder: 0 };
+    if (amount > Math.floor(MAX_SAFE / base)) {
+      throw new RangeError('Order discount allocation exceeds the supported range.');
+    }
+    const numerator = amount * base;
+    return { index, amount: Math.floor(numerator / subtotal), remainder: numerator % subtotal };
+  });
+  let unallocated = amount - shares.reduce((sum, share) => sum + share.amount, 0);
+  const priority = [...shares].sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (let i = 0; i < unallocated; i += 1) priority[i].amount += 1;
+
+  let subtotalTotal = 0;
+  let taxTotal = 0;
+  const updatedLines = lines.map((line, index) => {
+    const rate = Number(line.taxRate);
+    const rateBasisPoints = Math.round(rate * 10000);
+    const oldDiscount = Number(line.discount);
+    if (!Number.isSafeInteger(oldDiscount) || oldDiscount < 0 ||
+        !Number.isFinite(rate) || rate < 0 || rate > 1 ||
+        Math.abs(rate - rateBasisPoints / 10000) > 1e-10) {
+      throw new RangeError('Existing line discount or tax policy is invalid.');
+    }
+    const discount = oldDiscount + shares[index].amount;
+    const lineSubtotal = subtotalByLine[index] - shares[index].amount;
+    const tax = Math.floor(lineSubtotal / 10000) * rateBasisPoints
+      + Math.floor(((lineSubtotal % 10000) * rateBasisPoints + 5000) / 10000);
+    const total = lineSubtotal + tax;
+    if (!Number.isSafeInteger(discount) || !Number.isSafeInteger(total)) {
+      throw new RangeError('Discounted line amount exceeds the supported range.');
+    }
+    subtotalTotal += lineSubtotal;
+    taxTotal += tax;
+    return {
+      productId: line.productId,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discount,
+      taxCode: line.taxCode as string,
+      taxRate: String(line.taxRate),
+      subtotalAmount: lineSubtotal,
+      taxAmount: tax,
+      totalAmount: total,
+    };
+  });
+  const total = subtotalTotal + taxTotal;
+  if (!Number.isSafeInteger(subtotalTotal) || !Number.isSafeInteger(taxTotal) ||
+      !Number.isSafeInteger(total)) {
+    throw new RangeError('Discounted sale totals exceed the supported range.');
+  }
+  return { lines: updatedLines, subtotal: subtotalTotal, tax: taxTotal, total };
+}
