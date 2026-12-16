@@ -52,13 +52,15 @@ describe('FinanceService sales summary', () => {
       where: { shopId: 'SHOP_A', role: { in: ['SALES_REVENUE', 'SALES_DISCOUNTS', 'SALES_RETURNS', 'TAX_PAYABLE'] } },
       include: expect.objectContaining({
         chartOfAccount: expect.objectContaining({
-          ledgerEntries: expect.objectContaining({
-            where: expect.objectContaining({
-              voucher: expect.objectContaining({
-                shopId: 'SHOP_A',
-                status: { in: ['POSTED', 'REVERSED'] },
-                amountUnit: { not: null },
-                date: { gte: dateFrom, lte: dateTo },
+          select: expect.objectContaining({
+            ledgerEntries: expect.objectContaining({
+              where: expect.objectContaining({
+                voucher: expect.objectContaining({
+                  shopId: 'SHOP_A',
+                  status: { in: ['POSTED', 'REVERSED'] },
+                  amountUnit: { not: null },
+                  date: { gte: dateFrom, lte: dateTo },
+                }),
               }),
             }),
           }),
