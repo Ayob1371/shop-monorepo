@@ -197,7 +197,7 @@ describe('PaymentsService', () => {
         }),
         update: orderUpdate,
       },
-      paymentAllocation: { aggregate },
+      paymentAllocation: { findFirst: vi.fn().mockResolvedValue(null), aggregate },
       refundAllocation: {
         findFirst: vi.fn().mockResolvedValue(null),
         aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
@@ -217,6 +217,8 @@ describe('PaymentsService', () => {
         amountUnit: null,
         payment: {
           is: {
+            currencyCode: 'USD',
+            amountUnit: null,
             status: {
               in: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED'],
             },
@@ -517,6 +519,7 @@ it('completes a refund once, posts an idempotent treasury payment, and recalcula
       },
       payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       paymentAllocation: {
+        findFirst: vi.fn().mockResolvedValue(null),
         aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
       },
       refundAllocation: {
@@ -608,6 +611,7 @@ it('marks an order fully refunded when its entire captured payment is returned',
       },
       payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       paymentAllocation: {
+        findFirst: vi.fn().mockResolvedValue(null),
         aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
       },
       refundAllocation: {
@@ -1180,6 +1184,7 @@ it('recalculates only the order allocations included in a multi-order refund', a
     },
     payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     paymentAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
       aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
     },
     refundAllocation: {
@@ -1412,6 +1417,7 @@ it('blocks order balance recalculation when a completed refund allocation has an
     },
     payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     paymentAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
       aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
     },
     refundAllocation: {
@@ -1479,6 +1485,7 @@ it('blocks capture balance recalculation when a completed order refund has an un
       update: orderUpdate,
     },
     paymentAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
       aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
     },
     refundAllocation: {
