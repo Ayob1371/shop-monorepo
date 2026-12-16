@@ -73,7 +73,7 @@ export class OrderService {
         data: {
           eventName: 'ORDER_FINALIZED',
           payload: {
-            eventVersion: 1,
+            eventVersion: 2,
             shopId,
             orderId,
             status: OrderStatus.COMPLETED,
@@ -88,7 +88,12 @@ export class OrderService {
               productId: item.productId,
               quantity: item.quantity,
               unitPrice: item.unitPrice.toString(),
-              discount: item.discount.toString(),
+              discountAmount: item.discount.toString(),
+              taxCode: item.taxCode ?? null,
+              taxRate: item.taxRate?.toString() ?? null,
+              subtotalAmount: item.subtotalAmount?.toString() ?? null,
+              taxAmount: item.taxAmount?.toString() ?? null,
+              totalAmount: item.totalAmount?.toString() ?? null,
             })),
           },
           timestamp: finalizedAt,

@@ -145,6 +145,11 @@ describe('Orders Module Security & Logic', () => {
         quantity: 2,
         unitPrice: decimal('50000'),
         discount: decimal('10000'),
+        taxCode: 'VAT9',
+        taxRate: decimal('0.09'),
+        subtotalAmount: decimal('90000'),
+        taxAmount: decimal('8100'),
+        totalAmount: decimal('98100'),
       }],
     };
     vi.mocked(prisma.order.findFirstOrThrow).mockResolvedValueOnce(order as any);
@@ -161,7 +166,7 @@ describe('Orders Module Security & Logic', () => {
       data: expect.objectContaining({
         eventName: 'ORDER_FINALIZED',
         payload: expect.objectContaining({
-          eventVersion: 1,
+          eventVersion: 2,
           shopId: 'SHOP_1',
           orderId: 'ORDER_1',
           status: 'COMPLETED',
@@ -175,7 +180,12 @@ describe('Orders Module Security & Logic', () => {
             productId: 'PRODUCT_1',
             quantity: 2,
             unitPrice: '50000',
-            discount: '10000',
+            discountAmount: '10000',
+            taxCode: 'VAT9',
+            taxRate: '0.09',
+            subtotalAmount: '90000',
+            taxAmount: '8100',
+            totalAmount: '98100',
           }],
         }),
         timestamp: expect.any(Date),

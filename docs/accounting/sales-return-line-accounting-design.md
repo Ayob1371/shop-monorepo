@@ -6,9 +6,9 @@ Design decision for the next implementation slice. This document does not enable
 
 ## Existing facts verified in the current branch
 
-- `OrderItem` stores `orderId`, `productId`, integer `quantity`, `unitPrice`, and `discount`. It does not store a tax rate, tax amount, net line amount, or a currency/amount-unit snapshot.
+- `OrderItem` stores `orderId`, `productId`, integer `quantity`, `unitPrice`, and `discount`; the new nullable item snapshot columns are `taxCode`, `taxRate`, `subtotalAmount`, `taxAmount`, and `totalAmount`. NULL means the source writer did not capture verified evidence.
 - `Order` stores header `subtotal`, `tax`, `total`, `currencyCode`, and nullable `amountUnit`.
-- `ORDER_FINALIZED` is written atomically with order finalization and preserves item id, product id, quantity, unit price, discount, and order header totals. It does not preserve per-item tax allocation.
+- `ORDER_FINALIZED` is written atomically with order finalization and now emits event version 2 with item tax and monetary snapshot fields. Missing item evidence is emitted as explicit NULL; it is never reconstructed from the order-level tax total.
 - `RefundAllocation` links a refund to a payment allocation and stores only an amount and amount unit. It does not identify returned order items or quantities.
 - `RefundSettlementAccountingService` deliberately journals only the treasury/receivable settlement leg. It must not be treated as a sales-return, tax-reversal, inventory, or COGS document.
 
@@ -37,7 +37,7 @@ Introduce an explicit return document (names may be aligned with repository conv
 - The line must preserve enough original-sale evidence to explain the calculation later; it must not rely on mutable product or menu data.
 - The return header total must equal the sum of line totals and, when tied to a cash refund, the explicitly allocated refund amount. Partial returns may be supported, but every amount and quantity must reconcile.
 
-Before enabling this contract, extend the sale-finalization snapshot (and, where appropriate, the persisted order-line model) to preserve tax treatment and per-line monetary breakdown. Existing historical orders without this evidence remain ineligible for automatic tax reversal until manually audited.
+The persistence and event contract now exists. Order-creation and pricing writers must populate these nullable columns from verified pricing calculations before the credit-note workflow can consume them. Existing historical orders and any new orders whose line evidence remains NULL are ineligible for automatic tax reversal until manually audited.
 
 ## Transaction and concurrency plan
 
@@ -53,7 +53,7 @@ Before enabling this contract, extend the sale-finalization snapshot (and, where
 
 ## Implementation order
 
-- [ ] Persist per-line tax and monetary breakdown in the immutable finalized-sale event.
+- [x] Add nullable per-line tax and monetary snapshot columns and emit them in immutable finalized-sale event version 2; existing/unpopulated line writers remain NULL and are not eligible for automatic tax reversal.
 - [x] Add tenant-scoped return header/line schema and migration.
 - [x] Add serializable quantity-only return-request service with quantity reservation and idempotency; monetary fields remain NULL pending verified sale-line tax evidence.
 - [ ] Add approval/receipt transition and immutable accepted-return event.
