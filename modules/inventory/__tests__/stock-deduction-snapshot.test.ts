@@ -160,4 +160,44 @@ describe('StockDeductionService immutable snapshots', () => {
       availableQuantity: 0,
     });
   });
+
+  it('deducts only from the explicitly selected warehouse in the same shop', async () => {
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction({
+      ...params,
+      warehouseId: 'warehouse-kitchen-2',
+    })).resolves.toEqual({ alreadyDeducted: false });
+
+    expect(tx.warehouse.findFirst).toHaveBeenCalledWith({
+      where: { id: 'warehouse-kitchen-2', shopId: 'shop-1' },
+      select: { id: true },
+    });
+    expect(tx.stock.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        shopId: 'shop-1',
+        warehouseId: 'warehouse-kitchen-2',
+        ingredientId: 'ingredient-1',
+      }),
+    }));
+  });
+
+  it('rejects a warehouse that belongs to another shop without touching stock', async () => {
+    tx.warehouse.findFirst.mockResolvedValue(null);
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction({
+      ...params,
+      warehouseId: 'foreign-shop-warehouse',
+    })).rejects.toThrow();
+
+    expect(tx.warehouse.findFirst).toHaveBeenCalledWith({
+      where: { id: 'foreign-shop-warehouse', shopId: 'shop-1' },
+      select: { id: true },
+    });
+    expect(tx.inventoryDeduction.create).not.toHaveBeenCalled();
+    expect(tx.stock.updateMany).not.toHaveBeenCalled();
+    expect(tx.stockMovementLog.create).not.toHaveBeenCalled();
+  });
+
 });
