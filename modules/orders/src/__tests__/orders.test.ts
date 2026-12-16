@@ -142,6 +142,8 @@ describe('Orders Module Security & Logic', () => {
       items: [{
         id: 'ITEM_1',
         productId: 'PRODUCT_1',
+        menuItemId: 'MENU_1',
+        productVariantId: 'VARIANT_1',
         quantity: 2,
         unitPrice: decimal('50000'),
         discount: decimal('10000'),
@@ -166,7 +168,7 @@ describe('Orders Module Security & Logic', () => {
       data: expect.objectContaining({
         eventName: 'ORDER_FINALIZED',
         payload: expect.objectContaining({
-          eventVersion: 2,
+          eventVersion: 3,
           shopId: 'SHOP_1',
           orderId: 'ORDER_1',
           status: 'COMPLETED',
@@ -178,6 +180,8 @@ describe('Orders Module Security & Logic', () => {
           items: [{
             id: 'ITEM_1',
             productId: 'PRODUCT_1',
+            menuItemId: 'MENU_1',
+            productVariantId: 'VARIANT_1',
             quantity: 2,
             unitPrice: '50000',
             discountAmount: '10000',
