@@ -51,7 +51,8 @@ describe('SalesReturnRequestService', () => {
         shopId: 'SHOP_A', orderId: 'ORDER_1', status: 'REQUESTED',
         currencyCode: 'IRR', amountUnit: 'TOMAN', totalAmount: null,
         lines: { create: [expect.objectContaining({
-          orderItemId: 'ITEM_1', quantity: 2, unitPrice: null, taxAmount: null, totalAmount: null,
+          orderItem: { connect: { orderId_id: { orderId: 'ORDER_1', id: 'ITEM_1' } } },
+          quantity: 2, unitPrice: null, taxAmount: null, totalAmount: null,
         })] },
       }),
     }));

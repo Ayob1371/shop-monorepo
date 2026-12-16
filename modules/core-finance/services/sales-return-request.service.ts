@@ -122,9 +122,13 @@ export class SalesReturnRequestService {
           requestedBy: userId,
           lines: {
             create: lines.map((line) => ({
-              shopId,
-              orderId,
-              orderItemId: line.orderItemId,
+              // Connect through the compound order/item key so Prisma can
+              // satisfy the required tenant-scoped OrderItem relation.
+              orderItem: {
+                connect: {
+                  orderId_id: { orderId, id: line.orderItemId },
+                },
+              },
               quantity: line.quantity,
               unitPrice: null,
               discountAmount: null,
