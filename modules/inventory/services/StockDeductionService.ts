@@ -15,12 +15,32 @@ export class StockDeductionService {
     orderQuantity: number;
     warehouseId: string;
     referenceId: string;
+    orderId: string;
+    orderItemId: string;
   }) {
-    const { shopId, menuItemId, orderQuantity, warehouseId, referenceId } = params;
+    const { shopId, menuItemId, orderQuantity, warehouseId, referenceId, orderId, orderItemId } = params;
 
     if (!Number.isSafeInteger(orderQuantity) || orderQuantity <= 0) {
       throw new Error('INVALID_ORDER_QUANTITY');
     }
+
+    // The unique orderItemId constraint is the durable idempotency key.
+    // This row must share the caller's transaction with all stock writes.
+    const existingDeduction = await this.tx.inventoryDeduction.findUnique({
+      where: { orderItemId },
+      select: { id: true },
+    });
+    if (existingDeduction) return { alreadyDeducted: true as const };
+
+    const orderItem = await this.tx.orderItem.findFirst({
+      where: { id: orderItemId, orderId, menuItemId, order: { shopId } },
+      select: { id: true },
+    });
+    if (!orderItem) throw new Error('ORDER_ITEM_NOT_FOUND_OR_TENANT_MISMATCH');
+
+    await this.tx.inventoryDeduction.create({
+      data: { shopId, orderId, orderItemId },
+    });
 
     const [menuItem, warehouse] = await Promise.all([
       this.tx.menuItem.findFirst({
@@ -102,5 +122,6 @@ export class StockDeductionService {
         },
       });
     }
+    return { alreadyDeducted: false as const };
   }
 }
