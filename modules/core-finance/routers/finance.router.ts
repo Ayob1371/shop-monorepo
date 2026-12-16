@@ -224,6 +224,7 @@ export const financeRouter = router({
     .input(z.object({
       dateFrom: z.date(),
       dateTo: z.date(),
+      branchId: z.string().trim().min(1).max(128).optional(),
     }).superRefine((input, ctx) => {
       if (input.dateFrom > input.dateTo) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'تاریخ شروع نباید بعد از تاریخ پایان باشد.', path: ['dateFrom'] });
@@ -231,16 +232,18 @@ export const financeRouter = router({
     }))
     .query(async ({ ctx, input }) => {
       try {
-        return await financeService.getSalesSummary(requireShopId(ctx.user.shopId), input.dateFrom, input.dateTo);
+        return await financeService.getSalesSummary(requireShopId(ctx.user.shopId), input.dateFrom, input.dateTo, input.branchId);
       } catch (error) { mapFinanceError(error); }
     }),
 
   getTrialBalance: scopedProcedure('finance:accounts:read')
-    .query(async ({ ctx }) => financeService.getTrialBalance(requireShopId(ctx.user.shopId))),
+    .input(z.object({ branchId: z.string().trim().min(1).max(128).optional() }).optional())
+    .query(async ({ ctx, input }) => financeService.getTrialBalance(requireShopId(ctx.user.shopId), input?.branchId)),
 
   getAccountLedger: scopedProcedure('finance:accounts:read')
     .input(z.object({
       accountId: z.string().min(1),
+      branchId: z.string().trim().min(1).max(128).optional(),
       dateFrom: z.date().optional(),
       dateTo: z.date().optional(),
     }).superRefine((input, ctx) => {
@@ -251,7 +254,7 @@ export const financeRouter = router({
     .query(async ({ ctx, input }) => {
       try {
         return await financeService.getAccountLedger(
-          requireShopId(ctx.user.shopId), input.accountId, input.dateFrom, input.dateTo,
+          requireShopId(ctx.user.shopId), input.accountId, input.dateFrom, input.dateTo, input.branchId,
         );
       } catch (error) { mapFinanceError(error); }
     }),
