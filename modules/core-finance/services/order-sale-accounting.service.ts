@@ -197,7 +197,36 @@ export class OrderSaleAccountingService {
 
     validateV2LineSnapshots(payload);
 
+    // Version 2 captures a discount on every finalized line. Preserve it as a
+    // contra-revenue debit so gross sales and discounts remain separately
+    // reportable; legacy version 1 keeps its historical net-revenue treatment.
+    let grossSales = subtotal;
+    let discountTotal = 0;
+    if (payload.eventVersion === 2) {
+      grossSales = 0;
+      for (const [index, item] of payload.items.entries()) {
+        if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0) {
+          throw new DomainError(`Finalized sale item ${index + 1} has invalid quantity.`, 'INVALID_SALE_EVENT');
+        }
+        const unitPrice = parseNonNegativeInteger(item.unitPrice, `items[${index}].unitPrice`);
+        const discount = parseNonNegativeInteger(item.discountAmount, `items[${index}].discountAmount`);
+        const lineGross = unitPrice * item.quantity;
+        if (!Number.isSafeInteger(lineGross) || discount > lineGross) {
+          throw new DomainError(`Finalized sale item ${index + 1} has an invalid gross or discount.`, 'INVALID_SALE_LINE_TOTALS');
+        }
+        grossSales += lineGross;
+        discountTotal += discount;
+        if (!Number.isSafeInteger(grossSales) || !Number.isSafeInteger(discountTotal)) {
+          throw new DomainError('Finalized sale gross sales or discounts exceed the supported range.', 'INVALID_SALE_AMOUNT');
+        }
+      }
+      if (grossSales - discountTotal !== subtotal) {
+        throw new DomainError('Finalized sale line discounts do not reconcile to the net subtotal.', 'INVALID_SALE_TOTALS');
+      }
+    }
+
     const roles: AccountingAccountRole[] = ['ACCOUNTS_RECEIVABLE', 'SALES_REVENUE'];
+    if (discountTotal > 0) roles.push('SALES_DISCOUNTS');
     if (tax > 0) roles.push('TAX_PAYABLE');
     const mappedIds = await this.mappings.resolveRequired(shopId, roles);
     const accounts = await this.prisma.chartOfAccount.findMany({
@@ -213,7 +242,10 @@ export class OrderSaleAccountingService {
 
     const entries = [
       { accountCode: accountCode('ACCOUNTS_RECEIVABLE'), debit: total, credit: 0 },
-      { accountCode: accountCode('SALES_REVENUE'), debit: 0, credit: subtotal },
+      ...(discountTotal > 0
+        ? [{ accountCode: accountCode('SALES_DISCOUNTS'), debit: discountTotal, credit: 0 }]
+        : []),
+      { accountCode: accountCode('SALES_REVENUE'), debit: 0, credit: grossSales },
       ...(tax > 0 ? [{ accountCode: accountCode('TAX_PAYABLE'), debit: 0, credit: tax }] : []),
     ];
 
