@@ -28,6 +28,11 @@ export interface JournalVoucherDTO {
 }
 
 export interface CreateVoucherInput {
+  /** All four fields are required together for event-driven, replay-safe vouchers. */
+  sourceType?: string;
+  sourceId?: string;
+  sourceEventId?: string;
+  idempotencyKey?: string;
   date: Date;
   amountUnit: AmountUnit;
   description?: string;
