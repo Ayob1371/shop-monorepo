@@ -27,6 +27,9 @@ export const startInventoryWorker = () => {
               include: { items: { orderBy: { id: 'asc' } } },
             });
             if (!order) return;
+            if (order.items.length === 0) {
+              throw new UnrecoverableError('ORDER_HAS_NO_ITEMS_FOR_INVENTORY_DEDUCTION');
+            }
 
             const deductionService = new StockDeductionService(tx);
             for (const item of order.items) {
