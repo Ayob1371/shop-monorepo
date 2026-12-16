@@ -22,6 +22,7 @@ CREATE TABLE "SalesReturnLine" (
     "id" TEXT NOT NULL,
     "shopId" TEXT NOT NULL,
     "salesReturnId" TEXT NOT NULL,
+    "orderId" TEXT NOT NULL,
     "orderItemId" TEXT NOT NULL,
     "quantity" INTEGER NOT NULL,
     "unitPrice" DECIMAL(24,4) NOT NULL,
@@ -38,6 +39,9 @@ CREATE TABLE "SalesReturnLine" (
 );
 
 CREATE UNIQUE INDEX "SalesReturn_shopId_id_key" ON "SalesReturn"("shopId", "id");
+CREATE UNIQUE INDEX "OrderItem_orderId_id_key" ON "OrderItem"("orderId", "id");
+CREATE UNIQUE INDEX "SalesReturn_shopId_id_orderId_key" ON "SalesReturn"("shopId", "id", "orderId");
+
 CREATE UNIQUE INDEX "SalesReturn_shopId_idempotencyKey_key" ON "SalesReturn"("shopId", "idempotencyKey");
 CREATE INDEX "SalesReturn_shopId_orderId_status_idx" ON "SalesReturn"("shopId", "orderId", "status");
 CREATE INDEX "SalesReturn_shopId_sourceRefundId_idx" ON "SalesReturn"("shopId", "sourceRefundId");
@@ -51,13 +55,13 @@ ADD CONSTRAINT "SalesReturn_shopId_fkey"
 FOREIGN KEY ("shopId") REFERENCES "Shop"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 ALTER TABLE "SalesReturn"
-ADD CONSTRAINT "SalesReturn_orderId_fkey"
-FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ADD CONSTRAINT "SalesReturn_shopId_orderId_fkey"
+FOREIGN KEY ("shopId", "orderId") REFERENCES "Order"("shopId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 ALTER TABLE "SalesReturnLine"
-ADD CONSTRAINT "SalesReturnLine_shopId_salesReturnId_fkey"
-FOREIGN KEY ("shopId", "salesReturnId") REFERENCES "SalesReturn"("shopId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ADD CONSTRAINT "SalesReturnLine_shopId_salesReturnId_orderId_fkey"
+FOREIGN KEY ("shopId", "salesReturnId", "orderId") REFERENCES "SalesReturn"("shopId", "id", "orderId") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 ALTER TABLE "SalesReturnLine"
-ADD CONSTRAINT "SalesReturnLine_orderItemId_fkey"
-FOREIGN KEY ("orderItemId") REFERENCES "OrderItem"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ADD CONSTRAINT "SalesReturnLine_orderId_orderItemId_fkey"
+FOREIGN KEY ("orderId", "orderItemId") REFERENCES "OrderItem"("orderId", "id") ON DELETE RESTRICT ON UPDATE CASCADE;

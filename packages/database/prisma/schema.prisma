@@ -48,6 +48,8 @@ model OrderItem {
   notes     String?
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   returnLines SalesReturnLine[]
+
+  @@unique([orderId, id])
 }
 
 model Reservation {
@@ -801,10 +803,11 @@ model SalesReturn {
   updatedAt      DateTime @updatedAt
 
   shop  Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
-  order Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order Order             @relation(fields: [shopId, orderId], references: [shopId, id], onDelete: Restrict)
   lines SalesReturnLine[]
 
   @@unique([shopId, id])
+  @@unique([shopId, id, orderId])
   @@unique([shopId, idempotencyKey])
   @@index([shopId, orderId, status])
   @@index([shopId, sourceRefundId])
@@ -815,6 +818,7 @@ model SalesReturnLine {
   id              String   @id @default(uuid())
   shopId          String
   salesReturnId   String
+  orderId         String
   orderItemId     String
   quantity        Int
   unitPrice       Decimal  @db.Decimal(24, 4)
@@ -827,8 +831,8 @@ model SalesReturnLine {
   amountUnit      AmountUnit
   createdAt       DateTime @default(now())
 
-  salesReturn SalesReturn @relation(fields: [shopId, salesReturnId], references: [shopId, id], onDelete: Restrict)
-  orderItem   OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  salesReturn SalesReturn @relation(fields: [shopId, salesReturnId, orderId], references: [shopId, id, orderId], onDelete: Restrict)
+  orderItem   OrderItem   @relation(fields: [orderId, orderItemId], references: [orderId, id], onDelete: Restrict)
 
   @@unique([shopId, id])
   @@unique([shopId, salesReturnId, orderItemId])
