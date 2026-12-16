@@ -846,7 +846,7 @@ it('includes completed refunds when recalculating an order after a later payment
       }),
       update: orderUpdate,
     },
-    paymentAllocation: { aggregate: paymentAllocationAggregate },
+    paymentAllocation: { findFirst: vi.fn().mockResolvedValue(null), aggregate: paymentAllocationAggregate },
     refundAllocation: {
       findFirst: vi.fn().mockResolvedValue(null),
       aggregate: refundAllocationAggregate,
