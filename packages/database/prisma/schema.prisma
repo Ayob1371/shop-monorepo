@@ -208,11 +208,14 @@ model MenuItem {
 }
 
 model Recipe {
-  id              String             @id @default(uuid())
-  menuItemId      String             @unique
-  preparationTime Int?
-  menuItem        MenuItem           @relation(fields: [menuItemId], references: [id])
-  ingredients     RecipeIngredient[]
+  id                String             @id @default(uuid())
+  menuItemId        String             @unique
+  preparationTime   Int?
+  currentRevisionId String?            @unique
+  menuItem          MenuItem           @relation(fields: [menuItemId], references: [id])
+  ingredients       RecipeIngredient[]
+  revisions         RecipeRevision[]
+  currentRevision   RecipeRevision?    @relation("CurrentRecipeRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
 }
 
 // === INVENTORY MODULE ===
@@ -245,6 +248,7 @@ model Ingredient {
   stocks               Stock[]
   logs                 StockMovementLog[]
   recipeItems          RecipeIngredient[]
+  recipeRevisionItems  RecipeRevisionIngredient[]
   purchaseInvoiceItems PurchaseInvoiceItem[]
 }
 
@@ -282,6 +286,43 @@ model RecipeIngredient {
   recipe       Recipe          @relation(fields: [recipeId], references: [id], onDelete: Cascade)
   ingredient   Ingredient      @relation(fields: [ingredientId], references: [id])
   variant      ProductVariant? @relation(fields: [variantId], references: [id])
+}
+
+// Immutable recipe history. Existing RecipeIngredient rows remain the legacy
+// editable representation during the staged migration.
+model RecipeRevision {
+  id              String                    @id @default(uuid())
+  recipeId        String
+  revisionNumber  Int
+  preparationTime Int?
+  createdAt       DateTime                  @default(now())
+  createdBy       String?
+  changeReason    String?
+  recipe          Recipe                    @relation(fields: [recipeId], references: [id], onDelete: Restrict)
+  ingredients     RecipeRevisionIngredient[]
+  currentFor      Recipe?                   @relation("CurrentRecipeRevision")
+
+  @@unique([recipeId, revisionNumber])
+  @@index([recipeId, createdAt])
+}
+
+model RecipeRevisionIngredient {
+  id                       String        @id @default(uuid())
+  revisionId               String
+  ingredientId             String
+  ingredientNameSnapshot   String
+  quantity                 Decimal       @db.Decimal(24, 8)
+  unit                     String
+  // NULL until a validated unit-conversion policy is applied.
+  normalizedBaseQuantity   Decimal?      @db.Decimal(24, 8)
+  baseUnitSymbolSnapshot   String?
+  conversionFactor         Decimal?      @db.Decimal(24, 12)
+  conversionRuleVersion    String?
+  revision                 RecipeRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  ingredient               Ingredient     @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([revisionId, ingredientId])
+  @@index([ingredientId])
 }
 
 // === ENUMS ===
