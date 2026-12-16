@@ -25,7 +25,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     amount: new Prisma.Decimal(98100), amountUnit: 'TOMAN', currencyCode: 'IRR',
     referenceType: 'PAYMENT', referenceId: 'PAYMENT_1', occurredAt: payment.capturedAt,
   });
-  const saleVoucherFindFirst = vi.fn().mockResolvedValue({ id: 'SALE_VOUCHER_1' });
+  const saleVoucherFindFirst = vi.fn().mockResolvedValue({ id: 'SALE_VOUCHER_1', sourceType: 'ORDER_SALE', sourceId: 'ORDER_1', amountUnit: 'TOMAN' });
   const accountFindFirst = vi.fn().mockResolvedValue({ code: '1201' });
   const mappingFindMany = vi.fn().mockResolvedValue([{
     role: 'ACCOUNTS_RECEIVABLE',
@@ -76,6 +76,40 @@ describe('PaymentSettlementAccountingService', () => {
     await expect(service.createDraftFromCapturedPayment('SHOP_A', 'PAYMENT_1', 'USER_A'))
       .rejects.toMatchObject({ code: 'SALE_VOUCHER_REQUIRED' });
     expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+
+  it('rejects a sale voucher whose amount unit differs from the payment allocation', async () => {
+    const { service, saleVoucherFindFirst, createVoucher } = setup();
+    saleVoucherFindFirst.mockResolvedValue({
+      id: 'SALE_VOUCHER_1', sourceType: 'ORDER_SALE', sourceId: 'ORDER_1', amountUnit: 'RIAL',
+    });
+    await expect(service.createDraftFromCapturedPayment('SHOP_A', 'PAYMENT_1', 'USER_A'))
+      .rejects.toMatchObject({ code: 'SALE_VOUCHER_REQUIRED' });
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
+  it('supports one captured payment allocated across multiple completed orders', async () => {
+    const { service, saleVoucherFindFirst, createVoucher } = setup({
+      amount: new Prisma.Decimal(98100),
+      allocations: [
+        { id: 'ALLOC_1', amountUnit: 'TOMAN', allocatedAmount: new Prisma.Decimal(40000),
+          order: { id: 'ORDER_1', shopId: 'SHOP_A', currencyCode: 'IRR', amountUnit: 'TOMAN', status: 'COMPLETED' } },
+        { id: 'ALLOC_2', amountUnit: 'TOMAN', allocatedAmount: new Prisma.Decimal(58100),
+          order: { id: 'ORDER_2', shopId: 'SHOP_A', currencyCode: 'IRR', amountUnit: 'TOMAN', status: 'COMPLETED' } },
+      ],
+    });
+    saleVoucherFindFirst.mockImplementation(async ({ where }: { where: { sourceId: string } }) => ({
+      id: `SALE_${where.sourceId}`, sourceType: 'ORDER_SALE', sourceId: where.sourceId, amountUnit: 'TOMAN',
+    }));
+    await service.createDraftFromCapturedPayment('SHOP_A', 'PAYMENT_1', 'USER_A');
+    expect(saleVoucherFindFirst).toHaveBeenCalledTimes(2);
+    expect(createVoucher).toHaveBeenCalledWith(expect.objectContaining({
+      entries: [
+        { accountCode: '101', debit: 98100, credit: 0 },
+        { accountCode: '1201', debit: 0, credit: 98100 },
+      ],
+    }), 'SHOP_A', 'USER_A');
   });
 
   it('rejects mismatched treasury movement', async () => {
