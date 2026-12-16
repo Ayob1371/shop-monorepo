@@ -41,8 +41,14 @@ export function AccountingView() {
   const [periodDrafts, setPeriodDrafts] = useState<Array<{ periodNo: number; name: string; startsOn: string; endsOn: string }>>([]);
   const [fiscalMessage, setFiscalMessage] = useState<string | null>(null);
   const [periodReopenReasons, setPeriodReopenReasons] = useState<Record<string, string>>({});
-  const [salesDateFrom, setSalesDateFrom] = useState('2026-12-01');
-  const [salesDateTo, setSalesDateTo] = useState('2026-12-16');
+  const [salesDateFrom, setSalesDateFrom] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [salesDateTo, setSalesDateTo] = useState(() => {
+    const now = new Date();
+    return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  });
   const [ledgerAccountId, setLedgerAccountId] = useState('');
   const [ledgerDateFrom, setLedgerDateFrom] = useState('');
   const [ledgerDateTo, setLedgerDateTo] = useState('');
