@@ -38,3 +38,9 @@ export class DuplicateVoucherError extends DomainError {
 export class InvalidVoucherStateError extends DomainError {
   constructor() { super('Voucher is not in a postable state.', 'INVALID_VOUCHER_STATE'); }
 }
+
+export class VoucherIdempotencyConflictError extends DomainError {
+  constructor() {
+    super('The idempotency key is already associated with a different voucher payload.', 'VOUCHER_IDEMPOTENCY_CONFLICT');
+  }
+}
