@@ -286,11 +286,11 @@ model InventoryDeduction {
   shopId              String
   orderId             String
   orderItemId         String                     @unique
-  recipeRevisionId    String
-  recipeRevisionNumber Int
+  recipeRevisionId    String?
+  recipeRevisionNumber Int?
   createdAt           DateTime                   @default(now())
   orderItem           OrderItem                  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
-  recipeRevision      RecipeRevision             @relation(fields: [recipeRevisionId], references: [id], onDelete: Restrict)
+  recipeRevision      RecipeRevision?            @relation(fields: [recipeRevisionId], references: [id], onDelete: Restrict)
   lines               InventoryDeductionLine[]
 
   @@index([shopId, orderId])
