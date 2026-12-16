@@ -22,7 +22,7 @@ export class PaymentSettlementAccountingService {
       },
     });
     if (!payment) throw new DomainError('Payment was not found.', 'PAYMENT_NOT_FOUND');
-    if (![PaymentRecordStatus.CAPTURED, PaymentRecordStatus.PARTIALLY_REFUNDED, PaymentRecordStatus.REFUNDED].includes(payment.status)) {
+    if (payment.status !== PaymentRecordStatus.CAPTURED && payment.status !== PaymentRecordStatus.PARTIALLY_REFUNDED && payment.status !== PaymentRecordStatus.REFUNDED) {
       throw new DomainError('Only captured payments can be journalized as settlements.', 'PAYMENT_NOT_CAPTURED');
     }
     if (payment.currencyCode !== 'IRR' || !payment.amountUnit) {
