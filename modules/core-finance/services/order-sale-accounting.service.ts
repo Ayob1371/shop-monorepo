@@ -8,7 +8,7 @@ import {
 } from './shop-accounting-account-mapping.service';
 
 type FinalizedSalePayload = {
-  eventVersion: number;
+  eventVersion: 1 | 2;
   shopId: string;
   orderId: string;
   status: string;
@@ -23,12 +23,18 @@ type FinalizedSalePayload = {
     productId: string;
     quantity: number;
     unitPrice: string;
-    discount: string;
+    discount?: string;
+    discountAmount?: string;
+    taxCode?: string | null;
+    taxRate?: string | null;
+    subtotalAmount?: string | null;
+    taxAmount?: string | null;
+    totalAmount?: string | null;
   }>;
 };
 
 function parseNonNegativeInteger(value: unknown, field: string): number {
-  if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) {
+  if (typeof value !== 'string' || !/^(0|[1-9]\\d*)$/.test(value)) {
     throw new DomainError(`Finalized sale has an invalid ${field} amount.`, 'INVALID_SALE_EVENT');
   }
   const parsed = Number(value);
@@ -44,7 +50,7 @@ function parsePayload(value: unknown): FinalizedSalePayload {
   }
   const payload = value as Record<string, unknown>;
   if (
-    payload.eventVersion !== 1 ||
+    (payload.eventVersion !== 1 && payload.eventVersion !== 2) ||
     typeof payload.shopId !== 'string' || !payload.shopId ||
     typeof payload.orderId !== 'string' || !payload.orderId ||
     payload.status !== 'COMPLETED' ||
