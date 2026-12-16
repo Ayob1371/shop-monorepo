@@ -251,6 +251,7 @@ model Ingredient {
   logs                 StockMovementLog[]
   recipeItems          RecipeIngredient[]
   recipeRevisionItems  RecipeRevisionIngredient[]
+  inventoryDeductionLines InventoryDeductionLine[]
   purchaseInvoiceItems PurchaseInvoiceItem[]
 }
 
@@ -281,14 +282,42 @@ model StockMovementLog {
 // One durable idempotency record per sold order line. Created in the same
 // database transaction as every stock decrement and movement log.
 model InventoryDeduction {
-  id          String    @id @default(uuid())
-  shopId      String
-  orderId     String
-  orderItemId String    @unique
-  createdAt   DateTime  @default(now())
-  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  id                  String                     @id @default(uuid())
+  shopId              String
+  orderId             String
+  orderItemId         String                     @unique
+  recipeRevisionId    String
+  recipeRevisionNumber Int
+  createdAt           DateTime                   @default(now())
+  orderItem           OrderItem                  @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  recipeRevision      RecipeRevision             @relation(fields: [recipeRevisionId], references: [id], onDelete: Restrict)
+  lines               InventoryDeductionLine[]
 
   @@index([shopId, orderId])
+  @@index([recipeRevisionId])
+}
+
+// Immutable evidence of the exact ingredient quantities used for one sold line.
+model InventoryDeductionLine {
+  id                       String                    @id @default(uuid())
+  deductionId              String
+  revisionIngredientId     String
+  ingredientId             String
+  ingredientNameSnapshot   String
+  recipeQuantity           Decimal                   @db.Decimal(24, 8)
+  recipeUnit               String
+  normalizedBaseQuantity   Decimal                   @db.Decimal(24, 8)
+  requiredBaseQuantity     Decimal                   @db.Decimal(24, 8)
+  baseUnitSymbolSnapshot   String
+  conversionFactor         Decimal                   @db.Decimal(24, 12)
+  conversionRuleVersion    String
+  createdAt                DateTime                  @default(now())
+  deduction                InventoryDeduction        @relation(fields: [deductionId], references: [id], onDelete: Cascade)
+  revisionIngredient       RecipeRevisionIngredient  @relation(fields: [revisionIngredientId], references: [id], onDelete: Restrict)
+  ingredient               Ingredient                @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([deductionId, ingredientId])
+  @@index([ingredientId, createdAt])
 }
 
 model RecipeIngredient {
@@ -315,6 +344,7 @@ model RecipeRevision {
   changeReason    String?
   recipe          Recipe                    @relation(fields: [recipeId], references: [id], onDelete: Restrict)
   ingredients     RecipeRevisionIngredient[]
+  inventoryDeductions InventoryDeduction[]
   currentFor      Recipe?                   @relation("CurrentRecipeRevision")
 
   @@unique([recipeId, revisionNumber])
@@ -335,6 +365,7 @@ model RecipeRevisionIngredient {
   conversionRuleVersion    String?
   revision                 RecipeRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
   ingredient               Ingredient     @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  deductionSnapshots       InventoryDeductionLine[]
 
   @@unique([revisionId, ingredientId])
   @@index([ingredientId])
