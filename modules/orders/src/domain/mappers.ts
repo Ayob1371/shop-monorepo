@@ -13,6 +13,8 @@ export function toDomainOrder(prismaOrder: PrismaOrder): Order {
     items: prismaOrder.items.map((item): OrderItem => ({
       id: item.id,
       productId: item.productId,
+      menuItemId: item.menuItemId ?? undefined,
+      productVariantId: item.productVariantId ?? undefined,
       quantity: item.quantity,
       unitPrice: item.unitPrice.toNumber(),
       discount: item.discount.toNumber(),
