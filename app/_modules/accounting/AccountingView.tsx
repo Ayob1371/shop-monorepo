@@ -14,6 +14,13 @@ function formatAmount(value: number): string {
   return new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value);
 }
 
+function accountTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    ASSET: 'دارایی', LIABILITY: 'بدهی', EQUITY: 'حقوق مالکانه', REVENUE: 'درآمد', EXPENSE: 'هزینه',
+  };
+  return labels[type] ?? 'سایر';
+}
+
 export function AccountingView() {
   const [amountUnit, setAmountUnit] = useState<AmountUnit>('RIAL');
   const [voucherDate, setVoucherDate] = useState('');
@@ -223,7 +230,7 @@ export function AccountingView() {
         </section>
 
         <section className="grid gap-4 sm:grid-cols-3">
-          <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm font-semibold text-slate-500">تعداد حساب‌های برگشتی</p><p className="mt-2 text-2xl font-extrabold tabular-nums">{trialBalance.isLoading ? '…' : formatAmount(rows.length)}</p></article>
+          <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm font-semibold text-slate-500">تعداد حساب‌ها</p><p className="mt-2 text-2xl font-extrabold tabular-nums">{trialBalance.isLoading ? '…' : formatAmount(rows.length)}</p></article>
           <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm font-semibold text-slate-500">مانده‌های بدهکار ({unitLabel})</p><p className="mt-2 text-2xl font-extrabold tabular-nums">{trialBalance.isLoading ? '…' : formatAmount(debitNet)}</p></article>
           <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm font-semibold text-slate-500">مانده‌های بستانکار ({unitLabel})</p><p className="mt-2 text-2xl font-extrabold tabular-nums">{trialBalance.isLoading ? '…' : formatAmount(creditNet)}</p></article>
         </section>
@@ -331,7 +338,7 @@ export function AccountingView() {
           {trialBalance.isLoading ? <div className="p-8 text-center text-sm text-slate-500">در حال دریافت اطلاعات دفترکل…</div>
           : trialBalance.isError ? <div className="p-8 text-center"><p className="font-bold text-rose-700">دریافت تراز آزمایشی با خطا روبه‌رو شد.</p><button type="button" onClick={() => void trialBalance.refetch()} className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white">تلاش دوباره</button></div>
           : displayRows.length === 0 ? <div className="p-10 text-center"><BookOpen className="mx-auto text-slate-300" size={32}/><p className="mt-3 font-bold text-slate-700">هنوز مانده قابل نمایش وجود ندارد.</p><p className="mt-1 text-sm text-slate-500">پس از ثبت اسناد جدید با واحد مشخص، اطلاعات در این بخش نمایش داده می‌شود.</p></div>
-          : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3">کد حساب</th><th className="px-5 py-3">عنوان حساب</th><th className="px-5 py-3">ماهیت مانده</th><th className="px-5 py-3 text-left">مبلغ ({unitLabel})</th></tr></thead><tbody>{displayRows.map(row => <tr key={row.accountCode} className="border-t border-slate-100"><td className="px-5 py-3 font-mono tabular-nums">{row.accountCode}</td><td className="px-5 py-3 font-semibold">{row.accountName}</td><td className="px-5 py-3">{row.balance > 0 ? 'بدهکار' : row.balance < 0 ? 'بستانکار' : 'تسویه'}</td><td className="px-5 py-3 text-left font-bold tabular-nums">{formatAmount(Math.abs(row.displayBalance))}</td></tr>)}</tbody></table></div>}
+          : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-right text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-5 py-3">کد حساب</th><th className="px-5 py-3">عنوان حساب</th><th className="px-5 py-3">گروه حساب</th><th className="px-5 py-3">ماهیت مانده</th><th className="px-5 py-3 text-left">مبلغ ({unitLabel})</th></tr></thead><tbody>{displayRows.map(row => <tr key={row.accountCode} className="border-t border-slate-100"><td className="px-5 py-3 font-mono tabular-nums">{row.accountCode}</td><td className="px-5 py-3 font-semibold">{row.accountName}</td><td className="px-5 py-3">{accountTypeLabel(row.accountType)}</td><td className="px-5 py-3">{row.balance > 0 ? 'بدهکار' : row.balance < 0 ? 'بستانکار' : 'تسویه'}</td><td className="px-5 py-3 text-left font-bold tabular-nums">{formatAmount(Math.abs(row.displayBalance))}</td></tr>)}</tbody></table></div>}
         </section>
       </div>
       {reversalTarget && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !reverseVoucher.isPending) setReversalTarget(null); }}>
