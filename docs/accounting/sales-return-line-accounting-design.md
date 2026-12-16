@@ -39,6 +39,18 @@ Introduce an explicit return document (names may be aligned with repository conv
 
 The persistence and event contract now exists. Order-creation and pricing writers must populate these nullable columns from verified pricing calculations before the credit-note workflow can consume them. Existing historical orders and any new orders whose line evidence remains NULL are ineligible for automatic tax reversal until manually audited.
 
+## Writer readiness gate
+
+The new columns and event version 2 are a persistence contract, not proof that every order writer now populates them. Before credit-note generation is enabled, each order creation, edit, and discount path must be audited and updated to write a self-consistent item snapshot in the same transaction as the order change. At minimum:
+
+- `subtotalAmount` must equal the recorded quantity/price/discount calculation for that line under the configured pricing policy.
+- `taxCode`, `taxRate`, and `taxAmount` must come from the actual tax decision used for that sale; zero-rated/exempt treatment must be explicit rather than represented by missing evidence.
+- `totalAmount` must reconcile to the line subtotal and tax under the documented rounding policy.
+- The sum of item subtotals and taxes must reconcile to the order header totals before finalization; otherwise finalization must fail closed or the order must remain marked as legacy/unpriced.
+- Manual order-level discounts must be allocated explicitly to lines and audited; they must not silently mutate only the order header while leaving stale item snapshots.
+
+Until these writer-side conditions are met, event version 2 may legitimately contain NULL item evidence and must not be used to calculate a credit note.
+
 ## Transaction and concurrency plan
 
 1. Create a return request with validated line identities and quantities.
