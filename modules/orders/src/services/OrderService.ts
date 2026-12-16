@@ -3,6 +3,7 @@ import { InvalidStateTransitionError, OrderNotFoundError, ForbiddenError, Invali
 import { orderRepository } from '../infrastructure/prisma';
 import { Prisma } from '@prisma/client';
 import { toDomainOrder } from '../domain/mappers';
+import { assertSaleLineSnapshotsReconcile } from '../domain/sale-line-snapshot';
 
 export class OrderService {
   private readonly TAX_RATE = 0.09;
@@ -58,6 +59,35 @@ export class OrderService {
       }
 
       this.validateStateTransition(order.status as OrderStatus, OrderStatus.COMPLETED);
+
+      // A manual order-level discount or a legacy writer may have changed the
+      // header after line evidence was captured. Never emit an accounting event
+      // unless complete line snapshots still reconcile to the persisted header.
+      try {
+        assertSaleLineSnapshotsReconcile(
+          {
+            subtotal: order.subtotal.toNumber(),
+            tax: order.tax.toNumber(),
+            total: order.total.toNumber(),
+          },
+          order.items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice.toNumber(),
+            discount: item.discount.toNumber(),
+            taxCode: item.taxCode,
+            taxRate: item.taxRate?.toString() ?? null,
+            subtotalAmount: item.subtotalAmount?.toString() ?? null,
+            taxAmount: item.taxAmount?.toString() ?? null,
+            totalAmount: item.totalAmount?.toString() ?? null,
+          })),
+        );
+      } catch {
+        throw new InvalidStateTransitionError(
+          'FINALIZE',
+          'Sale line snapshots are incomplete or do not reconcile with the order totals.',
+        );
+      }
       
       const updatedOrder = await tx.order.update({
         where: { id: orderId, shopId },
