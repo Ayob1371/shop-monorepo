@@ -1439,3 +1439,61 @@ it('blocks order balance recalculation when a completed refund allocation has an
   expect(refundAllocationAggregate).not.toHaveBeenCalled();
   expect(orderUpdate).not.toHaveBeenCalled();
 });
+
+
+it('blocks capture balance recalculation when a completed order refund has an unknown currency unit', async () => {
+  const payment = {
+    id: 'PAYMENT_CAPTURE_AUDIT',
+    status: 'PENDING',
+    method: 'CASH',
+    amount: new Prisma.Decimal('100.00'),
+    amountUnit: 'TOMAN',
+    currencyCode: 'IRR',
+    financialAccountId: 'CASH_1',
+    allocations: [{
+      id: 'ALLOCATION_CAPTURE_AUDIT',
+      orderId: 'ORDER_CAPTURE_AUDIT',
+      amountUnit: 'TOMAN',
+    }],
+  };
+  const paymentUpdate = vi.fn();
+  const orderUpdate = vi.fn();
+  const refundAllocationAggregate = vi.fn();
+  const tx = {
+    payment: {
+      findFirst: vi.fn().mockResolvedValue(payment),
+      update: paymentUpdate,
+    },
+    financialAccount: { findFirst: vi.fn().mockResolvedValue({ id: 'CASH_1', currencyCode: 'IRR' }) },
+    treasuryMovement: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(),
+    },
+    order: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'ORDER_CAPTURE_AUDIT',
+        total: new Prisma.Decimal('100.00'),
+        currencyCode: 'IRR',
+        amountUnit: 'TOMAN',
+      }),
+      update: orderUpdate,
+    },
+    paymentAllocation: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { allocatedAmount: new Prisma.Decimal('100.00') } }),
+    },
+    refundAllocation: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'AMBIGUOUS_REFUND_ALLOCATION' }),
+      aggregate: refundAllocationAggregate,
+    },
+  };
+  const prisma = {
+    $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
+  } as unknown as PrismaClient;
+  const service = new PaymentsService(prisma);
+
+  await expect(service.captureManual('SHOP_A', 'PAYMENT_CAPTURE_AUDIT', 'USER_A'))
+    .rejects.toMatchObject({ code: 'INVALID_REFUND_ALLOCATION' });
+
+  expect(refundAllocationAggregate).not.toHaveBeenCalled();
+  expect(orderUpdate).not.toHaveBeenCalled();
+});
