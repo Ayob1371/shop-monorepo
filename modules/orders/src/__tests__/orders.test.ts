@@ -11,7 +11,7 @@ vi.mock('../infrastructure/prisma', () => ({
   prisma: {
     $transaction: vi.fn(),
     shift: { findFirst: vi.fn(), aggregate: vi.fn(), update: vi.fn(), create: vi.fn() },
-    order: { findUniqueOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
+    order: { findUniqueOrThrow: vi.fn(), findFirstOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
     paymentAllocation: { aggregate: vi.fn() },
     refund: { aggregate: vi.fn() },
     reservation: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
@@ -126,5 +126,61 @@ describe('Orders Module Security & Logic', () => {
 
   it('should enforce state machine: cannot cancel completed order', () => {
     expect(() => orderService.validateStateTransition(OrderStatus.COMPLETED, OrderStatus.CANCELLED)).toThrow(InvalidStateTransitionError);
+  }); 
+  it('writes a versioned immutable sale snapshot to the outbox when an order is finalized', async () => {
+    const decimal = (value: string) => ({ toNumber: () => Number(value), toString: () => value });
+    const order = {
+      id: 'ORDER_1',
+      shopId: 'SHOP_1',
+      status: 'READY',
+      currencyCode: 'IRR',
+      amountUnit: 'TOMAN',
+      subtotal: decimal('90000'),
+      tax: decimal('8100'),
+      total: decimal('98100'),
+      shift: { cashierId: 'CASHIER_1' },
+      items: [{
+        id: 'ITEM_1',
+        productId: 'PRODUCT_1',
+        quantity: 2,
+        unitPrice: decimal('50000'),
+        discount: decimal('10000'),
+      }],
+    };
+    vi.mocked(prisma.order.findFirstOrThrow).mockResolvedValueOnce(order as any);
+    vi.mocked(prisma.order.update).mockResolvedValueOnce({
+      ...order,
+      status: 'COMPLETED',
+      items: order.items,
+    } as any);
+    vi.mocked(prisma.domainEvent.create).mockResolvedValueOnce({ id: 'EVENT_1' } as any);
+
+    await orderService.finalizeOrder('SHOP_1', 'ORDER_1', 'CASHIER_1');
+
+    expect(prisma.domainEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        eventName: 'ORDER_FINALIZED',
+        payload: expect.objectContaining({
+          eventVersion: 1,
+          shopId: 'SHOP_1',
+          orderId: 'ORDER_1',
+          status: 'COMPLETED',
+          currencyCode: 'IRR',
+          amountUnit: 'TOMAN',
+          subtotal: '90000',
+          tax: '8100',
+          total: '98100',
+          items: [{
+            id: 'ITEM_1',
+            productId: 'PRODUCT_1',
+            quantity: 2,
+            unitPrice: '50000',
+            discount: '10000',
+          }],
+        }),
+        timestamp: expect.any(Date),
+      }),
+    });
   });
+
 });
