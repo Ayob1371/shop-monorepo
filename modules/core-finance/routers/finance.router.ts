@@ -29,7 +29,7 @@ function mapFinanceError(err: unknown): never {
   if (err instanceof TRPCError) throw err;
   if (err instanceof DomainError) {
     const code =
-      err.code === 'SALES_RETURN_IDEMPOTENCY_CONFLICT'
+      err.code === 'SALES_RETURN_IDEMPOTENCY_CONFLICT' || err.code === 'SALES_RETURN_RECEIPT_CONFLICT'
         ? 'CONFLICT'
         : err.code === 'SALES_RETURN_ORDER_NOT_FOUND'
           ? 'NOT_FOUND'
