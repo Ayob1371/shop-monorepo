@@ -59,6 +59,7 @@ model OrderItem {
   menuItem      MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
   productVariant ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
   returnLines SalesReturnLine[]
+  inventoryDeduction InventoryDeduction?
 
   @@unique([orderId, id])
   @@index([menuItemId])
@@ -275,6 +276,19 @@ model StockMovementLog {
   sourceWarehouseId String?
   ingredient        Ingredient @relation(fields: [ingredientId], references: [id])
   createdAt         DateTime   @default(now())
+}
+
+// One durable idempotency record per sold order line. Created in the same
+// database transaction as every stock decrement and movement log.
+model InventoryDeduction {
+  id          String    @id @default(uuid())
+  shopId      String
+  orderId     String
+  orderItemId String    @unique
+  createdAt   DateTime  @default(now())
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@index([shopId, orderId])
 }
 
 model RecipeIngredient {
