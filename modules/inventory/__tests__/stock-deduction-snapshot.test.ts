@@ -29,7 +29,10 @@ const makeTx = () => ({
       },
     }),
   },
-  stock: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+  stock: {
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    findFirst: vi.fn().mockResolvedValue({ quantity: { toString: () => '125' } }),
+  },
   stockMovementLog: { create: vi.fn().mockResolvedValue({ id: 'movement-1' }) },
 });
 
@@ -129,4 +132,32 @@ describe('StockDeductionService immutable snapshots', () => {
     expect(tx.stockMovementLog.create).not.toHaveBeenCalled();
   });
 
+  it('reports the actual available quantity when stock is insufficient', async () => {
+    tx.stock.updateMany.mockResolvedValue({ count: 0 });
+    tx.stock.findFirst.mockResolvedValue({ quantity: { toString: () => '125' } });
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction(params)).rejects.toMatchObject({
+      name: 'InsufficientStockError',
+      ingredientName: 'Flour snapshot',
+      requestedQuantity: 500,
+      availableQuantity: 125,
+    });
+    expect(tx.stock.findFirst).toHaveBeenCalledWith({
+      where: { ingredientId: 'ingredient-1', warehouseId: 'warehouse-1', shopId: 'shop-1' },
+      select: { quantity: true },
+    });
+    expect(tx.stockMovementLog.create).not.toHaveBeenCalled();
+  });
+
+  it('reports zero available quantity when no stock row exists', async () => {
+    tx.stock.updateMany.mockResolvedValue({ count: 0 });
+    tx.stock.findFirst.mockResolvedValue(null);
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction(params)).rejects.toMatchObject({
+      name: 'InsufficientStockError',
+      availableQuantity: 0,
+    });
+  });
 });

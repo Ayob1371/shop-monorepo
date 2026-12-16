@@ -127,10 +127,16 @@ export class StockDeductionService {
       });
 
       if (updateResult.count === 0) {
+        // The conditional decrement is authoritative. Read the current quantity
+        // only after it fails so the domain error reports useful diagnostic data.
+        const currentStock = await this.tx.stock.findFirst({
+          where: { ingredientId: line.ingredientId, warehouseId, shopId },
+          select: { quantity: true },
+        });
         throw new InsufficientStockError(
           line.ingredientNameSnapshot,
           Number(line.requiredBaseQuantity.toString()),
-          0
+          Number(currentStock?.quantity.toString() ?? '0')
         );
       }
 
