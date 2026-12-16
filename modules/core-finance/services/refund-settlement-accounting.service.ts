@@ -27,7 +27,23 @@ export class RefundSettlementAccountingService {
             financialAccount: { include: { chartOfAccount: { select: { id: true, code: true, shopId: true, type: true, isActive: true, allowPosting: true, archivedAt: true } } } },
           },
         },
-        allocations: { include: { paymentAllocation: { include: { order: { select: { id: true, shopId: true, currencyCode: true, amountUnit: true, status: true } } } } },
+        allocations: {
+          include: {
+            paymentAllocation: {
+              include: {
+                order: {
+                  select: {
+                    id: true,
+                    shopId: true,
+                    currencyCode: true,
+                    amountUnit: true,
+                    status: true,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
     });
     if (!refund) throw new DomainError('Refund was not found.', 'REFUND_NOT_FOUND');
