@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StockDeductionService } from '../services/StockDeductionService';
 
 const makeTx = () => ({
-  orderItem: { findFirst: vi.fn().mockResolvedValue({ id: 'order-item-1' }) },
+  orderItem: { findFirst: vi.fn().mockResolvedValue({ id: 'order-item-1', order: { branchId: null } }) },
   inventoryDeduction: {
     findUnique: vi.fn().mockResolvedValue(null),
     create: vi.fn().mockResolvedValue({ id: 'deduction-1' }),
@@ -180,6 +180,45 @@ describe('StockDeductionService immutable snapshots', () => {
         ingredientId: 'ingredient-1',
       }),
     }));
+  });
+
+  it('restricts a branch-bound order to a warehouse assigned to that same branch', async () => {
+    tx.orderItem.findFirst.mockResolvedValue({
+      id: 'order-item-1',
+      order: { branchId: 'branch-north' },
+    });
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction(params)).resolves.toEqual({ alreadyDeducted: false });
+
+    expect(tx.orderItem.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'order-item-1',
+        orderId: 'order-1',
+        menuItemId: 'menu-1',
+        order: { is: { shopId: 'shop-1' } },
+      },
+      select: { id: true, order: { select: { branchId: true } } },
+    });
+    expect(tx.warehouse.findFirst).toHaveBeenCalledWith({
+      where: { id: 'warehouse-1', shopId: 'shop-1', branchId: 'branch-north' },
+      select: { id: true },
+    });
+  });
+
+  it('does not deduct stock when the selected warehouse belongs to another branch', async () => {
+    tx.orderItem.findFirst.mockResolvedValue({
+      id: 'order-item-1',
+      order: { branchId: 'branch-north' },
+    });
+    tx.warehouse.findFirst.mockResolvedValue(null);
+    const service = new StockDeductionService(tx as never);
+
+    await expect(service.executeDeduction(params)).rejects.toThrow();
+
+    expect(tx.stock.updateMany).not.toHaveBeenCalled();
+    expect(tx.stockMovementLog.create).not.toHaveBeenCalled();
+    expect(tx.inventoryDeduction.create).not.toHaveBeenCalled();
   });
 
   it('rejects a warehouse that belongs to another shop without touching stock', async () => {
