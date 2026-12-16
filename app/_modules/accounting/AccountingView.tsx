@@ -41,6 +41,8 @@ export function AccountingView() {
   const [periodDrafts, setPeriodDrafts] = useState<Array<{ periodNo: number; name: string; startsOn: string; endsOn: string }>>([]);
   const [fiscalMessage, setFiscalMessage] = useState<string | null>(null);
   const [periodReopenReasons, setPeriodReopenReasons] = useState<Record<string, string>>({});
+  const [salesDateFrom, setSalesDateFrom] = useState('2026-12-01');
+  const [salesDateTo, setSalesDateTo] = useState('2026-12-16');
   const [ledgerAccountId, setLedgerAccountId] = useState('');
   const [ledgerDateFrom, setLedgerDateFrom] = useState('');
   const [ledgerDateTo, setLedgerDateTo] = useState('');
@@ -79,6 +81,14 @@ export function AccountingView() {
   const drafts = trpc.finance.getDraftVouchers.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
   const postedVouchers = trpc.finance.getPostedVouchers.useQuery(undefined, { retry: 1, refetchOnWindowFocus: false });
   const accountLedger = trpc.finance.getAccountLedger.useQuery({ accountId: ledgerAccountId, ...(ledgerDateFrom ? { dateFrom: new Date(`${ledgerDateFrom}T00:00:00`) } : {}), ...(ledgerDateTo ? { dateTo: new Date(`${ledgerDateTo}T23:59:59.999`) } : {}) }, { enabled: !!ledgerAccountId, retry: 1, refetchOnWindowFocus: false });
+  const salesSummary = trpc.finance.getSalesSummary.useQuery({
+    dateFrom: new Date(`${salesDateFrom}T00:00:00`),
+    dateTo: new Date(`${salesDateTo}T23:59:59.999`),
+  }, {
+    enabled: !!salesDateFrom && !!salesDateTo && salesDateFrom <= salesDateTo,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
   const postVoucher = trpc.finance.postVoucher.useMutation({
     onSuccess: async () => {
       setFormMessage('سند با موفقیت در دوره مالی باز قطعی شد.');
@@ -193,6 +203,53 @@ export function AccountingView() {
 
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-7 text-amber-950">
           <strong>یادآوری:</strong> مبالغ اسناد جدید در دفترکل به ریال ذخیره می‌شوند و واحد انتخابی فقط واحد ورود مبلغ است. اسناد قدیمی که واحدشان مشخص نیست عمداً وارد تراز جدید نمی‌شوند.
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">گزارش فروش</h2>
+              <p className="mt-1 text-sm text-slate-500">خلاصه فروش بر اساس اسناد حسابداری قطعی‌شده و سرفصل‌های نگاشت‌شده</p>
+            </div>
+            <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800">گزارش حسابداری</span>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <label className="text-sm font-semibold text-slate-700">از تاریخ
+              <input type="date" value={salesDateFrom} max={salesDateTo || undefined} onChange={event => setSalesDateFrom(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+            </label>
+            <label className="text-sm font-semibold text-slate-700">تا تاریخ
+              <input type="date" value={salesDateTo} min={salesDateFrom || undefined} onChange={event => setSalesDateTo(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5" />
+            </label>
+            <button type="button" onClick={() => void salesSummary.refetch()} disabled={salesSummary.isFetching || !salesDateFrom || !salesDateTo || salesDateFrom > salesDateTo} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-40">
+              <RefreshCw size={15} className={salesSummary.isFetching ? 'animate-spin' : ''} /> به‌روزرسانی گزارش
+            </button>
+          </div>
+          {salesDateFrom > salesDateTo && <p role="alert" className="mt-3 text-sm text-rose-700">تاریخ شروع نباید بعد از تاریخ پایان باشد.</p>}
+          {salesSummary.isLoading && <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">در حال محاسبه گزارش فروش…</p>}
+          {salesSummary.isError && <p role="alert" className="mt-5 rounded-xl bg-rose-50 p-4 text-sm leading-6 text-rose-800">{salesSummary.error.message || 'دریافت گزارش فروش انجام نشد. نگاشت حساب درآمد فروش را بررسی کنید.'}</p>}
+          {salesSummary.data && (
+            <>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {([
+                  { label: 'فروش ناخالص', value: salesSummary.data.grossSales, tone: 'text-slate-900' },
+                  { label: 'تخفیفات', value: salesSummary.data.discounts, tone: 'text-amber-700' },
+                  { label: 'برگشت از فروش', value: salesSummary.data.returns, tone: 'text-rose-700' },
+                  { label: 'فروش خالص', value: salesSummary.data.netSales, tone: 'text-teal-800' },
+                  { label: 'مالیات', value: salesSummary.data.tax, tone: 'text-indigo-700' },
+                ]).map(item => (
+                  <article key={item.label} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <p className="text-xs font-semibold text-slate-500">{item.label}</p>
+                    <p className={`mt-2 break-words text-xl font-extrabold tabular-nums ${item.tone}`}>{formatAmount(fromCanonicalRial(item.value, amountUnit))}</p>
+                    <p className="mt-1 text-[11px] text-slate-400">{unitLabel}</p>
+                  </article>
+                ))}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-4 py-3 text-xs leading-6 text-slate-600">
+                <span>مبنای گزارش: اسناد قطعی‌شده با واحد پول مشخص</span>
+                <span>بازه: {new Date(`${salesDateFrom}T12:00:00`).toLocaleDateString('fa-IR')} تا {new Date(`${salesDateTo}T12:00:00`).toLocaleDateString('fa-IR')}</span>
+              </div>
+            </>
+          )}
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
