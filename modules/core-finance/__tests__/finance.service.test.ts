@@ -48,6 +48,20 @@ describe('FinanceService journal vouchers', () => {
     expect(result.status).toBe('DRAFT');
   });
 
+  it('persists the optional branch dimension on a journal voucher', async () => {
+    const { service, create } = setup();
+    await service.createVoucher({
+      date: new Date('2026-12-15T00:00:00.000Z'),
+      amountUnit: 'RIAL',
+      branchId: 'BRANCH_A',
+      entries: [
+        { accountCode: '101', debit: 100, credit: 0 },
+        { accountCode: '401', debit: 0, credit: 100 },
+      ],
+    }, 'SHOP_A', 'USER_A');
+    expect(create.mock.calls[0][0].data).toEqual(expect.objectContaining({ branchId: 'BRANCH_A' }));
+  });
+
   it('keeps rial-entered amounts unchanged in the ledger', async () => {
     const { service, create } = setup();
     await service.createVoucher({
