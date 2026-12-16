@@ -346,6 +346,7 @@ model ChartOfAccount {
   children      ChartOfAccount[] @relation("AccountHierarchy")
   ledgerEntries     LedgerEntry[]
   financialAccounts FinancialAccount[]
+  accountingMappings ShopAccountingAccountMapping[]
   allowPosting      Boolean          @default(true)
   archivedAt    DateTime?
   createdAt     DateTime         @default(now())
@@ -524,6 +525,22 @@ model ShopAccountingSettings {
   updatedAt          DateTime @updatedAt
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+}
+
+model ShopAccountingAccountMapping {
+  id               String         @id @default(uuid())
+  shopId           String
+  role             String
+  chartOfAccountId String
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  shop             Shop           @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  chartOfAccount   ChartOfAccount @relation(fields: [shopId, chartOfAccountId], references: [shopId, id], onDelete: Restrict)
+
+  @@unique([shopId, role])
+  @@unique([shopId, id])
+  @@index([shopId, chartOfAccountId])
 }
 
 model Branch {
@@ -1039,6 +1056,7 @@ model Shop {
   branches          Branch[]
   fiscalYears       FiscalYear[]
   financialAccounts FinancialAccount[]
+  accountingMappings ShopAccountingAccountMapping[]
   payments          Payment[]
   settlements       Settlement[]
   treasuryMovements TreasuryMovement[]
