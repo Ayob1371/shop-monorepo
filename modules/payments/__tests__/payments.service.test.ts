@@ -199,6 +199,7 @@ describe('PaymentsService', () => {
       },
       paymentAllocation: { aggregate },
       refundAllocation: {
+        findFirst: vi.fn().mockResolvedValue(null),
         aggregate: vi.fn().mockResolvedValue({ _sum: { amount: new Prisma.Decimal('0') } }),
       },
     };
@@ -842,7 +843,10 @@ it('includes completed refunds when recalculating an order after a later payment
       update: orderUpdate,
     },
     paymentAllocation: { aggregate: paymentAllocationAggregate },
-    refundAllocation: { aggregate: refundAllocationAggregate },
+    refundAllocation: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: refundAllocationAggregate,
+    },
   };
   const prisma = {
     $transaction: vi.fn((callback: (client: unknown) => unknown) => callback(tx)),
@@ -851,12 +855,27 @@ it('includes completed refunds when recalculating an order after a later payment
 
   await service.captureManual('SHOP_A', 'PAYMENT_LATER', 'USER_A');
 
+  expect(tx.refundAllocation.findFirst).toHaveBeenCalledWith({
+    where: {
+      shopId: 'SHOP_A',
+      paymentAllocation: { is: { orderId: 'ORDER_WITH_REFUND' } },
+      OR: [
+        { amountUnit: null },
+        { amountUnit: { not: 'TOMAN' } },
+        { refund: { is: { currencyCode: { not: 'IRR' } } } },
+        { refund: { is: { amountUnit: null } } },
+        { refund: { is: { amountUnit: { not: 'TOMAN' } } } },
+      ],
+      refund: { is: { status: 'COMPLETED' } },
+    },
+    select: { id: true },
+  });
   expect(refundAllocationAggregate).toHaveBeenCalledWith({
     where: {
       shopId: 'SHOP_A',
       amountUnit: 'TOMAN',
       paymentAllocation: { is: { orderId: 'ORDER_WITH_REFUND' } },
-      refund: { is: { status: 'COMPLETED' } },
+      refund: { is: { status: 'COMPLETED', currencyCode: 'IRR', amountUnit: 'TOMAN' } },
     },
     _sum: { amount: true },
   });
