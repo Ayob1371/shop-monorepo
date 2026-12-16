@@ -203,6 +203,22 @@ export const financeRouter = router({
   getPostingAccounts: scopedProcedure('finance:accounts:read')
     .query(async ({ ctx }) => financeService.getPostingAccounts(requireShopId(ctx.user.shopId))),
 
+
+  getSalesSummary: scopedProcedure('finance:accounts:read')
+    .input(z.object({
+      dateFrom: z.date(),
+      dateTo: z.date(),
+    }).superRefine((input, ctx) => {
+      if (input.dateFrom > input.dateTo) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'تاریخ شروع نباید بعد از تاریخ پایان باشد.', path: ['dateFrom'] });
+      }
+    }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await financeService.getSalesSummary(requireShopId(ctx.user.shopId), input.dateFrom, input.dateTo);
+      } catch (error) { mapFinanceError(error); }
+    }),
+
   getTrialBalance: scopedProcedure('finance:accounts:read')
     .query(async ({ ctx }) => financeService.getTrialBalance(requireShopId(ctx.user.shopId))),
 
