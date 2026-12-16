@@ -536,7 +536,6 @@ export class FinanceService {
       const debit = account.ledgerEntries.reduce((sum, entry) => sum.plus(entry.debit), new Prisma.Decimal(0));
       const credit = account.ledgerEntries.reduce((sum, entry) => sum.plus(entry.credit), new Prisma.Decimal(0));
       totals.set(account.id, { debit, credit });
-      (mapping as typeof mapping & { __role?: string }).__role = role;
     }
 
     const amountFor = (role: (typeof roles)[number], side: 'debit' | 'credit') => {
