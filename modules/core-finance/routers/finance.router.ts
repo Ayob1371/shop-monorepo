@@ -5,11 +5,13 @@ import { prisma } from '@shop/database';
 import { FinanceService } from '../services/finance.service';
 import { ShopAccountingSettingsService } from '../services/shop-accounting-settings.service';
 import { OrderSaleAccountingService } from '../services/order-sale-accounting.service';
+import { PaymentSettlementAccountingService } from '../services/payment-settlement-accounting.service';
 import { DomainError } from '../domain/errors';
 
 const financeService = new FinanceService(prisma);
 const accountingSettingsService = new ShopAccountingSettingsService(prisma);
 const orderSaleAccountingService = new OrderSaleAccountingService(prisma);
+const paymentSettlementAccountingService = new PaymentSettlementAccountingService(prisma);
 
 function requireShopId(shopId: string | null): string {
   if (!shopId) {
@@ -27,7 +29,7 @@ function mapFinanceError(err: unknown): never {
         ? 'NOT_FOUND'
         : err.code === 'DUPLICATE_VOUCHER' || err.code === 'VOUCHER_IDEMPOTENCY_CONFLICT'
           ? 'CONFLICT'
-          : err.code === 'ACCOUNTING_MAPPING_MISSING' || err.code === 'ACCOUNTING_MAPPING_STALE'
+          : err.code === 'ACCOUNTING_MAPPING_MISSING' || err.code === 'ACCOUNTING_MAPPING_STALE' || err.code === 'PAYMENT_LEDGER_MAPPING_MISSING'
             ? 'PRECONDITION_FAILED'
             : err.code === 'SALE_EVENT_FORBIDDEN'
               ? 'FORBIDDEN'
@@ -88,6 +90,16 @@ export const financeRouter = router({
       try {
         return await orderSaleAccountingService.createDraftFromFinalizedEvent(
           requireShopId(ctx.user.shopId), input.eventId, ctx.user.id,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
+  createPaymentSettlementDraft: scopedProcedure('finance:accounts:manage')
+    .input(z.object({ paymentId: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      try {
+        return await paymentSettlementAccountingService.createDraftFromCapturedPayment(
+          requireShopId(ctx.user.shopId), input.paymentId, ctx.user.id,
         );
       } catch (error) { mapFinanceError(error); }
     }),
