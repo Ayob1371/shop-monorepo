@@ -193,7 +193,17 @@ describe('OrderSaleAccountingService', () => {
 
   it('omits the tax mapping and line when tax is zero', async () => {
     const { service, mappingFindMany, createVoucher } = setup(saleEvent({
-      payload: { ...(saleEvent().payload as object), tax: '0', total: '90000' },
+      payload: {
+        ...(saleEvent().payload as object),
+        tax: '0',
+        total: '90000',
+        items: [{
+          id: 'ITEM_1', productId: 'PRODUCT_1', quantity: 2,
+          unitPrice: '50000', discountAmount: '10000',
+          taxCode: 'VAT0', taxRate: '0',
+          subtotalAmount: '90000', taxAmount: '0', totalAmount: '90000',
+        }],
+      },
     }));
     await service.createDraftFromFinalizedEvent('SHOP_A', 'EVENT_1', 'USER_A');
     expect(mappingFindMany).toHaveBeenCalledWith(expect.objectContaining({
