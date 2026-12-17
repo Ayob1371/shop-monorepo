@@ -815,3 +815,50 @@ Still outstanding:
 - Assign an owner and executable acceptance test to every P0 item before Phase 00 can close.
 
 **Phase 00 remains open.** This section records an audit and a prioritized acceptance contract only. No product code, database, seed, customer record, credential or deployment configuration was changed.
+
+
+### 11.25 Backend contract verification: support, loyalty, public tracking and shift lifecycle
+
+Audit baseline: `d38068eab2f2535a43f84f4ddcf9918217dd6cc7`. The ARAM router source and `modules/orders/src/services/ShiftService.ts` were read directly. This pass validates backend behavior behind the UI findings in 11.24; it does not execute endpoints or touch records.
+
+#### A) Support ticket authorization and tenant scope — P0
+
+1. `support.create` is public and inserts a ticket from caller-supplied name/phone/subject/message/orderRef. No verified customer identity, order ownership check, tenant/shop assignment or visible rate limit is enforced in this procedure.
+2. `support.myTickets` is public and returns up to 20 tickets by exact phone number. A phone number alone is not proof of possession; there is no OTP/session proof in this flow. Anyone who knows or guesses a number can retrieve ticket messages and replies.
+3. `support.reply` is public and accepts caller-supplied `author: 'STAFF' | 'CUSTOMER'`; a public caller can submit a reply labeled STAFF. It also updates the ticket by ticketId without verifying ticket ownership or customer identity.
+4. `support.rate` is public and updates a ticket by ticketId after checking only that it is RESOLVED. It does not verify that the caller owns the ticket.
+5. Staff `inbox` uses generic READ permission and queries tickets globally; `staffReply` and `resolve` use generic WRITE permission and update by ticketId without an explicit tenant predicate in the inspected procedures.
+6. Required correction: customer ticket access must use a verified one-time code or authenticated customer identity bound to the ticket; public input must never choose STAFF author; staff actions must derive author from server context and scope ticket by authorized shop/assignment; every mutation must create an audit event and use rate limiting.
+
+#### B) Loyalty, coupons and ratings — P0
+
+1. Club registration/status resolve Customer by phone alone. The flow has no proof that the caller controls that phone number. Loyalty points, VIP subscription, referral code and recent transactions are therefore exposed to anyone who can submit the phone.
+2. `club.earn` accepts phone, orderId and amount from a public caller. Although duplicate EARN orderId is checked, the procedure does not establish that the order belongs to that customer, that it is paid/completed, or that the submitted amount equals a server-owned order total. It can therefore award points based on caller-provided facts.
+3. `club.spin` is public and keyed by phone/week; this limits repeated spins per phone but does not authenticate the phone owner. Coupon prize creation is not explicitly shop-scoped in the inspected path.
+4. `club.coupons` and `club.applyCoupon` query global coupon records. Coupon redemption increments usage count before order completion and is not visibly tied atomically to a server-owned order/tenant. VIP eligibility again relies on a supplied phone number.
+5. `ratings.submit` is public and accepts arbitrary targetType/targetId plus optional name/phone/orderId. The procedure does not prove that the target belongs to the current tenant or that the caller purchased/used the target. Existing-review matching by phone does not establish identity.
+6. Required correction: verify customer identity; award points only from a server-side paid-order event; bind coupon reservation/redemption to tenant + order + customer in a transaction; scope coupon/reward campaigns by shop; validate rating target ownership and eligible purchase/experience server-side; add anti-abuse limits.
+
+#### C) Public order status — P0
+
+1. `dineIn.status` is public and takes an orderId. It selects a reduced field set (status, paymentStatus, tableId, total and createdAt), which is safer than returning the full receipt, but it does not verify a customer-bound tracking token or order ownership. An orderId therefore acts as the only access credential.
+2. The public status response must require an unguessable, revocable tracking token or verified customer proof, and must avoid exposing table/financial fields unless strictly required for the tracking experience.
+
+#### D) Shift lifecycle — P0
+
+1. The UI in 11.24 mutates only a local in-memory store and seeds sample shifts; it is not connected to the backend ShiftService.
+2. Backend `ShiftService.openShift` converts the opening float to canonical Rial and enforces at most one open shift per cashier within a shop.
+3. Backend `ShiftService.closeShift` validates shop ownership, cashier ownership and matching amount unit, but then deliberately throws `SHIFT_RECONCILIATION_NOT_READY` for every close attempt because PaymentAllocation/Refund amount-unit consistency is not yet verified.
+4. Consequently, the current shift-close workflow is not production-usable even through the backend legacy route. Do not reconnect the UI and declare completion until payment/refund unit lineage and cash reconciliation are implemented and covered by tests.
+
+#### E) Updated release blockers
+
+**P0**
+- Remove public staff-author impersonation in support replies; require verified ticket ownership for lookup, reply and rating; tenant-scope staff inbox/reply/resolve.
+- Authenticate customer phone ownership before club status, registration, spin, VIP eligibility and support-ticket retrieval.
+- Move loyalty accrual to a trusted paid-order event; prevent caller-supplied amount/orderId from minting points.
+- Make coupon issuance/redemption shop-scoped, transaction-safe and tied to a validated order.
+- Validate rating target ownership and public order tracking credentials.
+- Keep shift close disabled until canonical amount-unit reconciliation is complete; connect the UI only after that contract is ready.
+
+No product implementation or database mutation was performed in this backend verification.
