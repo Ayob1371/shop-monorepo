@@ -1348,3 +1348,48 @@ Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly i
 - **P2:** two-Shop integration tests for public catalog/order/table/receipt/ratings/club/support; staff cross-Shop negative tests; concurrent coupon and stock-movement tests; production-safe observability for denied cross-tenant access.
 
 **Impact assessment:** kitchen/POS order operations contain several explicit Shop predicates, but ARAM's global identity gates and public endpoints remain the dominant multi-tenant risks. The largest newly confirmed exposure surfaces are public receipt detail, public support impersonation/retrieval, phone-only loyalty access/awards, global dashboard aggregates and global warehouse operations. Phase 00 remains an audit/design phase; no implementation is authorized by this section.
+
+
+### 11.34 — Cross-module authorization consumers: shared auth adapter, finance, analytics, CRM, purchasing and payments
+
+**Audit baseline:** `06a905fbfc55392a38a2a99cbd241974462618ad`. Read-only re-inspection of `packages/core/src/context.ts`, `packages/core/src/trpc.ts`, `packages/core/src/rbac.ts`, `modules/auth/src/routers/trpc.ts`, analytics, finance, financial-account and accounting-mapping routers, CRM, purchasing, payments and inventory routers/services. GitHub code-search returned no indexed matches for the broad `ctx.user.*` queries, so this entry is a targeted file-level review, not a claim of exhaustive repository-wide call-site enumeration. No runtime, schema, migration or test files changed.
+
+#### A) Shared authentication and authorization adapters
+
+1. Core `createContext` still resolves Host→Shop and independently loads the authenticated User's first Shop relation (`take: 1`), then sets `shopId: shop?.id ?? user.shops[0]?.id ?? null`. It does not prove that the authenticated User has an active relationship with the exact Host Shop. This is the primary tenant identity blocker.
+2. Core `authedProcedure` validates only that `ctx.user` exists. Core `protectedProcedure` is an alias of `authedProcedure`; it does not enforce a Permission or warehouse scope. Therefore any router importing core `protectedProcedure` must add its own effective tenant capability checks.
+3. Core `scopedProcedure` evaluates the global `ctx.user.role` using the global role→permission matrix. It is stronger than authentication-only access, but still does not resolve role or permission from a selected ShopMembership.
+4. Auth module's separate `protectedProcedure(permission, scopeGetter)` adapter also reads the global role and global `warehouseIds`. It calls `RBACService.enforcePermission` and `enforceScope`, but neither check establishes membership in the Host Shop.
+5. `RBACService.GLOBAL_SCOPE_ROLES` exempts both `SUPER_ADMIN` and ordinary `MANAGER` from warehouse-ID scope checks. This is a significant policy shortcut: a tenant manager receives global warehouse-scope bypass under this adapter. Platform-wide authority must not be inferred from a tenant manager role; platform support should be a separate audited capability.
+6. The core role matrix gives ADMIN and SUPER_ADMIN `ALL_PERMISSIONS`; MANAGER receives generic READ/WRITE/DELETE/MANAGE_USERS plus payment and finance permissions. This global matrix cannot express different privileges for the same person in different Shops and makes generic permissions too broad for sensitive finance and staff operations.
+
+#### B) Module-by-module impact confirmed in current branch
+
+| Module | Observed router contract | Tenant migration requirement |
+|---|---|---|
+| Analytics | All three routes use core `scopedProcedure('analytics:read')` and require `ctx.user.shopId`; service methods for sales and shifts require Shop ID. `getTopProducts` service accepts optional Shop ID and conditionally omits its Shop predicate. | Resolve analytics permission from active membership; make Shop ID mandatory in service contract and retain it in every query, including direct service calls. |
+| Finance | Finance routes use core scoped procedures for finance read/manage and pass required Shop ID to service calls for fiscal periods, returns, voucher drafts/post/reversal, settlement drafts and reports. | Preserve explicit Shop-scoped service contracts; split high-impact posting, reversal, period close/reopen and return approval into deliberate tenant capabilities rather than broad finance manage if role design requires it. |
+| Financial accounts / mappings | Both routers use scoped finance read/manage and pass required Shop ID to service methods. | Same membership-derived capability dependency; verify referenced ChartOfAccount belongs to the same Shop in service and database invariants. |
+| CRM | Uses core authentication-only `protectedProcedure`; checks non-null Shop ID then passes it to createCustomer/review service methods. | Add tenant CRM capabilities; preserve Shop predicates inside service and review target ownership; direct service calls must not accept untrusted arbitrary Shop scope. |
+| Purchasing | Uses core authentication-only `protectedProcedure`; requires Shop ID for invoice creation. Supplier creation writes a global Supplier because Supplier has no Shop ID. | Define global supplier directory vs tenant supplier relationship explicitly; protect supplier create/link/update and prevent cross-Shop invoice/warehouse references. |
+| Payments | Uses core scoped procedures with payments:create/read/refund; requires Shop ID and passes actor ID to service methods. | Preserve fine-grained capabilities, resolve them from active membership, and verify actor membership/ownership in service-level mutation paths. |
+| Inventory | Uses core authentication-only `protectedProcedure`; requires Shop ID and validates Order by ID+Shop before queue enqueue/status. | Add tenant inventory capability; retain the queue/worker's authoritative Shop predicates and test direct/forged calls. |
+
+#### C) Additional implementation implications
+
+1. `analyticsService.getTopProducts` is the clearest reviewed example where the Router currently supplies Shop ID but the service API permits omission. Tighten the service contract before exposing it through other callers.
+2. Finance and payments have relatively mature explicit Shop ID plumbing compared with CRM, purchasing and inventory authorization gates. They should be migrated by replacing the identity/capability source, not by removing existing resource-level Shop predicates.
+3. Supplier is intentionally modeled as global in the purchasing router comment, while PurchaseInvoice creation is Shop-scoped. Decide whether a global Supplier is a shared catalog entity with a tenant-owned Supplier relationship, or whether Supplier itself becomes tenant-owned; do not silently reinterpret existing rows.
+4. Generic `MANAGE_USERS` and generic READ/WRITE should not be treated as sufficient authorization for staff identity, finance posting, refunds, inventory adjustment or platform administration. Introduce explicit domain capabilities and audit the actor, target Shop, target resource and reason for privileged actions.
+5. The branch's current code-search index did not return results for broad `ctx.user.role`, `ctx.user.shopId`, `ctx.user.warehouseIds`, `ctx.user.sections` or `prisma.user.findUnique` queries. The file-level inventory therefore remains incomplete until a reliable local/repository-wide search is run against the exact branch.
+
+#### D) Acceptance gates before any membership migration
+
+- Context integration tests prove user A cannot access Host Shop B, even if the user has a different first Shop relation or a global role with broad permissions.
+- Auth-module protected procedures deny cross-Shop requests before resource resolver execution; MANAGER no longer bypasses tenant warehouse scope.
+- Finance, payments, analytics, CRM, purchasing and inventory tests cover both positive same-Shop and negative cross-Shop reads/writes.
+- Direct service contracts require explicit tenant scope where data is tenant-owned; optional Shop ID must not silently widen queries.
+- Supplier ownership/shared-directory policy, tenant finance capability matrix and platform-admin separation are approved before schema changes.
+- The complete role/warehouse/section call-site inventory is produced using a reliable exact-branch search; failed/empty GitHub search results are not counted as proof that no call sites exist.
+
+**Impact assessment:** Finance and payments already carry Shop ID through most reviewed service calls, while CRM, purchasing and inventory still use authentication-only gates. Across all modules, however, authorization remains anchored to the global User role and context Shop resolution still lacks exact membership validation. Phase 00 remains open; no implementation is authorized by this audit entry.
