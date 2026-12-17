@@ -150,3 +150,81 @@ Scope inspected:
 #### E) Audit conclusion
 
 Inventory deduction has stronger runtime safeguards than the earlier module-level scan suggested: authoritative order reload, transactional all-line deduction, immutable recipe snapshots, conditional stock decrement and per-order-line idempotency are present. The main risks are weaker schema-level tenant guarantees and the purchasing path's auth-only permission model and supplier ownership gap. Purchasing is currently a compact immediate-posting workflow rather than a full procurement lifecycle. No executable code or schema was changed in this audit step; only this roadmap section was added.
+
+
+### 11.17 CRM, loyalty, coupons, ratings and support tenant-safety audit
+
+Scope inspected:
+- `modules/crm/routers/crm.router.ts`, `modules/crm/services/crm.service.ts`, CRM domain types and mappers.
+- `server/aram/aramRouter.ts` customer-facing ratings, club, coupon and support routes, plus staff inbox/reply/resolve operations.
+- Prisma models: Customer, LoyaltyTransaction, Review, Rating, VipSubscription, Coupon, CouponRedemption, ContestEntry, SupportTicket and TicketReply.
+- The UI directory structure for `app/_modules/club` and `app/_modules/support` was located; component-level UI/data-fallback audit remains open.
+
+#### A) CRM service and router findings
+
+1. CRM `createCustomer` uses authenticated `ctx.user.shopId` and writes it to Customer. The router uses `protectedProcedure`, however, rather than a dedicated CRM permission. The service relies on the database unique error for duplicate phone handling.
+2. The schema unique key is `[shopId, phone]`, not a global unique phone key. Because shopId is nullable, PostgreSQL's ordinary NULL-distinct uniqueness semantics can allow multiple legacy/global rows with the same phone. The service comment still describes the old global-unique behavior and is stale.
+3. `submitReview` verifies that the Product exists and rejects a Product with a different non-null shopId. It does not load or validate the supplied Customer against the same shop, and it accepts a null-shop Product when a shop context is present. A caller can therefore attempt to attach a review to a customer from another tenant unless another schema/runtime constraint prevents it. Review has shopId, but Customer/Product relations are plain ID FKs; database tenant equality is not enforced.
+4. `earnPoints(customerId, points, orderId)` validates positive integer points but does not check that the order exists, belongs to the same shop/customer, is completed/paid, or that the customer and order share a tenant. It creates a LoyaltyTransaction and increments the Customer balance in one transaction, but there is no visible idempotency key/unique constraint for the earning event. Repeated calls can award points repeatedly.
+5. The CRM service has no inspected dedicated test suite. Its exported earning method is not exposed by the inspected CRM router, but remains callable by other internal code; every caller must be audited.
+
+#### B) Public ARAM loyalty and coupon routes — high-risk findings
+
+1. Public customer registration, status, points earning, spin and coupon routes identify customers by phone alone. Customer lookup helpers use `findFirst({ phone })` without shopId. With multiple shops, the selected customer can be ambiguous and data may be read or changed across tenant boundaries.
+2. `club.earn` accepts phone, orderId and amount from the client. It checks for an existing EARN transaction by orderId only, calculates points from the client-supplied amount, and does not verify that the order belongs to the same shop/customer or is paid/completed. The duplicate check is not backed by a tenant-scoped unique event key and is not atomic with the write; concurrent requests can race.
+3. `awardPoints` also finds Customer by phone only, then writes a loyalty transaction and increments balance. Its transaction batches the two writes, but it does not bind the operation to a resolved tenant or verified order/approved review.
+4. `club.spin` uses globally unique `[phone, weekKey]` contest participation. The coupon and loyalty reward it creates are global models with no shopId. The uniqueness and prize rules cannot represent independent per-shop campaigns.
+5. `club.coupons` returns all active coupons globally. `applyCoupon` trusts the client-supplied subtotal, validates global coupon state, increments usedCount separately from redemption creation, and swallows redemption-write failures. Concurrent redemptions can exceed usageLimit; an accepted discount is not bound to a server-priced order and atomic reservation/consumption.
+6. VIP eligibility also resolves Customer through phone only. There is no explicit shop/campaign context, so VIP status can be interpreted globally.
+
+#### C) Ratings and reviews
+
+1. Public `ratings.submit` accepts targetType/targetId, stars, name and phone without resolving the target to a shop. A phone + target pair is used as an informal edit key, but it is not tenant-scoped and has no authentication/ownership proof.
+2. Public `summary` and `latest` query ratings by target type/ID only. Since Rating has no shopId and targetId is polymorphic, the server cannot enforce target ownership or tenant filtering at the database layer.
+3. Rating defaults to APPROVED, so public submissions can become visible immediately; the separate CRM Review model defaults to PENDING. These are two distinct moderation paths and should be unified or have explicit policy.
+4. The CRM Review unique key is `[customerId, productId]`; it prevents one customer from reviewing the same product more than once globally, not once per tenant. It also does not include shopId.
+
+#### D) Support ticket ownership and staff authorization
+
+1. Public `support.create` creates a ticket from client-provided name/phone/orderRef and stores no shopId or customerId. The schema likewise has no shopId/customerId.
+2. Public `myTickets` lists tickets using phone alone. Phone is not proof of ownership; anyone who knows another person's phone can query their tickets and replies.
+3. Public `reply` accepts ticketId and client-supplied author enum (STAFF or CUSTOMER). A public caller can claim STAFF. It inserts the reply and may reopen the ticket; no customer identity or verification token is required.
+4. Public `rate` can rate any resolved ticket by ticketId without proving ticket ownership. It then attempts to create a public Rating.
+5. Staff `inbox` reads all tenants' tickets using generic READ permission; `staffReply` and `resolve` use generic WRITE permission and ticketId only. There is no shopId filter or dedicated support permission in the inspected handlers.
+6. TicketReply is owned by SupportTicket through a simple FK; because SupportTicket has no shop/customer ownership, replies inherit no verifiable tenant boundary.
+
+#### E) Schema and cross-module consequences
+
+- Customer has nullable shopId and unique `[shopId, phone]`; Order.customerId and Review.customerId are simple ID relations. Customer phone should be a contact attribute, not a tenant identity or authentication credential.
+- LoyaltyTransaction and VipSubscription inherit Customer ownership in principle but do not carry shopId or an immutable source-event tenant key. LoyaltyTransaction.orderId is not a relation to Order in the inspected schema.
+- Coupon, CouponRedemption, ContestEntry and Rating are global/polymorphic models with no tenant ownership. CouponRedemption.phone is not linked to a verified Customer; orderId is not a relation to Order.
+- SupportTicket has neither shopId nor customerId; TicketReply only references ticketId.
+- These gaps prevent database-enforced tenant isolation and robust customer ownership. They are not proof that an incident occurred, but the public read/write paths are materially unsafe for a multi-tenant SaaS.
+
+#### F) Prioritized follow-up
+
+**P0 — block public SaaS exposure until fixed**
+- Resolve tenant from a trusted source (verified domain, signed QR/tenant token, authenticated customer session or one-time verification), never from phone alone or a client-selected shopId.
+- Require server-side ownership proof for ticket reads/replies/ratings and remove the client-controlled STAFF author field. Staff operations must use authenticated staff identity and dedicated support permissions.
+- Make all staff inbox/reply/resolve queries shop-scoped and permission-specific; platform-wide support access must be an explicit separate administrative capability with audit.
+- Recalculate discounts from server-side order/cart pricing; reserve and consume coupon capacity atomically in one transaction and persist redemption failure rather than swallowing it.
+- Derive loyalty points from a verified, same-shop, paid/completed order on the server. Add an idempotent source-event key and atomic duplicate protection.
+- Validate Review.customerId, Product.shopId and Review.shopId as one tenant before create; reject null/global products for tenant operations unless explicitly modeled as shared catalog.
+- Disable or tightly gate public customer-ticket and loyalty endpoints until identity/tenant binding is implemented.
+
+**P1 — schema and product decisions**
+- Decide whether Customer is tenant-owned or a global identity with explicit ShopCustomer membership. For a multi-shop SaaS, prefer a global identity plus tenant membership/consent/profile separation rather than ambiguous phone-only findFirst.
+- Add tenant-safe references for Order→Customer, Review→Customer/Product, LoyaltyTransaction→Customer and verified source Order.
+- Add shopId/campaignId to Coupon and ContestEntry as appropriate; define global platform campaigns as a distinct explicit scope.
+- Add shop/customer identity and ownership to SupportTicket, with replies inheriting the ticket's tenant. Add verified customer ownership token/session model.
+- Add target resolution/tenant ownership for Rating, or consolidate Rating into the moderated Review model.
+- Define phone uniqueness semantics for NULL/global legacy records and backfill before enforcing new constraints.
+
+**P2 — tests and UI audit**
+- Add two-shop integration tests for customer lookup, review creation, loyalty earning, VIP status, coupon listing/redemption, contest participation, ticket reads/replies and staff inbox actions.
+- Test authorization negatives: arbitrary phone, foreign customer/order/product/ticket IDs, forged STAFF author, replayed loyalty/coupon requests and concurrent coupon redemption.
+- Audit `app/_modules/club` and `app/_modules/support` components/data for mock/fallback data, hard-coded tenant assumptions, client-trusted prices and phone-only identity flows.
+
+#### G) Audit conclusion
+
+The CRM module has a basic authenticated customer-create path and useful domain mapping, but it is not yet a complete tenant-safe CRM. The largest exposure is the public ARAM layer: customer identity and ticket access are based on phone or opaque IDs without proof of ownership; loyalty/coupon calculations trust client data; and staff ticket operations are not tenant-scoped. The support and loyalty features must be redesigned around trusted tenant resolution and verified customer identity before production SaaS exposure. No executable code or schema was changed during this audit step; only this roadmap section was added.
