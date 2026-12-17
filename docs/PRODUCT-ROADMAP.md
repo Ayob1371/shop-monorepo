@@ -2267,3 +2267,77 @@ The following rows extend 11.40; they are not a complete all-source register:
 - This pass inspected the listed service/worker call chains only. It did not enumerate all 308 source files, all scheduler registrations, every service caller, every raw SQL statement, every nested relation, or all background jobs.
 - Documentation only. No runtime, schema, migration, API, seed or test files were changed. Remediation remains proposed, not implemented.
 - **Phase 00 remains open.**
+
+
+## 11.44 — Raw-query, background-worker, service-caller and test-gap audit
+
+### 11.44.1 — Scope and evidence boundary
+
+- Rechecked the branch tree at the current audit head: 651 entries, not truncated; 308 TypeScript/TSX/JavaScript/Prisma source files.
+- Re-read the central router, core context/procedure definitions, inventory queue/router/worker/worker entry, stock deduction service, inventory queue/worker tests, orders router, order queue interface, and selected Order/Reservation/Shift services.
+- The worker/job filename inventory currently surfaces the inventory BullMQ queue/worker and the modules/orders/src/domain/orderQueue.ts interface. The latter is an interface/token only in the inspected file; its concrete implementation and runtime registration were not established in this pass.
+- GitHub code-search queries for raw Prisma query APIs returned no results. This is not proof that raw SQL is absent: code search did not provide a usable exhaustive source inventory, and the attempted broad raw-file sweep exceeded the tool call budget. Therefore no repository-wide “zero raw SQL” conclusion is made.
+- The audit did not enumerate all 308 source files, all scheduler registrations, every service caller, every database query, or every test. Findings below are limited to directly inspected files and their visible call paths.
+
+### 11.44.2 — Inventory queue and worker execution
+
+- modules/inventory/router.ts exposes enqueueOrderDeduction and getDeductionStatus through core protectedProcedure. The procedure requires a non-null ctx.user.shopId, verifies the referenced Order by { id, shopId }, and injects that Shop ID into the queued payload.
+- The enqueue input still accepts menuItemId and quantityOrdered, although modules/inventory/worker.ts does not use either field. The worker reloads authoritative Order items from the database. Remove these redundant caller-controlled fields from the API contract or explicitly mark them deprecated/non-authoritative.
+- Queue enqueue uses three attempts with exponential backoff and retention limits, but does not pass a deterministic jobId. Repeated requests can therefore create multiple BullMQ jobs. Database-level InventoryDeduction uniqueness/idempotency remains the essential protection; add request/job deduplication where appropriate and test duplicate enqueue races.
+- worker.ts reads the Order with { id: referenceId, shopId, status: PENDING }, reloads all lines, processes them in one Prisma transaction, and conditionally changes the same Shop-scoped pending Order to DEDUCTED. A terminal failure handler changes only the matching Shop-scoped pending Order to DEDUCTION_FAILED.
+- worker-entry.ts starts the worker as a separate process and handles SIGINT/SIGTERM by closing the worker, Redis connection and Prisma client. The inspected tests do not exercise signal handling, startup failure, shutdown failure, or process-level readiness.
+- StockDeductionService validates the OrderItem against Order + Shop, MenuItem against Shop, Warehouse against Shop and (when present) Order branch, ingredient Shop ownership, and conditional stock decrement. It records an immutable deduction snapshot and movement log in the caller's transaction.
+- A concrete remaining tenant predicate gap is confirmed in StockDeductionService: Recipe is loaded with where: { menuItemId } only, despite the MenuItem already being checked against Shop. Ingredient ownership is checked later, but the Recipe itself must also be explicitly scoped to the same Shop (or a database invariant must be demonstrated and tested). This corroborates the P0 already recorded in 11.43.
+- The worker's kitchenWarehouseId comes from the queue payload. Warehouse ownership/branch checks are present in the service, but the inspected contract does not prove that the selected warehouse is the configured/authorized kitchen warehouse for that Shop. Define and test that policy rather than relying only on same-Shop membership.
+
+### 11.44.3 — Queue and worker test coverage
+
+- queue.test.ts proves lazy Redis/Queue construction and no network connection merely from importing the queue module.
+- queue.redis.integration.test.ts is conditional on REDIS_URL; it tests generic BullMQ delivery and retry behavior using a probe processor. It does not execute the production inventory worker or validate actual deduction/rollback/idempotency against PostgreSQL.
+- worker.test.ts uses mocks for BullMQ, Prisma transaction and StockDeductionService. It verifies line iteration, transaction orchestration, failure behavior and ignoring non-pending/missing Orders, but it does not prove database constraints, isolation, concurrent duplicate jobs, real rollback, or cross-Shop Recipe selection.
+- A separate stock-deduction-concurrency.integration.test.ts exists in the tree, as do warehouse/branch assignment integration tests. Their presence is noted; this audit did not execute them or establish their full scenario coverage.
+- Required additions: production-worker integration against PostgreSQL + Redis; two-Shop Recipe collision; wrong-Shop and wrong-branch warehouse; duplicate queue submissions; two workers racing the same Order; retry after transaction rollback; terminal failure persistence; worker graceful shutdown; and idempotent replay after a successful deduction.
+
+### 11.44.4 — Order and reservation service-caller findings
+
+- ordersRouter.ts wires finalizeOrder, createReservation, openShift, closeShift and applyManualDiscount to the inspected services. These routes require authentication and pass ctx.user.shopId; the local authedProcedure is not a substitute for a fine-grained action permission.
+- calculateTotals remains public and accepts caller-supplied unit prices/discounts, but in the inspected route it only calculates a preview and does not persist an Order. Keep it non-authoritative; every write path must recalculate prices/tax/discount from trusted database data.
+- ReservationService.createReservation scopes overlap detection to { shopId, tableId }, but creates the Reservation with caller-supplied tableId and customerId without first proving that either referenced record belongs to the same Shop. This is a confirmed cross-tenant relation-validation gap.
+- processNoShowJobs selects expired reservations globally by status/time, then updates each row by ID only. The updates are not conditional on the original state/time and are not Shop-scoped. Convert to conditional updateMany transitions and test concurrent scheduler execution so a newer state cannot be overwritten.
+- OrderService uses Shop-scoped Order lookups and Shop-scoped Order updates in the inspected finalize/discount paths. Its item-level discount update uses an item ID after loading the Order; retain that trusted parent-child precondition and add a regression test that the item belongs to the same loaded Order.
+- ShiftService open-shift lookup and creation are scoped by Shop + cashier; close-shift loads by Shift ID + Shop. Continue to require explicit permission checks for close/reconciliation actions rather than treating authentication and Shop context as sufficient authorization.
+
+### 11.44.5 — Raw SQL and persistence audit status
+
+- No raw-query usage was confirmed in the limited files directly inspected in this pass. The GitHub code-search attempts for $queryRaw, $executeRaw, queryRawUnsafe and executeRawUnsafe did not return usable matches; this is a search limitation, not a clean bill of health.
+- A complete raw SQL audit remains open: scan all source files and migration SQL, classify every raw query by caller, tenant predicate, parameterization, transaction boundary and authorization precondition, and review dynamic identifiers separately. Parameterized values do not automatically make dynamic table/column construction safe.
+- Prisma relation includes and nested writes also need tenant review; absence of raw SQL does not establish tenant isolation.
+
+### 11.44.6 — Updated priority list and acceptance checklist
+
+**P0**
+1. Add explicit same-Shop Recipe predicate to inventory deduction and a two-Shop database-backed regression test.
+2. Validate Reservation table and customer ownership before creation.
+3. Make no-show/expiry transitions conditional on the expected state and eligibility predicates.
+4. Verify the queue-selected warehouse is an authorized kitchen warehouse for the Order's Shop/branch.
+5. Keep all public calculation endpoints preview-only; prove no write path trusts caller prices or totals.
+
+**P1**
+- Remove redundant menuItemId/quantityOrdered queue inputs or explicitly document them as ignored.
+- Add deterministic enqueue deduplication while retaining database idempotency.
+- Establish concrete implementation and registration for IOrderQueue and inventory all job/scheduler entry points.
+- Add graceful worker shutdown/startup/readiness tests.
+- Audit every OrderService and OrderRepository caller, including ID-only helper usage, beyond the selected router path.
+- Split authentication from fine-grained permissions for reservation, shift close and discount actions.
+- Complete repository-wide raw SQL and nested-relation scans with a reproducible file inventory.
+
+**Acceptance**
+- Shop A cannot select Shop B Recipe, ingredient, warehouse, table or customer, including forged queue payloads.
+- Concurrent duplicate queue jobs deduct each OrderItem exactly once and never leave partial stock movement/snapshot state.
+- A cancelled or already-transitioned Reservation cannot be overwritten by a delayed or concurrent expiry job.
+- A public totals calculation cannot create or finalize an Order and persisted prices are always server-derived.
+- Every raw SQL occurrence has a documented parameterization, tenant boundary, transaction and caller authorization review.
+- Worker startup/shutdown is deterministic and does not leave Redis/Prisma resources open.
+
+- Documentation only: no runtime, schema, migration, API, seed or test files were changed in this section. Findings and remediations remain audit items, not implemented fixes.
+- **Phase 00 remains open.**
