@@ -32,7 +32,8 @@ export interface SalesReturnLineSnapshot {
 function allocateCumulative(total: number, quantity: number, originalQuantity: number): number {
   const numerator = BigInt(total) * BigInt(quantity);
   const denominator = BigInt(originalQuantity);
-  return Number((numerator * 2n + denominator) / (denominator * 2n));
+  const two = BigInt(2);
+  return Number((numerator * two + denominator) / (denominator * two));
 }
 
 function requireSafeInteger(value: number, label: string, allowZero = true): number {
