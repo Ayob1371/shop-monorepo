@@ -2171,3 +2171,99 @@ The following rows extend 11.40; they are not a complete all-source register:
 - The source review found stale comments in the delivery and purchasing paths; actual service/schema behavior takes precedence, and the discrepancies are explicitly recorded rather than silently treating comments as facts.
 - Documentation only. No runtime, schema, migration, API, seed or test files were changed. All remediation items remain audit recommendations, not approved implementation.
 - **Phase 00 remains open.**
+
+
+## 11.43 — Service, worker, queue and indirect data-access audit
+
+**Scope and evidence:** inspected the current branch implementations of inventory queue/router/worker/StockDeductionService and its worker/queue tests; order repository, order/reservation/shift/fraud-audit services and order router; CRM service/router; catalog and recipe services/router; commission service; delivery services; analytics service; and selected finance settlement/accounting services. The repository tree remains 651 entries / 308 source files and is not truncated. This pass follows selected call chains and background execution paths; it is not a complete review of every source file, scheduler registration, caller or database relation.
+
+### 11.43.1 — Inventory queue and worker
+
+**Verified controls**
+- `inventory.enqueueOrderDeduction` requires an authenticated context and non-null Shop ID; it checks that the referenced Order belongs to that Shop before enqueueing.
+- The queue payload includes the Shop ID from server context, not from the caller. It also includes kitchenWarehouseId, referenceId, menuItemId and quantityOrdered; the worker does not trust the payload's menuItemId/quantityOrdered for the actual deduction and reloads authoritative Order items from the database.
+- BullMQ jobs are configured with three attempts and exponential backoff; completed/failed retention is bounded.
+- Worker reloads the Order by `id + shopId + PENDING`, reads its persisted items, and processes them in one Prisma transaction. It changes the Order to DEDUCTED only after every line succeeds, with a conditional `updateMany` requiring the same Shop and PENDING status.
+- The worker's terminal-failure handler changes only the matching Shop's still-PENDING Order to DEDUCTION_FAILED.
+- `StockDeductionService` checks the OrderItem belongs to the Order and Shop; checks MenuItem and Warehouse by Shop (and branch when the Order has one); checks every recipe ingredient's Shop; uses conditional stock decrement with a sufficient-quantity predicate; and writes immutable deduction snapshots and stock movement logs in the caller's transaction.
+- Existing worker tests verify database-authoritative Order lines, all-lines-before-status-transition, and that a non-PENDING/missing Order is not deducted. Queue tests verify lazy Redis initialization and singleton queue creation.
+
+**Gaps / follow-up**
+- The worker's recipe lookup is `recipe.findFirst({ where: { menuItemId } })` after validating the MenuItem. The final relation should also be explicitly constrained to the same Shop (or supported unique ownership invariant) so the tenant guarantee does not depend on implicit relation cardinality.
+- The worker test mocks `StockDeductionService`; it does not prove real cross-Shop warehouse, recipe, ingredient, stock, duplicate-deduction or branch isolation. Add database-backed two-Shop tests for these invariants.
+- The public enqueue input accepts menuItemId and quantityOrdered but the worker intentionally ignores those fields and derives the actual lines from Order. Remove the redundant inputs or explicitly document their non-authoritative status to avoid misleading API consumers.
+- Queue jobs do not specify a deterministic `jobId` in the inspected router. Database-level idempotency/unique deduction checks are the actual duplicate-work defense; add concurrent duplicate-enqueue and worker-retry tests.
+- Worker concurrency is 5 and transaction timeout is 30 seconds; load testing and bounded retry/poison-job monitoring remain operational acceptance work.
+
+### 11.43.2 — Orders, reservations and generic repository helpers
+
+- `OrderService.finalizeOrder` and `applyDiscount` load/update Orders using both Order ID and Shop ID. Discount audit is created in the same transaction. This is a positive tenant predicate.
+- `ShiftService` opens a shift with Shop + cashier and looks up a shift by ID + Shop on close. The router still uses auth-only access rather than a dedicated shift/cash-drawer capability.
+- `ReservationService.createReservation` scopes overlap detection by Shop + tableId and stores Shop ID on the new reservation. However, it does not first prove that the referenced table and customer belong to that same Shop. The router accepts both IDs from the caller. Require same-Shop table/customer checks before creating the reservation.
+- `ReservationService.processNoShowJobs` intentionally processes reservations across Shops as a global maintenance job, but its candidate queries are global and its updates use only reservation ID. Convert the transitions to conditional updates including the expected current status (and, where practical, Shop ID from each loaded row), record affected-row counts, and test concurrent scheduler execution. The scheduler registration/cadence was not established in this pass.
+- `OrderRepository.updateOrder(id, data)` is a generic ID-only update helper. No complete caller inventory was established here. Before using it for tenant-facing operations, require Shop ID in its contract and predicate, or prove each caller performs an equivalent trusted ownership check.
+- `FraudAuditService` writes polymorphic audit records using entity type/ID and actor ID, without an explicit Shop ID in its input. This is an audit trail helper, not an authorization check. Ensure every caller supplies a server-verified entity and actor; add tenant metadata to audit records where needed for reliable Shop-level investigation.
+
+### 11.43.3 — CRM and customer/review identity
+
+- `createCustomer` creates a customer with the supplied Shop ID; however, the Prisma phone uniqueness is global per the service comment, so two independent Shops cannot register the same phone. Decide whether customer identity is global with explicit Shop-customer association or tenant-local with a compound unique key; do not leave the current constraint as an accidental business policy.
+- `submitReview` loads Product by ID only. It rejects a different non-null Shop ID, but permits a Product with null Shop ID even when a Shop context is supplied. It then creates a Review with caller-provided customerId and the Shop ID, without verifying that the customer is associated with that Shop. Review ownership/eligibility must validate both Product and Customer under one explicit tenant/customer identity policy.
+- `earnPoints(customerId, points, orderId)` has no Shop parameter, looks up Customer by ID only, and accepts an orderId without verifying that it belongs to the same Shop/customer or is paid/completed. The inspected CRM router exposes createCustomer and submitReview but no earnPoints route; reachability through other callers was not established. Treat the service method as unsafe for production use until a trusted paid-order/customer/Shop contract and idempotency are enforced.
+- CRM routes use the shared auth-only `protectedProcedure`; add explicit CRM capabilities and verified customer identity/Shop association before exposing sensitive customer operations.
+
+### 11.43.4 — Catalog and recipe read/write paths
+
+- `CatalogService.createProduct` accepts nullable Shop ID and resolves Category by ID only; it does not prove Category ownership or an approved global-category policy. It creates Product and Variants with the supplied nullable Shop ID.
+- `CatalogService.getProductById` uses `shopId ?? undefined`; a null Shop context removes the tenant predicate and permits a global ID lookup. Tenant-facing callers must fail closed on missing Shop ID, not convert it into an unscoped query.
+- `RecipeService.getRecipeDetails(recipeId)` reads a Recipe by ID only. `getRecipeForVariant` loads Variant by ID and only rejects a Shop mismatch when shopId is truthy, so null Shop context is not fail-closed. Both are unsafe as tenant-facing service contracts without mandatory Shop ID and resource ownership predicates.
+- `RecipeService.updateRecipe` is materially stronger: it requires a non-null Shop ID, checks Variant Shop, checks the Recipe's menu item under that Shop, validates every Ingredient ID under that Shop, and uses compare-and-swap on currentRevisionId.
+- Earlier stock-deduction findings remain: the active recipe/revision and nested relations should be constrained to the verified Shop as well as their validated parent IDs.
+
+### 11.43.5 — Commission settlement and accounting integrations
+
+- `CommissionService.processOrderPayment` reads the Order and explicitly compares its Shop ID with the requested Shop; requires COMPLETED status; loads Shop and Shop owner; and loads chart accounts under that Shop. The settlement and wallet increment are in one database transaction.
+- Its duplicate-settlement lookup searches `journalVoucher` by `reference: orderId` and POSTED status **without Shop ID**, although the created voucher includes Shop ID. This can cause one Shop's voucher to block another Shop's settlement for a coincident reference, and it weakens tenant isolation of the idempotency check. Add Shop ID to the lookup and enforce a tenant-scoped unique idempotency key.
+- The existence check and subsequent wallet increment/voucher creation need concurrency tests. The inspected code does not show a conditional idempotency claim before incrementing the owner wallet. Verify that concurrent settlement calls cannot increment the wallet twice.
+- The service increments a global User wallet for the Shop owner. Confirm this is an intentional platform-level payable balance and that wallet ledger entries, currency, Shop attribution, reconciliation and withdrawal authorization are separately enforced.
+- `OrderSaleAccountingService` reads a DomainEvent by ID and checks the event payload's Shop ID against the requested Shop before resolving per-Shop chart mappings. Keep this payload check, and additionally verify the persisted event's own Shop ID (if present) equals the requested Shop rather than treating JSON payload as the only tenant proof.
+- Payment/refund settlement services inspected here validate Payment/Refund, Order, FinancialAccount and chart-account Shop relationships before creating accounting vouchers. Preserve those explicit nested ownership checks in regression tests.
+
+### 11.43.6 — Analytics and finance service contracts
+
+- `AnalyticsService.getSalesAnalytics` and `getShiftPerformance` require Shop ID and use it in primary queries. `getTopProducts` accepts optional Shop ID and omits the filter when absent; the inspected router supplies Shop ID, but the service contract itself is unsafe for reuse without it. Make Shop ID mandatory and ensure product joins/lookup cannot expose unrelated tenant data.
+- Financial account list/create/deactivate operations inspected use Shop ID predicates and verify the linked chart account belongs to the same Shop. Keep foreign-account negative tests.
+- Shop accounting mappings and settings use Shop ID in reads, writes and unique upserts. Sales-return request operations inspected use Shop-scoped Order, return, OrderItem and event relations, with idempotency and quantity checks. Continue reviewing the uninspected later portions of the 485-line sales-return service and all callers before declaring it complete.
+- Broad finance permissions and missing fine-grained capabilities remain as recorded in 11.42; service tenant predicates do not replace action authorization.
+
+### 11.43.7 — Expanded risk register
+
+**P0**
+1. Fail closed on null Shop ID in CatalogService and RecipeService read paths; remove optional-Shop query behavior from tenant-facing service contracts.
+2. Enforce same-Shop ownership for reservation table/customer IDs and CRM review customer/product IDs.
+3. Make CRM points accrual require a verified, completed/paid Order belonging to the same Shop and Customer, plus idempotency; do not expose the current unscoped method.
+4. Add Shop ID to commission duplicate-settlement lookup and make settlement idempotency concurrency-safe before wallet increments.
+5. Make recipe selection in stock deduction explicitly tenant-safe and add database-backed two-Shop worker tests.
+
+**P1**
+- Make analytics Shop ID mandatory at service boundary.
+- Resolve global-vs-tenant customer identity and Supplier policy; do not treat global unique phone as an accidental final design.
+- Convert global reservation expiry transitions into conditional state updates and prove scheduler concurrency safety.
+- Replace or constrain ID-only OrderRepository update helper; inventory all callers.
+- Add Shop attribution and caller verification to polymorphic fraud/audit events.
+- Verify DomainEvent persisted Shop ID in addition to payload Shop ID.
+- Remove redundant untrusted inventory queue inputs or document that persisted Order items are authoritative.
+- Add deterministic queue deduplication where appropriate, while retaining database idempotency as the source of truth.
+
+### 11.43.8 — Acceptance tests and coverage boundary
+
+- Two-Shop tests: null Shop context cannot read Product/Recipe; Shop A cannot use Shop B table/customer/product/variant/recipe/ingredient/warehouse/order/payment/refund/account references.
+- Inventory worker: forged queue Shop/warehouse IDs fail; worker reloads Order items; duplicate jobs do not double-deduct; insufficient stock rolls back all deductions and snapshots; branch warehouse mismatch fails.
+- Reservation: foreign table/customer IDs fail; concurrent no-show/expiry jobs transition each reservation once and never overwrite a newer state.
+- CRM: review requires a Shop-associated customer and same-Shop Product; loyalty accrual requires the verified paid/completed Order and is idempotent.
+- Commission: concurrent calls for one Order create one settlement and one wallet credit; identical order references in different Shops do not collide.
+- Analytics: service calls without Shop ID fail closed; aggregates cannot include another Shop's data.
+- Repository helper: every ID-only update caller is enumerated and either converted to Shop-scoped update or proven to have a trusted ownership precondition.
+- The inspected inventory worker tests are orchestration mocks, not full database integration tests. Existing queue integration tests were not run in this audit.
+- This pass inspected the listed service/worker call chains only. It did not enumerate all 308 source files, all scheduler registrations, every service caller, every raw SQL statement, every nested relation, or all background jobs.
+- Documentation only. No runtime, schema, migration, API, seed or test files were changed. Remediation remains proposed, not implemented.
+- **Phase 00 remains open.**
