@@ -402,3 +402,73 @@ These controls are valuable but do not repair the missing host-to-membership che
 #### H) Scope and next audit work
 
 This inspection found multiple high-risk routes in the ARAM router, but did not change production code. POS and kitchen tenant filters are materially better than several global administrative/public routes; they still need action-specific permission enforcement. Next, inspect the seed files, environment/configuration, migration history and all remaining UI adapters for demo/local fallbacks, then consolidate the final Phase 00 gap matrix. Do not start new product feature implementation until that inventory is complete.
+
+
+### 11.20 Seed, environment, test-surface and UI demo-data audit
+
+Audit baseline: `a5bbdf2443bda516f3cb8f6a1fe798ecadcead62`. Inspected the tracked root seed, environment example, local Compose file, root/database package scripts, Vitest configuration, Next config, relevant UI adapters and the POS/kitchen/shift/admin entry components. This is a repository inspection only; no environment secret values or production data were accessed.
+
+#### A) Seed data and migration safety
+
+- Root `seed.ts` creates fixed IDs for a unit of measure, chicken ingredient, menu item and recipe. It includes a literal `shopId: "seed-shop-id"` for Ingredient, while the MenuItem creation omits shopId; the recipe is attached by menuItemId. This does not form a coherent tenant-owned demo dataset and can fail FK/tenant invariants or create globally visible legacy records depending on schema constraints.
+- Seed upserts use empty `update: {}`, so rerunning does not reconcile changed seed values or repair an existing partial dataset.
+- Root package scripts and `packages/database/package.json` do not expose a documented seed command. No explicit `prisma.seed` configuration was found in the inspected package manifests. Confirm whether the root seed is intentionally dormant; do not wire it into production migration/deploy automatically.
+- The root seed uses production-shaped Prisma models and stable IDs but does not check an explicit development/test environment. If executed against the wrong DATABASE_URL, it can write into the wrong database. Add a fail-closed environment guard, require an explicit opt-in flag and tenant fixture, and separate development/test seeds from production bootstrap.
+- Global UOM seed may be valid shared reference data, but its global ownership and lifecycle should be explicit; tenant-owned Ingredient/MenuItem/Recipe rows must be created under one real fixture Shop and linked consistently.
+
+#### B) Environment and local runtime
+
+- The tracked `.env.local-runtime.example` explicitly labels its values local-only and uses loopback-bound PostgreSQL/Redis ports from `docker-compose.local-runtime.yml`. This is a useful local safety baseline.
+- The example contains a static development JWT secret and database password. These are acceptable only as disposable local examples; never reuse them in shared environments. Startup should reject known example/default values outside development.
+- Compose publishes PostgreSQL and Redis only on `127.0.0.1`, with health checks and persistent named volumes. This reduces accidental network exposure for the local profile.
+- `.gitignore` excludes `.env` and `.env.local`; the tree scan found the local-runtime example but no tracked real `.env` file, private key or PEM credential. This is not a proof that no secret has ever appeared in Git history or in external deployment settings; run secret scanning/history review before release.
+- The local Compose profile is not a production deployment specification: no production TLS/reverse proxy, backups/restore, secret manager, resource limits, network segmentation, monitoring or disaster-recovery policy is defined here.
+- Root `dev` starts the web process on `0.0.0.0`; `dev:local` binds to loopback. Keep the distinction documented and do not expose the generic development server directly to the public internet.
+
+#### C) Test coverage and CI blind spots
+
+- `vitest.config.ts` includes only `modules/**/__tests__/**/*.test.ts`; app/UI tests, route-level integration tests and end-to-end browser tests are not included by the default `pnpm test` command.
+- Current CI runs dependency install, Prisma generate, clean PostgreSQL migrations, TypeScript typecheck and Vitest unit tests. It does not run Next production build, lint, browser tests, live Redis worker integration or multi-tenant HTTP/tRPC integration suites.
+- Root script `lint` uses `next lint` while the repository uses Next 16; verify compatibility and replace with the supported ESLint command/config as a separate task rather than assuming lint currently runs.
+- The seed, environment and UI findings below are not covered by the current CI test surface. Add CI checks for seed environment guards, no-demo production mode, tenant fixtures and the build/lint commands.
+
+#### D) UI adapters and visible demo/local state
+
+| UI area | Current implementation observed | Production readiness |
+|---|---|---|
+| Home menu | `useMenuItems` requests `aram.menu.list` but initializes from `MENU_ITEMS`; on error it silently retains local demo data. | Must show loading/error and explicit LIVE/DEMO state; never silently present fallback catalog as live. |
+| POS | `PosView` unconditionally calls `seedDemoSessions` and `seedDemoHolds` after mount. POS order store contains demo seed data and mock audit badges. | Demo fixtures are part of normal component startup; disable behind explicit demo/dev flag and isolate from live order state. |
+| Kitchen | Kitchen store contains demo tickets and the board exposes a simulate/refresh action; server board polling silently tolerates errors. | Add source state and separate simulation controls; on server failure do not make mock tickets look live. |
+| Shifts | `ShiftsView` unconditionally calls `seedDemoShifts`; local open/close/reconciliation state is used by the visible shift screen. | Must use live shift APIs as the sole production source and block local-only close confirmations from appearing authoritative. |
+| Admin dashboard | `AdminView` calls `seedAdminDemo`; its KPIs derive from local POS/session/hold stores and purchase data is documented as mock seed. | Revenue, margin, purchase and order KPIs must be hidden or clearly labeled DEMO until backed by tenant-scoped server queries. |
+| Orders | Guest order store persists in localStorage and tracking timers can be accelerated with a demo query parameter. | Keep simulation explicit and prevent local status from being confused with authoritative server order state. |
+| Receipt | API tries live `aram.receipt.byOrder`, then silently falls back to local order history; data type has LIVE/LOCAL source but UI source indicator needs confirmation. | Require visible source and avoid presenting locally synthesized tax/amount-unit values as a fiscal receipt. |
+| Reservation | `useSpaces` starts with curated local defaults and fetches server rows afterward; reservation holds remain a local mock store. | Clearly separate public descriptive defaults from real reservations; do not represent local holds as confirmed bookings. |
+| Club | LocalStorage member/spin/coupon fallbacks; demo coupon can return success-like discount when server fails; ratings may show local demo data. | Must fail closed for reward, discount and points; no client-only success on production checkout. |
+| Support | On API failure, tickets are stored locally; live and local tickets are combined in the returned list. | Label local drafts distinctly; do not claim a ticket has reached support until server acknowledges it. |
+| Warehouse | UI adapter calls live overview/ingredients and movement endpoints; backend tenant/warehouse scope gaps are recorded in 11.19. | Do not enable live inventory actions until server scope and movement integrity are fixed. |
+| Accounting | Main view uses real finance tRPC queries/mutations and surfaces query/mutation errors; no equivalent demo fallback was found in the inspected view. | Stronger source posture; still depends on finance authorization and lifecycle gaps from 11.15/11.18. |
+
+#### E) Recommended production data-source contract
+
+1. Every data adapter must expose an explicit source state: `LIVE`, `DEMO`, `LOCAL_DRAFT`, `OFFLINE_CACHED` or `ERROR`; source must be visible wherever the user could make an operational or financial decision.
+2. Demo data may only load when an explicit development/demo configuration is enabled by the server, not merely because a request failed.
+3. Production mutations for payment, discount, stock movement, order completion, shift close, loyalty, coupon and support submission must fail closed when the server is unavailable. Local draft is allowed only for explicitly offline-safe workflows and must remain unconfirmed until server reconciliation.
+4. Financial and inventory dashboards must never compute business KPIs from demo stores or local browser state. Empty/unknown is safer than fabricated precision.
+5. The production tenant identity must be resolved by trusted server context; client localStorage, phone number, route params and browser-only state are not tenant authorization.
+
+#### F) Phase 00 remaining checklist update
+
+Completed:
+- Full static inspection of the ARAM router and high-risk public/admin/warehouse paths (11.19).
+- Root seed, local environment example, Compose profile, package scripts, test include pattern and Next config inspected.
+- Main operational UI adapters for Home, POS, Kitchen, Shifts, Admin, Orders, Receipt, Reservation, Club, Support, Warehouse and Accounting inspected for live/demo/local behavior.
+
+Still outstanding:
+- Inspect all remaining page-level UI routes and adapters not included in the targeted sample, including auth/session, customer cart/checkout, delivery, reservation write flow, printing, staff settings and reports.
+- Inspect every Prisma migration and seed/bootstrap entrypoint for tenant ownership, destructive behavior and production guards.
+- Verify deployment secrets policy, backups, restore drills, TLS, logging/monitoring and production runtime topology; repository templates alone cannot prove deployment safety.
+- Add a complete UI route × data source × permission × tenant matrix and finalize the product capability matrix.
+- Run or add build/lint and targeted integration tests; current CI success does not cover these areas.
+
+No production code, database schema, credentials or seed execution were changed by this audit. Continue Phase 00 inventory before feature implementation.
