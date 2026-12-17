@@ -607,6 +607,7 @@ export class FinanceService {
       SALES_RETURNS: 'REVENUE', TAX_PAYABLE: 'LIABILITY',
     };
     const totals = new Map<string, Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>>();
+    const usedAccountIds = new Set<string>();
     for (const role of roles) {
       const mapping = byRole.get(role);
       if (!mapping) {
@@ -620,9 +621,10 @@ export class FinanceService {
           account.type !== expectedTypes[role]) {
         throw new DomainError(`Sales report account mapping is invalid for role: ${role}.`, 'ACCOUNTING_MAPPING_STALE');
       }
-      if ([...totals.values()].some(branchTotals => branchTotals.has(account.id))) {
+      if (usedAccountIds.has(account.id)) {
         throw new DomainError('Sales report roles must use separate ledger accounts.', 'SALES_REPORT_MAPPING_COLLISION');
       }
+      usedAccountIds.add(account.id);
       const perBranch = new Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>();
       for (const entry of account.ledgerEntries) {
         const branchId = entry.voucher.branchId;
