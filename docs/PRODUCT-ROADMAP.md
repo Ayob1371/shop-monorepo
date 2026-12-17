@@ -1205,3 +1205,55 @@ Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly i
 - Only after decisions are approved, write the schema/migration plan and populated-database fixture. Then implement exact membership enforcement and failing-before/passing-after tests.
 
 **Impact assessment:** the change is broader than replacing `user.shops` with a join model. It affects global role semantics, warehouse and section scope, session claims, impersonation, owner lifecycle and client route guards. Therefore the next work remains design/impact inventory, not a blind Prisma migration. Phase 00 remains open; no implementation is approved by this audit section.
+
+
+### 11.31 — Tenant-membership consumers: ARAM, staff administration and domain routers
+
+**Audit baseline:** `7b3336d63e150f910922bc74545fcc1e5e14ba7f`. Read-only inspection of `server/router.ts`, `server/aram/aramRouter.ts` (1,741 lines), inventory/purchasing/CRM/delivery/payments routers and selected services, finance routers, and the staff UI data adapter. This is a focused call-site pass, not an exhaustive repository-wide search. No runtime, schema, migration or test files changed.
+
+#### A) ARAM section gates and role-derived access
+
+1. The ARAM-local `requirePermission(permission)` wraps `authedProcedure`, reads `ctx.user.role`, and evaluates `getRolePermissions(role)`. This duplicates the global role→permission policy rather than using a tenant-effective membership capability. Its `MANAGE_USERS`, generic `READ/WRITE`, `INVENTORY_READ` and `INVENTORY_ADJUST` gates inherit the same global-role dependency.
+2. `OPS_STAFF` and `sectionGate` use the global `ctx.user.role`; `hasSection` separately reads `User.sections`, `sectionsManaged` and `active` by user ID. Default section access is hard-coded by global role. Thus the operational gate combines global account role with global user-level section assignments, not ShopMembership-scoped grants.
+3. A user who works in multiple Shops cannot currently express different section grants per Shop through these fields. The future adapter must resolve effective section capabilities for the selected Shop and preserve the account-level `active` check separately from membership status.
+4. Several operational ARAM reads and mutations do explicitly scope Orders/MenuItems/Shifts/Warehouses using `ctx.user.shopId` (including kitchen board/transitions, POS catalog/order creation, payment marking, manual discounts, completion and shifts). These are useful tenant predicates, but their safety still depends on the unresolved Host→Shop membership validation in core context. Audit events in these paths record the actor user ID.
+
+#### B) Staff administration remains global-user administration
+
+1. `staff.list`, `staff.customers`, `staff.loginAudit` and `staff.activity` query users/audits without a selected-Shop predicate. `staff.list` includes global `warehouseIds`, `sections` and `sectionsManaged`.
+2. `staff.create` creates a global User with a global SystemRole and no Shop membership assignment. Its mobile uniqueness check is global.
+3. `resetPassword`, `update`, `setAccess` and `setActive` target a User by ID alone; they do not prove that the target belongs to the caller's Shop. `remove` also targets a global User; it blocks Shop owners but its “last manager” count is global, not per Shop.
+4. `setAccess` writes global `User.sections` / `sectionsManaged`; `setActive` writes global account `active` and increments `tokenVersion`. These have different intended semantics and must not be collapsed into membership status.
+5. `activity` joins audit rows using user ID and mobile/email keys and returns user-wide counts. `loginAudit` is a global login history. A Shop-scoped staff console will need explicit policy for global identity/security data versus Shop-specific work activity.
+6. The staff UI adapter calls these ARAM endpoints and exposes global SystemRole names plus global section assignments. It is a client projection, not an independent authorization boundary.
+
+#### C) Domain router comparison
+
+| Area | Observed request gate and tenant handling | Membership migration impact |
+|---|---|---|
+| Inventory | `protectedProcedure`; requires `ctx.user.shopId`; checks reference Order by both ID and shopId before enqueue; status lookup is also Shop-filtered. | Replace authentication-only gate with tenant membership + inventory capability; retain resource predicates. |
+| Purchasing | `protectedProcedure`; requires shopId. Purchase service validates Warehouse and Ingredient ownership against shopId. Supplier model is explicitly global/no shopId; purchase invoice number lookup is global unique. | Define supplier tenancy/shared-catalog policy; apply tenant capability; review global invoice-number namespace. |
+| CRM | `protectedProcedure`; requires shopId for createCustomer/review. Customer is created with shopId; review product ownership permits nullable product.shopId. | Tenant permission required; reconcile schema's composite customer uniqueness with stale service comment claiming global phone uniqueness; Review has no shopId in the inspected service comment/schema audit. |
+| Delivery | Uses a module-local `authedProcedure`; validates presence of shopId. Router comment says updateRadius still needs Shop-scoped config and a dedicated DELIVERY_MANAGE permission. | Add membership-derived delivery capability; verify service config ownership and decide legacy/global config handling. |
+| Payments | Uses fine-grained `scopedProcedure` permissions (`payments:create`, `payments:refund`, `payments:read`) and passes required shopId into service methods. Service queries Payment/Refund/TreasuryMovement/Order with shopId predicates in inspected flows. | Preserve fine-grained capabilities but resolve them from active membership, not global User.role; retain Shop predicates and test direct service calls. |
+| Finance | Uses `scopedProcedure` for finance read/manage operations and passes required shopId into service methods. | Tenant-effective finance permissions needed; later split high-impact actions such as post/reverse/period close from generic manage if the permission model requires it. |
+| Financial accounts / mappings | Uses scoped finance read/manage and Shop-bound service calls. | Same membership-derived finance capability dependency. |
+
+#### D) Specific design and consistency issues to carry forward
+
+- Global staff mutations are a major migration blocker: changing only context.role will not scope target User records, staff lists, section assignments, manager-count invariants or audit views.
+- Decide whether staff membership is created by invitation/activation within a Shop, whether one User can hold different tenant roles, and how an owner/manager can manage only memberships in the active Shop.
+- Keep account disable (`User.active`), per-Shop membership status, and section/warehouse grants as three distinct policy dimensions.
+- Keep platform support/admin operations separate from tenant staff management. The current ARAM `MANAGE_USERS` gate is global-role-derived and cannot itself authorize cross-Shop administration.
+- Purchasing Supplier and invoice-number namespace, CRM Customer phone uniqueness/comment drift, and nullable Product ownership require explicit domain decisions before a tenant migration.
+- Delivery's local tRPC wrapper and mixed module packaging should be checked against the shared core context; this pass confirms the router requires shopId but does not establish membership validation inside the module.
+
+#### E) Next audit gates
+
+1. Inspect the remaining ARAM public endpoints and the exact `KITCHEN_GATE` / `POS_GATE` declarations against the earlier public-data disclosure findings; this section only records their role/section and tenant dependencies.
+2. Inspect inventory worker/queue and warehouse movement services for direct service entry points and tenant ownership checks; router checks alone are insufficient.
+3. Inspect delivery module's local `trpc.ts` and service constructors to establish whether it shares core context and how legacy config rows are selected.
+4. Build a complete inventory of all `prisma.user` and `ctx.user` identity/role/section/warehouse call sites from the branch tree, then map each to a future membership-aware adapter.
+5. Do not implement schema changes until role representation, staff lifecycle, global-vs-tenant customer/supplier identity, and platform-admin boundaries are approved.
+
+**Impact assessment:** tenant membership changes the meaning of ARAM staff management and operational section gates, not merely the authentication context. Finance and payments already have stronger explicit Shop-scoped service contracts, while inventory/purchasing/CRM/delivery still rely on authentication-only procedures plus varying Shop predicates. Phase 00 remains an audit/design phase; no implementation is approved by this section.
