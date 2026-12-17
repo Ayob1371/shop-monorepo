@@ -1257,3 +1257,43 @@ Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly i
 5. Do not implement schema changes until role representation, staff lifecycle, global-vs-tenant customer/supplier identity, and platform-admin boundaries are approved.
 
 **Impact assessment:** tenant membership changes the meaning of ARAM staff management and operational section gates, not merely the authentication context. Finance and payments already have stronger explicit Shop-scoped service contracts, while inventory/purchasing/CRM/delivery still rely on authentication-only procedures plus varying Shop predicates. Phase 00 remains an audit/design phase; no implementation is approved by this section.
+
+
+### 11.32 — Inventory worker, queue lifecycle and remaining ARAM warehouse tenant gaps
+
+**Audit baseline:** `2d16c0334f9221d9e795bc7c2c2b79f41a2e9768`. Read-only inspection of `modules/inventory/router.ts`, `queue.ts`, `worker.ts`, `StockDeductionService.ts`, `worker-entry.ts`, Delivery router/services, and ARAM warehouse procedures. No runtime, schema, migration or test files changed.
+
+#### A) Inventory API and asynchronous worker
+
+1. Both inventory router endpoints use core `protectedProcedure`, which is authentication-only in the current core implementation; they require `ctx.user.shopId` and scope the referenced Order by both ID and Shop. This is a useful resource check, but it is not a substitute for a membership-derived inventory permission.
+2. The enqueue API places the validated context `shopId` into the BullMQ job payload. It configures three attempts and exponential backoff. Queue/Redis connection creation is lazy; importing the router does not open a network connection. The queue module defaults to localhost Redis when `REDIS_URL` is absent, so deployment configuration still must fail safely rather than silently relying on a local Redis instance.
+3. Worker processing reloads the authoritative Order from the database using `id + shopId + status=PENDING`; it does not trust order lines from the queue payload. It processes all order items inside one Prisma transaction and marks the order DEDUCTED only after all item deductions complete.
+4. Worker error handling distinguishes business errors (insufficient stock, missing recipe, invalid quantity and explicit unrecoverable errors) from retryable system errors. After terminal failure it updates only the matching `id + shopId + PENDING` Order to DEDUCTION_FAILED. Concurrent duplicate P2002 is treated as retryable, with the intended retry observing the completed state.
+5. `StockDeductionService` verifies OrderItem through its parent Order Shop, verifies MenuItem by `id + shopId`, verifies Warehouse by `id + shopId` and optional branch, checks recipe ingredient ownership against the same Shop, and updates Stock with `ingredientId + warehouseId + shopId` and sufficient quantity. Deduction snapshot and movement writes occur in the caller's transaction.
+6. The inspected worker and service paths therefore have stronger internal tenant predicates than the router's authentication gate alone. The worker is a trusted internal process, not a user authorization boundary; the queue producer and payload provenance remain important. Direct invocation tests should verify that a forged/mismatched Shop or Warehouse cannot produce cross-tenant stock movement.
+7. Worker concurrency is five and lock duration is 60 seconds; transaction timeout is 30 seconds. Operational review should test long-running deductions, lock expiry, duplicate delivery, worker crash/restart and terminal failure state consistency.
+
+#### B) ARAM warehouse operations remain a high-priority tenant boundary
+
+1. `warehouse.overview` is behind `INV_GATE` but its Stock, StockMovementLog and Warehouse queries have no `shopId` predicate. It returns warehouse names, ingredient quantities, average costs and recent movement references across the rows selected by the global query.
+2. `warehouse.move` looks up Stock by `ingredientId + warehouseId` without verifying that the Ingredient and Warehouse belong to `ctx.user.shopId`. Existing Stock is updated by record ID. New Stock uses `ctx.user.shopId ?? 'aram-main'`, which is an unsafe fixed-tenant fallback and can create a row outside the authenticated Shop context.
+3. `TRANSFER` is currently treated as a negative movement exactly like OUT/WASTE; the inspected procedure does not perform a paired source/destination transfer or atomic two-warehouse movement. This is a domain correctness issue in addition to tenant isolation.
+4. These findings are consistent with the earlier ARAM operational audit; this pass reconfirms the exact warehouse query and write behavior. Do not run these mutations as a test against shared data.
+
+#### C) Delivery tenant configuration clarification
+
+1. Delivery's local `trpc.ts` re-exports core router/publicProcedure and aliases `authedProcedure = protectedProcedure`; it shares the core request context rather than defining a separate identity context.
+2. The router's `validateLocation` and `updateRadius` endpoints only require authentication plus a non-null `ctx.user.shopId`. There is no dedicated delivery permission in this router.
+3. The current `DeliveryZoneService` does filter DeliveryConfig by `shopId` for reads and updates, and creates new config with the supplied Shop ID. This corrects the earlier uncertainty: the inspected service is tenant-filtered, although the router remains authentication-only and the source comment about DeliveryConfig lacking shopId is stale relative to the service/schema behavior.
+4. The service is constructed with Prisma at module scope and accepts Shop ID as an argument. Any future direct service entry point must preserve that explicit Shop ID contract.
+
+#### D) Decisions and next checks
+
+- Keep queue payload Shop ID as an immutable producer-derived scope, but validate the order/warehouse/item ownership again inside the worker transaction (already partly implemented).
+- Add negative tests for cross-Shop order, menu item, ingredient, warehouse and stock; duplicate jobs; worker retries; terminal failure; and concurrent stock depletion.
+- Replace ARAM warehouse procedures with Shop-scoped queries and atomic transfer semantics only after the inventory permission and transfer domain contracts are approved.
+- Remove the `aram-main` fallback; missing Shop context must fail closed.
+- Reconcile Redis configuration/health behavior so production cannot accidentally fall back to localhost.
+- Inspect remaining ARAM stock, ingredient and movement mutations plus all worker entry points before calling the inventory tenant audit complete.
+
+**Impact assessment:** the dedicated inventory worker/service path has explicit Shop predicates across the key deduction lineage, while the legacy ARAM warehouse screen still exposes global reads and cross-tenant write risk. Delivery uses shared core context and Shop-filtered configuration service, but currently grants access based on authentication rather than a delivery-specific capability. Phase 00 remains open; no implementation is authorized by this audit entry.
