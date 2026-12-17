@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { DomainError } from '../domain/errors';
+import { calculateSalesReturnLineSnapshot } from './sales-return-line-snapshot';
 
 export type SalesReturnRequestLineInput = {
   orderItemId: string;
@@ -206,9 +207,124 @@ export class SalesReturnRequestService {
         throw new DomainError('Only requested returns can be approved.', 'SALES_RETURN_INVALID_TRANSITION');
       }
 
+      // Snapshot every approved line from the immutable source sale evidence.
+      // Requested quantities have already been reserved; only approved/received
+      // returns participate in cumulative monetary allocation.
+      const orderItems = await tx.orderItem.findMany({
+        where: {
+          orderId: current.orderId,
+          id: { in: current.lines.map((line) => line.orderItemId) },
+          order: { is: { shopId } },
+        },
+        select: {
+          id: true,
+          quantity: true,
+          unitPrice: true,
+          discount: true,
+          taxCode: true,
+          taxRate: true,
+          subtotalAmount: true,
+          taxAmount: true,
+          totalAmount: true,
+        },
+      });
+      const sourceById = new Map(orderItems.map((item) => [item.id, item]));
+      if (sourceById.size !== current.lines.length) {
+        throw new DomainError('Original sale lines could not be verified for this return.', 'SALES_RETURN_SOURCE_LINE_MISSING');
+      }
+
+      const priorLines = await tx.salesReturnLine.findMany({
+        where: {
+          shopId,
+          orderId: current.orderId,
+          orderItemId: { in: current.lines.map((line) => line.orderItemId) },
+          salesReturn: {
+            shopId,
+            orderId: current.orderId,
+            status: { in: ['APPROVED', 'RECEIVED'] },
+            id: { not: salesReturnId },
+          },
+        },
+        select: {
+          orderItemId: true,
+          quantity: true,
+          discountAmount: true,
+          subtotalAmount: true,
+          taxAmount: true,
+          totalAmount: true,
+        },
+      });
+      const priorByItem = new Map<string, typeof priorLines>();
+      for (const prior of priorLines) {
+        const bucket = priorByItem.get(prior.orderItemId) ?? [];
+        bucket.push(prior);
+        priorByItem.set(prior.orderItemId, bucket);
+      }
+
+      const snapshots = current.lines.map((line) => {
+        const original = sourceById.get(line.orderItemId)!;
+        if (original.subtotalAmount === null || original.taxCode === null ||
+            original.taxRate === null || original.taxAmount === null ||
+            original.totalAmount === null) {
+          throw new DomainError(
+            'Original sale line is missing verified price, discount, or tax evidence.',
+            'SALES_RETURN_SOURCE_SNAPSHOT_INCOMPLETE',
+          );
+        }
+        try {
+          const snapshot = calculateSalesReturnLineSnapshot({
+            original: {
+              quantity: original.quantity,
+              unitPrice: original.unitPrice.toNumber(),
+              discountAmount: original.discount.toNumber(),
+              subtotalAmount: original.subtotalAmount.toNumber(),
+              taxCode: original.taxCode,
+              taxRate: original.taxRate.toString(),
+              taxAmount: original.taxAmount.toNumber(),
+              totalAmount: original.totalAmount.toNumber(),
+            },
+            returnQuantity: line.quantity,
+            priorReturns: (priorByItem.get(line.orderItemId) ?? []).map((prior) => ({
+              quantity: prior.quantity,
+              discountAmount: prior.discountAmount?.toNumber() ?? null,
+              subtotalAmount: prior.subtotalAmount?.toNumber() ?? null,
+              taxAmount: prior.taxAmount?.toNumber() ?? null,
+              totalAmount: prior.totalAmount?.toNumber() ?? null,
+            })),
+          });
+          return { orderItemId: line.orderItemId, ...snapshot };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Original sale evidence is invalid.';
+          throw new DomainError(message, 'SALES_RETURN_SOURCE_SNAPSHOT_INVALID');
+        }
+      });
+
+      let returnTotal = 0;
+      for (const snapshot of snapshots) {
+        returnTotal += snapshot.totalAmount;
+        if (!Number.isSafeInteger(returnTotal)) {
+          throw new DomainError('Return total exceeds the supported integer amount range.', 'SALES_RETURN_AMOUNT_OVERFLOW');
+        }
+        const updatedLine = await tx.salesReturnLine.updateMany({
+          where: { shopId, salesReturnId, orderItemId: snapshot.orderItemId },
+          data: {
+            unitPrice: snapshot.unitPrice,
+            discountAmount: snapshot.discountAmount,
+            subtotalAmount: snapshot.subtotalAmount,
+            taxCode: snapshot.taxCode,
+            taxRate: snapshot.taxRate,
+            taxAmount: snapshot.taxAmount,
+            totalAmount: snapshot.totalAmount,
+          },
+        });
+        if (updatedLine.count !== 1) {
+          throw new DomainError('A return line changed while its financial snapshot was being saved.', 'SALES_RETURN_LINE_SNAPSHOT_CONFLICT');
+        }
+      }
+
       const changed = await tx.salesReturn.updateMany({
         where: { id: salesReturnId, shopId, status: 'REQUESTED' },
-        data: { status: 'APPROVED', acceptedAt: new Date() },
+        data: { status: 'APPROVED', acceptedAt: new Date(), totalAmount: returnTotal },
       });
       if (changed.count !== 1) {
         throw new DomainError('The return request changed concurrently; reload and retry.', 'SALES_RETURN_CONCURRENCY_CONFLICT');
@@ -232,11 +348,19 @@ export class SalesReturnRequestService {
             approvedBy: userId,
             currencyCode: approved.currencyCode,
             amountUnit: approved.amountUnit,
-            // This is an operational approval only; no credit-note values,
-            // tax reversal, refund, or inventory movement are inferred here.
+            // These values are copied from verified original-sale evidence;
+            // this event still does not trigger a refund or inventory movement.
+            totalAmount: approved.totalAmount?.toString() ?? null,
             lines: approved.lines.map((line) => ({
               orderItemId: line.orderItemId,
               quantity: line.quantity,
+              unitPrice: line.unitPrice?.toString() ?? null,
+              discountAmount: line.discountAmount?.toString() ?? null,
+              subtotalAmount: line.subtotalAmount?.toString() ?? null,
+              taxCode: line.taxCode,
+              taxRate: line.taxRate?.toString() ?? null,
+              taxAmount: line.taxAmount?.toString() ?? null,
+              totalAmount: line.totalAmount?.toString() ?? null,
             })),
           },
           timestamp: new Date(),
