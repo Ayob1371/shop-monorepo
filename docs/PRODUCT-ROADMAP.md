@@ -568,3 +568,84 @@ Still outstanding:
 - Run or add production build/lint and UI/E2E coverage not present in the current CI workflow.
 
 **Phase 00 remains open.** No production schema or application code was changed by this migration audit; only this roadmap document is being updated. Do not resume product feature implementation until the remaining inventory and release-readiness evidence are complete.
+
+
+### 11.22 Remaining UI routes and adapters: auth/session, checkout, delivery, reservation, print and staff
+
+Audit baseline: `cdefce0643cbfd48397b9471f8eff6c303638c62`. Inspected the remaining route guards/session transport, customer cart/checkout/order history, GPS address adapter, dine-in holds and table registry, reservation booking sheet, staff API adapter/view, print gallery, delivery rating, accounting/dashboard/print page entrypoints and admin analytics data. This was a static source review; no live customer data or production mutation was performed.
+
+#### A) Authentication and route protection
+
+1. The auth transport stores the token through `tokenStore`, hydrates the user through `auth.me`, clears an unauthorized token and models checking/authenticated/guest states. Login and registration both fetch the full session after receiving a token.
+2. On session bootstrap, every error from `fetchSessionUser` is caught and converted to guest. This fails closed for UI access, but conflates network outage/server failure with a genuinely absent/expired session and provides no retry state.
+3. Logout has a state synchronization edge case: `authApi.logout` clears the token in `finally`, but rethrows a network error; `useSession.logout` calls `setState(guest)` only after that promise resolves. A failed revoke can therefore leave the in-memory session and `aram_role` cookie appearing authenticated after the token has been cleared.
+4. `aram_role` is a JavaScript-writable cookie, and middleware trusts its value to decide whether a staff page is allowed. A user can forge this cookie to bypass the middleware's role-based page redirect. This cookie must be treated as a navigation hint only, never as authorization; every protected data read and mutation must validate the signed server session and permission independently.
+5. The route-role map includes `/accounting`, but the middleware matcher omits it. The accounting page currently wraps its content in StaffGate, so there is a client-side session/role check, but it does not receive the middleware hard redirect.
+6. `/print/tables` is not in the middleware matcher and its page does not wrap PrintGallery in StaffGate. The page exposes QR/barcode identifiers for all configured physical tables; decide whether this is intentionally public or should be staff-only.
+7. StaffGate is a client-side UX layer. It is not a substitute for server-side authorization. Confirm all page data is fetched through protected procedures and that no sensitive server-rendered payload is emitted before the gate runs.
+
+#### B) Customer cart, checkout and order tracking
+
+1. The cart is an in-memory browser store; it is not persisted or synchronized with a server cart. Its item names, images and prices are client state and must never be treated as authoritative order values.
+2. Checkout currently invokes `aram.dineIn.submit` for both dine-in and delivery. The call passes tableId only for dine-in and sends no delivery address/coordinates, delivery mode or guest-count context. The response is used only for orderId.
+3. Every checkout API error is swallowed and the UI still creates a local order through `placeOrder`, clears the cart and displays the successful completion screen. This makes an offline or rejected request look like a confirmed order. The local order total is calculated from client-side cart prices; selected online/POS payment method is stored locally, not confirmed by the Payments module.
+4. No Payment intent/capture is created from this checkout flow. The online and POS choices are presented to the customer, but the inspected path does not connect them to a real provider or a verified terminal transaction. The confirmation text must not imply payment or server acceptance.
+5. The order history and tracker are based on `shop_orders` in localStorage. Tracking milestones are generated from elapsed time, not kitchen/order status events. The `?fast=1` query parameter accelerates this simulated journey. This is a demo tracker, not live order tracking.
+6. The checkout async handler has no visible in-flight guard in the inspected implementation. Add a server idempotency key and client busy/duplicate-submit protection before enabling real order placement.
+7. The GPS address flow requests browser permission, then sends exact coordinates to the public Nominatim reverse-geocoding endpoint from the browser. Disclose this third-party coordinate transfer, respect provider usage policy/rate limits, and consider a controlled server proxy. A manual address remains unverified until delivery coverage/address validation exists.
+
+#### C) Reservation and dine-in holds
+
+1. `SpaceSheet.confirmReservation` only calls the in-memory `createHold` registry. It does not call a reservation API or persist the booking to the database. The UI then displays a success confirmation and a hold expiry.
+2. `ReserveView` unconditionally calls `seedDemoHolds`, which inserts sample guest names/phone fragments and fake active holds. The displayed occupied/available state can therefore be fictional.
+3. The selected guest count is only UI state; it is not passed to `createHold` or persisted. The selected time slot is converted into a local timestamp, and the deposit is shown as a note but no payment/deposit transaction is performed.
+4. `useSpaces` starts with curated local geometry/content and silently keeps it when the API fails. Server rows only override known local IDs; this is acceptable as a presentation fallback only if availability and booking state are separately server-authoritative and visibly labeled.
+5. Phone input is not normalized/validated in the booking sheet. Add server-side validation, availability locking, expiry semantics, idempotency, rate limits and same-shop ownership before calling this a bookable reservation feature.
+
+#### D) Staff, print and reporting surfaces
+
+1. The staff adapter calls live tRPC endpoints and does not synthesize staff records on failure; it maps authorization and offline failures to explicit access states. This is a better source posture than several customer-facing adapters.
+2. The staff view requests staff, login audit and customer lists together. Backend global tenant-scope concerns for staff/customer/audit endpoints are already recorded in 11.19; UI-side hiding cannot repair those server boundaries.
+3. The print gallery generates QR and CODE128 assets from the static `DINE_IN_TABLES` registry. It is a useful print utility, but does not prove that the corresponding table IDs are active, tenant-owned or backed by live availability.
+4. No dedicated reports route/module is present in the inspected `app/` route tree. Admin analytics still derive figures from POS/session/hold browser stores and hard-coded mock purchases (as already recorded in 11.20). Do not present these as accounting or management reports.
+5. The inspected delivery path has GPS/manual address capture but no complete delivery service adapter for service area, delivery fee, courier assignment, status events or proof of delivery. The backend delivery permission/config gaps remain in 11.18/11.19.
+
+#### E) Priority remediation
+
+**P0 — before customer-facing production checkout/reservations**
+- Remove the success-like local fallback after a failed order submission. A failed server request must show a retryable error or an explicitly labeled local draft; it must never become a confirmed order.
+- Separate dine-in and delivery create-order contracts. Send validated server-owned menu identifiers/quantities and the appropriate table or delivery data; calculate price/tax/discount exclusively on the server.
+- Connect checkout to Payment intent and verified capture/provider callbacks, or keep unsupported payment choices disabled and accurately labeled.
+- Replace local-only order tracking with server-authoritative status events; retain simulation only behind an explicit demo flag.
+- Replace in-memory reservation holds and seeded demo guests with a tenant-scoped reservation API and database-backed availability/expiry/duplicate protection.
+- Treat `aram_role` as a non-authoritative hint; enforce server session + shop membership + permission on every protected endpoint. Add tests proving a forged role cookie cannot access protected data.
+- Decide and enforce whether print QR/barcode pages are public or staff-only.
+
+**P1 — correctness and privacy**
+- Fix logout state synchronization on revoke/network failure and distinguish session expiry from temporary API outage during bootstrap.
+- Add checkout in-flight state, idempotency, retry-safe confirmation and server reconciliation before clearing the cart.
+- Disclose third-party reverse geocoding and enforce Nominatim usage/rate policies; validate delivery coverage and address completeness server-side.
+- Persist reservation guest count, selected slot, deposit status and contact details with explicit consent/retention rules.
+- Add an explicit LIVE/DEMO/LOCAL_DRAFT/ERROR indicator to every fallback-capable customer and staff surface.
+
+**P2 — product completeness**
+- Add a dedicated reports module with tenant-scoped server queries and accounting-backed figures.
+- Complete delivery operations: zones, fees, ETA, dispatch, courier lifecycle and delivery proof.
+- Add route-level UI tests for guest/staff roles, forged cookies, failed API requests, duplicate checkout, reservation concurrency and offline recovery.
+
+#### F) Phase 00 checklist update
+
+Completed:
+- Static audit of auth transport, session lifecycle, route role map, middleware matcher and StaffGate.
+- Static audit of cart, checkout, local order history/tracking, GPS address capture and delivery rating.
+- Static audit of reservation space/booking flow, dine-in hold registry and print QR/barcode route.
+- Static audit of staff data adapter/view, accounting/dashboard entrypoints and admin analytics source.
+
+Still outstanding:
+- Inspect any remaining UI adapters and route components not yet covered, then consolidate the full route × source × permission × tenant matrix.
+- Inspect all remaining seed/bootstrap paths and document a safe development/test-only execution contract.
+- Verify deployment secrets, TLS, backups/restore, monitoring and runtime topology.
+- Add PostgreSQL cross-tenant integration tests, UI/E2E checkout/reservation tests, production build and lint.
+- Finalize capability matrix and P0/P1/P2 implementation sequence; Phase 00 is not closed.
+
+No production code, credentials, database records or external customer data were changed during this audit. Product feature implementation remains paused pending completion of Phase 00.
