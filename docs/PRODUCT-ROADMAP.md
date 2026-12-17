@@ -685,3 +685,81 @@
 **نتیجه این مرحله:** دامنه ARAM فراتر از موارد قبلی است؛ چند endpoint عمومی دیگر نیز بدون tenant context معتبر داده می‌خوانند یا mutation انجام می‌دهند. همچنین schema فعلی هنوز مدل عضویت کاربر در فروشگاه را نشان نمی‌دهد و تعدادی مدل پشتیبانی/بازاریابی/تنظیمات global یا بدون مالکیت مستقیم دارند. قبل از اصلاح schema باید ماتریس مالکیت داده و قرارداد tenant context تصویب شود.
 
 **محدودیت این مرحله:** تست runtime/IDOR، بررسی تمام queryهای سرویس‌های فراخوانی‌شده، و تطبیق تک‌تک migrationهای تاریخی با دیتابیس واقعی انجام نشده است. در این دور هیچ کد اجرایی، schema یا migration تغییر نکرده؛ فقط سند ممیزی به‌روزرسانی می‌شود.
+
+
+### 11.14 ماتریس مالکیت داده برای تمام ۶۱ مدل Prisma
+
+مبنای این ماتریس schema موجود در شاخه کاری با ۶۱ مدل است. «مالکیت منطقی» با وجود فیلد `shopId` یکی نیست: مدل فرزند ممکن است tenant را از والد بگیرد، و وجود `shopId` نیز به‌تنهایی تضمین نمی‌کند که روابط به رکوردهای همان فروشگاه محدود شده‌اند. طبقه‌بندی زیر وضعیت فعلی و تصمیم معماری پیشنهادی را نشان می‌دهد، نه تأیید امنیت کامل.
+
+#### A) مالکیت مستقیم فروشگاه (۳۴ مدل)
+
+| مدل‌ها | وضعیت فعلی | تصمیم / اقدام |
+|---|---|---|
+| `Order`, `Reservation`, `Shift` | `shopId` در schema nullable است | برای داده عملیاتی جدید باید اجباری شود؛ رکوردهای legacy فقط با migration/backfill کنترل‌شده حفظ شوند. |
+| `Product`, `ProductVariant`, `MenuItem` | `shopId` nullable؛ ProductVariant علاوه بر آن از Product والد رابطه دارد | منبع حقیقت مالکیت باید تعیین شود؛ shopId فرزند با مالکیت Product کنترل شود یا حذف و از والد مشتق گردد. |
+| `Warehouse`, `Ingredient`, `Stock`, `StockMovementLog`, `InventoryDeduction` | shopId اجباری | مثبت؛ ولی روابط ingredient/warehouse/order باید با کلیدهای مرکب tenant-safe شوند، نه صرفاً با شناسه منفرد. |
+| `ChartOfAccount`, `JournalVoucher` | shopId nullable | برای اسناد و حساب‌های عملیاتی فروشگاه باید غیرقابل تهی باشد؛ حساب‌های پایه سراسری در صورت نیاز با مدل جداگانه تعریف شوند. |
+| `ShopAccountingSettings`, `ShopAccountingAccountMapping`, `Branch`, `FiscalYear`, `FiscalPeriod`, `VoucherSequence`, `FinancialAccount` | shopId اجباری؛ چند رابطه مرکب shop-scoped وجود دارد | الگوی مطلوب؛ همین الگو باید در روابط با حساب، دوره، سند و خزانه به‌صورت یکنواخت اعمال شود. |
+| `Payment`, `PaymentAttempt`, `PaymentAllocation`, `Refund`, `RefundAllocation`, `SalesReturn`, `SalesReturnLine`, `Settlement`, `SettlementLine`, `TreasuryMovement` | shopId اجباری و عمدتاً uniqueهای مرکب tenant-scoped | مثبت؛ اما تمام foreign keyها باید مالکیت دو سوی رابطه را تضمین کنند. چند رابطه فعلی مانند SettlementLine به Settlement/Payment/Refund و برخی FinancialAccountها هنوز نیازمند بررسی مرکب هستند. |
+| `Supplier`, `Customer`, `Review`, `DeliveryConfig` | shopId nullable | باید روشن شود آیا رکوردهای global مجازند یا صرفاً داده legacy هستند. اگر global مجاز است، مدل/سیاست اشتراک و مجوز خواندن باید صریح باشد. |
+
+#### B) مالکیت از والد (۱۳ مدل)
+
+| مدل | والد مالک tenant | کنترل لازم |
+|---|---|---|
+| `OrderItem` | Order | رابطه فرزند باید همیشه از سفارش همان shop resolve شود؛ شناسه Order به‌تنهایی نباید در queryهای مستقل مجوز تلقی شود. |
+| `Recipe` | MenuItem | مالکیت MenuItem و مواد اولیه recipe باید در یک shop باشند. |
+| `RecipeIngredient` | Recipe و Ingredient | هر دو والد باید به یک tenant تعلق داشته باشند؛ FKهای فعلی به‌تنهایی این تطابق را تضمین نمی‌کنند. |
+| `RecipeRevision` | Recipe | نسخه recipe از مالکیت recipe پیروی کند. |
+| `RecipeRevisionIngredient` | RecipeRevision و Ingredient | تطابق shop بین revision و ingredient باید در سرویس و ترجیحاً constraint قابل enforce باشد. |
+| `InventoryDeductionLine` | InventoryDeduction | deduction و ingredient/revisionIngredient باید متعلق به همان shop باشند. |
+| `LedgerEntry` | JournalVoucher و ChartOfAccount | سند و حساب باید shop یکسان داشته باشند؛ relationهای ساده با accountId/voucherId به‌تنهایی کافی نیستند. |
+| `PurchaseInvoice` | فعلاً Warehouse و Supplier | والد مالکیت باید صریح شود؛ supplier و warehouse باید در یک shop باشند و invoice نباید فقط با IDهای مستقل به آن‌ها وصل شود. |
+| `PurchaseInvoiceItem` | PurchaseInvoice؛ همچنین Ingredient و Warehouse | هر سه منبع باید tenant یکسان داشته باشند؛ FKهای فعلی مستقل، تضمین مرکب را نشان نمی‌دهند. |
+| `LoyaltyTransaction` | Customer | Customer باید tenant مشخص داشته باشد؛ orderId اختیاری باید متعلق به همان customer/shop باشد. |
+| `VipSubscription` | Customer | tenant از Customer مشتق شود؛ هر lookup با customerId باید scope داشته باشد. |
+| `CouponRedemption` | Coupon | مالکیت tenant باید از Coupon مشخص شود و order/customer نیز با همان tenant تطبیق داده شوند. |
+| `TicketReply` | SupportTicket | tenant و هویت author از تیکت و context احراز‌شده مشتق شوند؛ author ورودی آزاد کلاینت نباشد. |
+
+#### C) سراسری/کنترلی پلتفرم یا داده مرجع (۸ مدل)
+
+| مدل | تصمیم پیشنهادی | ملاحظه |
+|---|---|---|
+| `User` | هویت سراسری پلتفرم | نقش سراسری User معادل عضویت در فروشگاه نیست. برای نقش‌های tenant باید مدل مستقل ShopMembership و در صورت نیاز BranchMembership طراحی شود. |
+| `Session` | سراسری، وابسته به User | session هویت را اثبات می‌کند، نه دسترسی به یک shop؛ مجوز tenant باید در هر درخواست جداگانه resolve شود. |
+| `Shop` | موجودیت ریشه tenant / control plane | دسترسی مالک، مدیر پلتفرم و اعضا باید از هم تفکیک شود؛ owner به‌تنهایی جایگزین membership و delegation نیست. |
+| `Category` | داده مرجع سراسری فقط در صورت تأیید محصول | اگر دسته‌بندی اختصاصی فروشگاه لازم است، مدل tenant-owned یا الگوی global + override لازم می‌شود. |
+| `UnitOfMeasure` | داده مرجع سراسری | واحدهای استاندارد مشترک باشند؛ تعریف واحد سفارشی باید با namespace/مالکیت مشخص انجام شود. |
+| `LoginAudit` | امنیت سراسری، با امکان افزودن context فروشگاه | ثبت login در سطح پلتفرم می‌تواند global باشد؛ رویدادهای ورود/تغییر tenant باید context صریح داشته باشند. |
+| `SiteSetting` | تنظیمات پلتفرم فقط در صورت global بودن | اگر تنظیمات سایت هر رستوران را نگه می‌دارد، کلید باید tenant-scoped و unique مرکب شود. |
+| `AuditLog` | زیرساخت audit با scope اجباری در payload/ستون | هر رخداد باید actor، tenant (در صورت وجود)، action، entity و correlation را ثبت کند؛ جدول global به معنای دسترسی global نیست. |
+
+#### D) مالکیت نامشخص و نیازمند تصمیم محصول (۶ مدل)
+
+| مدل | ابهام فعلی | تصمیم لازم پیش از عرضه |
+|---|---|---|
+| `DomainEvent` | بدون shopId و event payload آزاد | eventهای tenant باید tenantId/shopId صریح و قابل فیلتر داشته باشند؛ فقط رویدادهای platform واقعاً global بمانند. |
+| `Rating` | targetType/targetId و orderId بدون FK/tenant | shop از target معتبر resolve شود؛ برای query، moderation و rate-limit باید tenant scope داشته باشد. |
+| `Coupon` | بدون shopId و بدون unique روشن برای code | تعیین شود کوپن platform-wide است یا فروشگاه‌محور؛ در حالت فروشگاهی code باید در محدوده shop یکتا و redemption tenant-safe باشد. |
+| `ContestEntry` | unique فعلی `[phone, weekKey]` سراسری است | محدوده کمپین/فروشگاه مشخص شود؛ در حالت tenant، unique به `[shopId, phone, weekKey]` تبدیل شود. |
+| `SupportTicket` | فاقد shopId و customerId | باید tenant و هویت معتبر درخواست‌کننده را داشته باشد؛ phone به‌تنهایی مالکیت تیکت را ثابت نمی‌کند. |
+| `CourtyardSpace` | بدون shopId | مشخص شود این فضاها متعلق به پلتفرم‌اند یا یک رستوران؛ اگر tenant-owned هستند shopId و روابط لازم افزوده شود. |
+
+#### E) ملاحظات cross-tenant که از خود schema قابل مشاهده‌اند
+
+1. **عضویت کاربر:** `User.shops` رابطه معکوس `Shop.owner` است و مدل عضویت چندکاربره با نقش/وضعیت/تاریخ اعتبار/شعبه در schema دیده نمی‌شود. پیشنهاد معماری: `ShopMembership` با unique روی `[shopId, userId]` و نقش/وضعیت؛ `BranchMembership` فقط اگر دسترسی شعبه‌ای واقعاً لازم است.
+2. **روابط مالی:** برخی مدل‌های مالی child، shopId دارند اما تمام روابطشان مرکب نیستند. مثال‌های نیازمند بررسی/اصلاح: `PaymentAllocation.order`، `SettlementLine.settlement/payment/refund`، `FinancialAccount.chartOfAccount`، `TreasuryMovement.fromAccount/toAccount` و `JournalVoucher.fiscalPeriod`. معیار: یک child از tenant A نباید به parent tenant B متصل شود، حتی اگر شناسه معتبر باشد.
+3. **خرید و انبار:** `PurchaseInvoice` فاقد shopId مستقیم است و روابط supplier/warehouse آن با شناسه‌های مستقل تعریف شده‌اند؛ `PurchaseInvoiceItem` نیز ingredient و warehouse را مستقل وصل می‌کند. کنترل یکسان بودن shop در transaction و ترجیحاً composite FK ضروری است.
+4. **دستور پخت:** recipe و revision از menuItem/recipe پیروی می‌کنند، اما ingredient از مسیر جداگانه متصل می‌شود. سازگاری tenant باید در write و read کنترل شود.
+5. **Customer و Review:** Customer دارای `@@unique([shopId, phone])` است، اما shopId nullable است؛ رفتار unique در PostgreSQL برای NULLها معادل یکتایی قطعی شماره تلفن سراسری نیست. Review دارای customerId و productId و shopId اختیاری است؛ باید مالکیت هر سه منبع یکسان باشد.
+6. **شناسه‌های ساده:** در کل schema، هرجا رابطه به‌جای `[shopId, id]` فقط `id` را مرجع می‌گیرد، باید مشخص شود آیا آن parent واقعاً global است یا احتمال اتصال بین tenantها وجود دارد.
+
+#### F) معیار پذیرش نهایی ماتریس
+
+- هر ۶۱ مدل دقیقاً در یکی از چهار دسته A تا D قرار گرفته است؛ طبقه‌بندی فعلی شامل ۳۴ مستقیم، ۱۳ والد-محور، ۸ سراسری/مرجع و ۶ نیازمند تصمیم است.
+- برای هر مدل nullable، علت legacy یا global بودن مستند شود؛ nullable بودن پیش‌فرض قابل قبول نیست.
+- برای هر رابطه بین دو مدل tenant-owned، آزمون مثبت same-tenant و آزمون منفی cross-tenant وجود داشته باشد.
+- تمام uniqueهای business key در tenant scope تعریف شوند، مگر آنکه global بودنشان تصمیم مستند داشته باشد.
+- هیچ اصلاح schema یا migration بدون inventory داده‌های موجود، backfill plan و rollback/operational plan انجام نشود.
+
+**تصمیم اجرایی:** در این مرحله فقط ماتریس و شکاف‌ها مستند شدند. هنوز مدل عضویت، constraint یا migration جدید ایجاد نمی‌کنیم. گام بعدی، تطبیق این ماتریس با سرویس‌ها و queryهای واقعی است تا موارد پرریسک را از موارد صرفاً طراحی/مستندسازی جدا کنیم.
