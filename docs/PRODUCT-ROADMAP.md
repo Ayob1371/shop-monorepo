@@ -1812,3 +1812,104 @@ No automatic migration of global roles, warehouse IDs or section arrays to every
 **Still proposed / undecided:** final mapping of old roles to tenant roles/job profiles, exact capability catalogue, Support meaning, role delegation, PlatformAccess design, custom roles, explicit deny semantics and all migration rules.
 
 **Implementation gate:** no schema, runtime, seed, API or test change is authorized by this audit section. Keep Phase 00 open until exhaustive call-site review, tenant-policy decisions and acceptance criteria are complete.
+
+
+## 11.39 — Authorization consumer inventory: API routers, staff administration, sessions and client-side role gates
+
+**Status: source-backed consumer map for the inspected files; not yet a certified exhaustive inventory.** This section extends 11.38 from the role/permission definitions to their concrete consumers. Paths and line numbers refer to the inspected branch snapshot; line numbers may move in later commits.
+
+### 11.39.1 — API consumer matrix
+
+| Surface / source | Current guard observed | Shop/resource scope observed | Capability gap / required follow-up |
+|---|---|---|---|
+| `modules/analytics/routers/analytics.router.ts` | Core `scopedProcedure('analytics:read')` | Requires `ctx.user.shopId`; passes Shop ID to service methods | `analytics:read` collapses to generic `READ`; inspect every service query, especially optional Shop filters such as top-products. |
+| `modules/catalog/src/routers/catalogRouter.ts` | `catalog:read/write` scoped procedures | Passes `ctx.user.shopId` to catalog/recipe services | Scopes collapse to generic `READ/WRITE`; verify nested variant/recipe IDs cannot cross Shops. |
+| `modules/core-finance/routers/finance.router.ts` | Finance read/manage scopes | Requires Shop ID and passes it to fiscal, return, voucher and report services | Voucher post/reverse, fiscal-period status and sales-return approval share broad `finance:accounts:manage`; split high-risk capabilities and test each resource lookup. |
+| `modules/core-finance/routers/financial-accounts.router.ts` | Finance account read/manage | Requires Shop ID for list/create/deactivate | Read/manage distinction exists, but create/deactivate share broad manage; verify linked payments, ledger accounts and default-account invariants at service layer. |
+| `modules/core-finance/routers/accounting-mappings.router.ts` | Finance account read/manage | Shop-scoped router pattern observed | Mapping edits use the same broad finance manage scope; validate account and mapping Shop ownership in every service operation. |
+| `modules/payments/routers/payments.router.ts` | Distinct payments create/read/refund scopes | Requires Shop ID and passes it into payment service operations | Better action separation than legacy modules; still requires negative tests for foreign Payment/Refund IDs, idempotency and actor audit. |
+| `modules/crm/routers/crm.router.ts` | Core auth-only `protectedProcedure` | Requires Shop ID before customer/review service calls | No explicit domain permission at router boundary; decide customer/review capabilities and verify target customer/order ownership. |
+| `modules/inventory/router.ts` | Core auth-only `protectedProcedure` | Requires Shop ID; order lookup is constrained by ID + Shop; deduction status includes Shop ID | No explicit inventory action capability at router boundary; trace worker/service authorization and warehouse ownership for all queue payloads. |
+| `modules/purchasing/routers/purchasing.router.ts` | Core auth-only `protectedProcedure` | Purchase invoice requires Shop ID; Supplier model is documented in code as not Shop-scoped | Supplier creation/listing is a global-data risk until ownership policy/schema is resolved; invoice must validate warehouse belongs to the same Shop. |
+| `modules/orders/src/routers/ordersRouter.ts` | Module-local `authedProcedure`, alias of core auth-only procedure | Finalize, reservation, shift and discount operations require Shop ID and pass it to services | No specific order/shift/discount capabilities at the router boundary; discount and shift-close need separate financial/operational authority and audit. |
+| `modules/delivery/src/routers/delivery.router.ts` | Module-local auth-only procedure | Location validation uses Shop ID; delivery-radius mutation has a code comment noting DeliveryConfig lacks Shop ID and is currently global | Delivery configuration is not yet safely tenant-owned; add Shop ownership and a dedicated delivery-management capability before enabling broad staff access. |
+| `server/aram/aramRouter.ts` | Local `requirePermission` helper over global role matrix; also auth-only and section helpers | Staff/admin endpoints frequently query or mutate by global `userId`; section values are global User fields | Critical legacy surface: generic `MANAGE_USERS/READ/WRITE/INVENTORY_*`, global staff operations, role mutation and cross-Shop data exposure need route-by-route remediation. |
+| `modules/auth/src/routers/authRouter.ts` | Auth-only routes; impersonation uses `protectedProcedure(Permission.ROLES_ASSIGN)` | Target user is loaded by global user ID; session/JWT contains global role and warehouse IDs | Impersonation lacks the proposed target-Shop/reason/expiry/platform-access contract; token claims are not tenant membership grants. |
+
+### 11.39.2 — Detailed staff and role administration findings
+
+The inspected `server/aram/aramRouter.ts` staff operations are guarded by the global `MANAGE_USERS` permission:
+- Staff list queries all non-CUSTOMER users and selects global role, warehouse IDs, sections, section-management flag and account active state.
+- Staff creation creates a global User and accepts a role from the enum values `CASHIER`, `WAITER`, `KITCHEN`, `SUPPORT`, `INVENTORY_MANAGER`, `MANAGER`, `ADMIN` and `SUPER_ADMIN`; the inspected route does not create a ShopMembership.
+- Reset-password, update, remove and activity operations identify the target by global user ID.
+- `setAccess` writes global `User.sections` and `sectionsManaged`; it does not create a membership-scoped section grant.
+- `setActive` changes global `User.active`, so it is account-wide rather than Shop membership suspension.
+- Role-sensitive protection prevents removal of the last active ADMIN/SUPER_ADMIN/MANAGER candidate in one inspected path, but this is not an ownership-transfer invariant and is not tied to a specific Shop.
+- The staff client adapter in `app/_modules/staff/data/staffApi.ts` mirrors these global role/section fields and accepts global role values. Its section-default calculation is a client projection, not an authorization boundary.
+
+Required target split:
+1. Account lifecycle: global User active/disabled, password reset and session revocation.
+2. Shop staff lifecycle: invite, activate, suspend, revoke ShopMembership.
+3. Tenant authority: tenant role and delegated capabilities, constrained by the acting member's grant ceiling.
+4. Resource grants: Shop-scoped section and warehouse assignments.
+5. Platform authority: separately authorized support/impersonation with explicit target Shop, reason, expiry and immutable audit.
+
+### 11.39.3 — Session, identity and impersonation consumers
+
+The inspected `authRouter.ts`:
+- Starts sessions with global `role`, `warehouseIds` and `tokenVersion` claims.
+- Returns global role and warehouse IDs in login/register and `me` responses.
+- Uses `Permission.ROLES_ASSIGN` to gate impersonation, then checks a global role hierarchy and loads the target user by ID.
+- Returns the target's global role and warehouse IDs in the impersonation result.
+
+The inspected core `context.ts` re-fetches the User's current role and warehouse IDs, which is preferable to trusting stale token claims for those fields; however, it still does not prove an ACTIVE membership in the Host-resolved Shop. A valid global session must not be treated as proof of tenant membership.
+
+The middleware and client role-landing helpers are navigation/UX mechanisms:
+- `middleware.ts` reads the `aram_role` cookie to make routing decisions; it is client-controlled and must never authorize API access.
+- `app/_modules/auth/data/roleLanding.ts` maps global role strings to landing paths and identifies staff roles; this must become a UI projection of the resolved active Shop membership.
+- `StaffGate` and route guards may hide or redirect screens, but server procedures and service/resource checks remain the security boundary.
+
+### 11.39.4 — Authorization classification for remediation
+
+| Classification | Current observed examples | Required disposition |
+|---|---|---|
+| Explicit action capability exists | Payments create/read/refund; finance read/manage; catalog read/write | Retain the distinction only as a starting point; split high-impact actions and bind evaluation to ACTIVE ShopMembership. |
+| Authenticated but no explicit domain capability | CRM, inventory, purchasing, orders and delivery procedures inspected | Define the minimum action capabilities; do not infer that login implies staff authority. |
+| Generic global permission | `READ`, `WRITE`, `DELETE`, `MANAGE_USERS`, `INVENTORY_*` in legacy router | Replace with domain/action/resource capabilities; scope every operation to Shop and resource ownership. |
+| Global identity field used as tenant authority | `User.role`, `warehouseIds`, `sections`, `sectionsManaged` | Move effective tenant role and resource grants to membership-scoped records; preserve account-wide identity separately. |
+| UI-only gate | `aram_role` cookie, role landing and staff route gates | Keep for navigation only; no authorization decisions may depend on these values. |
+| Platform-like action mixed with tenant RBAC | Global impersonation and SUPER_ADMIN role | Move to separate platform access policy with target, reason, expiry, audit and restricted actions. |
+
+### 11.39.5 — Concrete negative-test inventory to add after policy approval
+
+1. User has a valid session but no membership in the Host-resolved Shop → all tenant procedures deny.
+2. User has ACTIVE membership in Shop A but requests Shop B resource IDs → deny for read, update, delete and mutation paths.
+3. Manager in Shop A requests a warehouse in Shop B → deny; no global Manager bypass.
+4. Staff member with kitchen section only invokes POS, finance, payroll or staff-management mutation → deny unless separately granted.
+5. Cashier invokes refund, voucher posting, fiscal-period reopen or financial-account deactivation → deny unless explicit capability is granted.
+6. Staff administrator creates or edits a user in another Shop → deny; cannot assign a role/capability above their own grant ceiling.
+7. Membership is suspended/revoked while the global session remains valid → next request denies tenant access.
+8. User account is disabled → all sessions are rejected independently of membership status.
+9. Impersonation without platform capability, target Shop, reason or unexpired access → deny and audit the attempt.
+10. Forged `aram_role` cookie or stale client role → no change to server authorization outcome.
+11. Supplier, delivery configuration, section and warehouse IDs from another Shop → deny.
+12. Finance high-impact actions are independently checked and audited: voucher post/reverse, fiscal close/reopen, refund completion, settlement and account deactivation.
+
+### 11.39.6 — Coverage boundary and remaining audit work
+
+The current audit inspected the complete Git tree (447 blobs; 308 TypeScript/TSX/JavaScript/Prisma source files) and the listed high-risk auth, router, staff, middleware and finance files. GitHub's repository code-search connector returned zero results for the tested authorization terms, so it cannot be used as evidence that no additional consumers exist. The inspected file set is therefore a structured, source-backed inventory, **not yet a proven exhaustive line-by-line scan of all 308 source files**.
+
+Still required before Phase 00 can close:
+- Complete lexical scan of all source blobs for role/permission imports, aliases, direct role comparisons, user/warehouse/section fields and client-supplied role values.
+- Inspect every match in context, including service calls and nested resource lookups; classify false positives and indirect wrappers.
+- Verify public procedures separately: public access may be intentional, but tenant resolution, ownership, tracking-token proof, rate limiting and data minimization must be explicit.
+- Produce a final call-site register with file, procedure, guard, required capability, tenant predicate, resource predicate, audit event and test ID.
+- Reconcile the register against the approved capability catalogue and tenant membership decisions.
+
+### 11.39.7 — Phase 00 status
+
+**Newly confirmed:** concrete API guard patterns across analytics, catalog, finance, payments, CRM, inventory, purchasing, orders and delivery; global staff management and role assignment behavior; global session/JWT claims; global impersonation; UI role gates; global staff section assignments.
+
+**Not yet proven:** that every authorization consumer in all 308 source files has been found; that every service query is Shop-safe; that all public procedures have intentional exposure; and that all client-supplied role/section values are harmless.
+
+**Implementation gate remains closed:** no schema, runtime, API, seed or test changes are authorized by this documentation audit. Phase 00 remains open.
