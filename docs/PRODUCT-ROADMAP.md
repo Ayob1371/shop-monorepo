@@ -1082,3 +1082,61 @@ A tenant-isolation suite is accepted only when:
 **Current status:** blueprint complete; executable tenant-context suite not yet present; membership-model decision not yet made; no implementation owner has been assigned. Phase 00 remains open and the SaaS multi-tenant pilot remains blocked.
 
 No code, schema, migration, test data, seed, credentials or external deployment resource was changed in this section.
+
+
+### 11.29 ShopMembership: schema and tenant-role design decision record
+
+Audit baseline: `aecaaa083da3dd73082d2f7f62f5ac686af2dffc`. Directly re-inspected the current branch versions of `packages/database/prisma/schema.prisma`, `packages/core/src/context.ts`, `packages/core/src/trpc.ts` and `packages/core/src/rbac.ts`. This section records a design decision and its unresolved choices only; it does not change application code, Prisma schema, migrations or tests.
+
+#### A) Current identity and role model
+
+1. `User.shops Shop[]` is currently an implicit many-to-many association. It records association only; it has no first-class membership ID, lifecycle status, invitation/activation/revocation metadata, per-shop role or membership audit trail.
+2. `Shop.ownerId` separately identifies one owner. The current schema does not require that owner to have an explicit row in the implicit `User.shops` relation.
+3. `User.role` is a single global `SystemRole` enum value. Existing values are `INVENTORY_MANAGER`, `ADMIN`, `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `SUPPORT`, `SUPER_ADMIN` and `CUSTOMER`.
+4. `packages/core/src/rbac.ts` maps that global role directly to permissions. `ADMIN` and `SUPER_ADMIN` receive `ALL_PERMISSIONS`; the other roles receive fixed permission sets. No tenant dimension is included in this matrix.
+5. `authedProcedure` verifies authentication only; `protectedProcedure` is its alias. `scopedProcedure` checks permissions derived from `ctx.user.role`, but does not independently prove membership in the Shop resolved from Host.
+6. `createContext` currently resolves Host → Shop, fetches one arbitrary `user.shops` row with `take: 1`, and sets `user.shopId` to the Host Shop when one exists. It does not constrain the membership lookup to that Shop. This is the primary P0 context defect.
+
+#### B) Recommended target model — design direction, not migration approval
+
+Adopt an explicit `ShopMembership` join entity as the authoritative tenant membership record. It should contain, at minimum:
+
+- `id`: stable primary key.
+- `userId`, `shopId`: required foreign keys and a unique constraint on the pair.
+- `status`: explicit lifecycle state (at least invited/pending, active, suspended and revoked, with allowed transitions defined before implementation).
+- `createdAt`, `updatedAt`, `activatedAt`, `revokedAt`: lifecycle timestamps; nullable timestamps must agree with status through service validation and, where practical, database constraints.
+- `invitedByUserId` (nullable): actor responsible for invitation, with a deliberate deletion/reference policy.
+- Tenant-role assignment: required for staff memberships, but its exact representation is **not approved yet**. Do not silently reuse global `User.role` as a tenant role or add an unreviewed enum. Decide whether to use a constrained tenant-role enum, a role-definition/assignment relation, or a permission-grant model after inspecting all role consumers and the intended custom-role roadmap.
+- Indexes for `(shopId, status)` and `(userId, status)`, plus unique `(userId, shopId)`.
+
+The membership row, not Host and not the user's first association, must authorize the active tenant. For an authenticated request to a Shop Host, context resolution must load the exact `(userId, hostShopId)` membership and require `status=ACTIVE`. Missing, suspended or revoked membership must fail closed before protected resolvers execute. A user with multiple active memberships may access only the Shop selected by the trusted request host or an explicit, separately validated tenant-selection mechanism.
+
+#### C) Role separation and owner/platform policy — decisions still required
+
+1. Treat the existing `User.role` as a legacy global identity/compatibility field during migration, not as proof of tenant membership and not as the long-term source of tenant staff permissions.
+2. Tenant staff permissions must be resolved from the active ShopMembership (and any approved tenant role definition), with Shop scope included in every authorization decision. A role in Shop A must confer no permissions in Shop B.
+3. `SUPER_ADMIN` must not automatically inherit ordinary tenant access merely because of its global enum value. Cross-tenant platform operations require a separate explicit capability, target Shop, reason and immutable audit record.
+4. Define how `Shop.ownerId` maps to membership. Recommended invariant: every Shop owner has an active owner-capable membership for that same Shop; ownership transfer is atomic and cannot leave a Shop without a valid owner. The exact owner role and last-owner policy remain to be specified.
+5. Define treatment of `CUSTOMER`: customer identity should not become staff membership by default. Customer access to orders/loyalty must use customer ownership or a separately verified customer identity contract.
+6. Inventory and branch/warehouse scopes remain additional resource constraints; membership role alone must not grant access to every warehouse or branch.
+
+#### D) Backfill and compatibility policy
+
+- Preserve every existing implicit User↔Shop join row exactly; do not drop or recreate the relation before a verified row-count and pair-by-pair reconciliation.
+- Do not infer membership status, tenant role, invitation state or activation timestamp from the presence of a join row. The old relation proves association only. Any default status/role mapping requires an explicit, reviewed business rule and a report of ambiguous records.
+- Reconcile `Shop.ownerId` against the old association rows. Missing owner associations must be surfaced as migration exceptions for an explicit resolution path; do not silently manufacture a role.
+- Use a staged migration: add the explicit table and dual-read/verification path; backfill with deterministic IDs or generated IDs while preserving all pairs; compare old/new associations; switch context and authorization to the explicit relation; then remove the implicit relation only in a later, separately reviewed migration.
+- Before production rollout, test the migration against a populated PostgreSQL snapshot containing single-shop users, multi-shop users, owners missing from the join relation, inactive users, duplicate/edge records and legacy NULL tenant data. Verify rollback/restore procedures; migration is not approved based only on clean-database CI.
+- Do not execute destructive seeds or `scripts/e2e-users.mts` for this work.
+
+#### E) Required implementation and acceptance sequence
+
+1. Complete role-consumer impact inventory across auth, middleware, tRPC routers, direct services, staff UI, seed scripts and tests; identify every read/write of `User.role`, `user.shopId`, `user.shops` and `Shop.ownerId`.
+2. Approve the tenant-role representation, membership lifecycle transitions, owner transfer/last-owner policy, platform-admin workflow and legacy compatibility period.
+3. Implement schema + populated-data migration only after the above decisions; preserve implicit associations and verify old/new pair parity.
+4. Change context to require exact active membership for the resolved Host Shop; remove arbitrary `take: 1` fallback. Public Shop resolution remains separate from authenticated staff membership.
+5. Make authorization tenant-aware and ensure every protected tRPC and direct service entrypoint denies missing/foreign/suspended membership before data access.
+6. Add real-PostgreSQL tests for user A on Host B, multi-shop host selection, suspended/revoked memberships, owner invariants, role isolation between shops and explicit platform-admin audit. Include failing-before/passing-after proof and run the suite in CI for the exact commit.
+7. Retire implicit relation and global role-based tenant authorization only after usage inventory and compatibility gates pass.
+
+**Decision status:** explicit `ShopMembership` is the recommended architecture direction; exact tenant-role representation, status transition rules, owner-role mapping, platform-admin capability model and backfill defaults remain unapproved. No Prisma model, migration, application code or test was changed in this step. Phase 00 remains open and production multi-tenant onboarding remains blocked until the P0 acceptance evidence exists.
