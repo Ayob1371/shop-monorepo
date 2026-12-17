@@ -1393,3 +1393,48 @@ Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly i
 - The complete role/warehouse/section call-site inventory is produced using a reliable exact-branch search; failed/empty GitHub search results are not counted as proof that no call sites exist.
 
 **Impact assessment:** Finance and payments already carry Shop ID through most reviewed service calls, while CRM, purchasing and inventory still use authentication-only gates. Across all modules, however, authorization remains anchored to the global User role and context Shop resolution still lacks exact membership validation. Phase 00 remains open; no implementation is authorized by this audit entry.
+
+
+### 11.35 — Warehouse assignment, section grants, session claims and platform impersonation
+
+**Audit baseline:** `4f38ad61c8513637c97ee821ca9b9c7129a01e15`. Read-only inspection of the Prisma User/Warehouse/Stock/StockMovementLog models, core request context, auth RBAC/warehouse scope helpers, authRouter session and impersonation flows, staff and warehouse UI adapters, middleware/routeGuard/StaffGate, and the warehouse-branch integration test. This is a focused audit of the identified consumers, not yet a mechanically exhaustive repository-wide call-site inventory. No runtime, schema, migration or test files changed.
+
+#### A) Warehouse assignments are global string IDs, not tenant-bound memberships
+
+1. Prisma `User.warehouseIds` is a global `String[]` with no relation or foreign key to Warehouse and no Shop/Branch key. `Warehouse` has `shopId` and optional `branchId`, but no relation to a user assignment. The database therefore cannot guarantee that a user's assigned warehouse belongs to the active Shop or that the warehouse still exists.
+2. Core context loads the raw `warehouseIds` array and copies it into every authenticated request context, independent of the Host-resolved Shop. The auth JWT also includes the same global warehouse IDs at session creation and impersonation.
+3. Auth `protectedProcedure(permission, scopeGetter)` parses the context's warehouse IDs and delegates to `RBACService.enforceScope`. That check only tests string inclusion; it does not query Warehouse ownership or compare its Shop to the active tenant.
+4. `RBACService.GLOBAL_SCOPE_ROLES` contains both `SUPER_ADMIN` and `MANAGER`, so either role bypasses the warehouse membership check. The bypass is not tied to an explicit platform capability, target Shop, reason or audit record. A tenant MANAGER should not receive implicit cross-warehouse/platform scope.
+5. `modules/inventory/__tests__/warehouse-branch-assignment.integration.test.ts` tests warehouse→branch same-Shop assignment and legacy null branch behavior. It does not test User→Warehouse assignment, membership lifecycle, a warehouse belonging to another Shop, or a forged/stale warehouse ID.
+6. Required design: replace global user warehouse IDs with ShopMembership-scoped warehouse grants (or an explicit membership-scope relation); enforce both active membership and Warehouse.shopId equality on every request/service; define branch inheritance and legacy unassigned warehouse policy; remove manager bypass; audit exceptional platform access.
+
+#### B) Section assignments and staff UI are also global
+
+1. Prisma `User.sections` and `User.sectionsManaged` are global fields. `hasSection` reads them by user ID and falls back to a role-default section list derived from global `User.role`. Neither explicit nor default section access is Shop-specific.
+2. ARAM staff endpoints list users and mutate section access by global User ID. The staff UI's `effectiveSections` repeats the same role-default logic client-side; it is a presentation projection, not an authorization boundary.
+3. `staff.create` creates a global User with a global role and does not create a Shop membership. `setAccess` writes global sections; `setActive` changes account-wide `User.active` and increments global `tokenVersion`. These are distinct lifecycle dimensions: account disable, Shop membership status, and Shop-specific section grants must remain separate.
+4. The staff UI allows role selection including ADMIN and SUPER_ADMIN and displays role-default sections. This is not a tenant-role model and can lead operators to believe that assigning a global role is equivalent to granting a specific Shop role.
+5. Required design: staff management must operate on a ShopMembership ID or (userId, activeShopId) pair, never a bare global user ID for tenant-scoped role/section changes. Separate identity administration (email/mobile/password/account disable) from tenant employment, role, warehouse and section grants.
+
+#### C) Session and impersonation claims need tenant-aware semantics
+
+1. Auth `startSession` signs the global User role and warehouseIds into the JWT. Core context re-fetches the current User role and warehouseIds from the database, which reduces stale-claim reliance for these context fields, but still has no active Shop membership resolution.
+2. `auth.me` returns global role and warehouseIds. Login/register responses expose the same global role and warehouse assignment. The client session model and route gates consequently represent global account role, not a selected Shop capability set.
+3. `auth.impersonate` checks only global role hierarchy, loads the target user by ID, creates a session for the target, records an audit event with actor and target, and signs the target's global role/warehouse IDs. The inspected flow does not require the actor to select/authorize a target Shop, prove that the actor has platform-level impersonation authority, or bind the impersonation to a Shop-scoped reason/policy.
+4. The existing audit record is a positive control, but it does not by itself authorize cross-tenant impersonation. Platform support should use a separate platform capability, explicit target Shop, reason, time-bounded session, clear impersonation banner, and immutable audit of actor/target/tenant/actions.
+5. The client writes `aram_role` as a JavaScript-managed cookie; middleware and `StaffGate` use global role allowlists for navigation. The code comments correctly describe middleware as a UI/surface gate and state that real enforcement is in tRPC. A forged cookie can alter redirects or surface visibility, but must never grant API/data access. Keep these gates explicitly non-authoritative.
+6. `middleware.ts` matcher includes dashboard/admin/POS/kitchen/inventory/shifts/staff but not accounting, despite route guard definitions including accounting. This is a route-coverage inconsistency, not a substitute for backend authorization.
+
+#### D) Required policy decisions and acceptance tests
+
+- Decide the tenant role representation and its relationship to section/warehouse grants; a user may hold different roles and scopes in different Shops.
+- Decide whether a Shop owner has implicit all-warehouse/all-section scope or explicit grants, and define safe owner transfer/revocation invariants.
+- Define platform SUPER_ADMIN capabilities separately from tenant ADMIN/MANAGER. Do not encode platform scope as a role-based warehouse bypass.
+- Model warehouse grants with referential integrity to a Shop-owned Warehouse; reject nonexistent, stale, cross-Shop and cross-branch IDs.
+- Model section grants per membership and validate section names against the tenant's enabled operational areas.
+- Test user A assigned to warehouse A cannot query/mutate warehouse B even when both IDs are forged into a token or legacy array; test MANAGER receives no implicit cross-Shop bypass.
+- Test section access independently for two Shops for the same user; revoke/suspend one membership without affecting the other; account disable remains global and invalidates sessions.
+- Test impersonation actor capability, target membership, selected Shop, reason, expiry, audit actor/target and prevention of role escalation.
+- Treat route middleware and client StaffGate as UX only; backend tRPC and service/database checks must independently deny unauthorized access.
+
+**Impact assessment:** warehouse and section authorization are both attached to the global User record and lack database-enforced tenant ownership. Session and impersonation flows carry global claims, while UI route gates mirror those claims but are explicitly non-authoritative. The ShopMembership migration must therefore include staff lifecycle, warehouse grants, section grants and platform impersonation policy—not only a new membership table. Phase 00 remains open; no implementation is authorized by this audit entry.
