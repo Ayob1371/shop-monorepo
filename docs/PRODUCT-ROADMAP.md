@@ -1985,3 +1985,90 @@ This pass fetched and inspected the shared tRPC/context/RBAC files, auth router 
 **This is not yet a complete lexical scan and contextual review of all 308 source files.** The GitHub code-search integration returned zero results for all tested terms, and the available fetch workflow does not establish that every blob was read. No claim of exhaustive discovery is made. Remaining work is to scan all source blobs (or use a complete local checkout), inspect every match and indirect wrapper, inspect all public procedures, and publish a row-per-call-site register including file, procedure, guard, capability, Shop predicate, resource predicate, audit event and test ID.
 
 **Phase 00 remains open.** This section is documentation only. No schema, runtime, API, seed, migration or test code was changed or authorized by this pass. Proposed capabilities and remediation priorities remain audit recommendations, not approved policy.
+
+
+## 11.41 — ARAM public API exposure, identity proof and cross-tenant data review
+
+**Scope:** complete line-by-line inspection of the current 1,741-line `server/aram/aramRouter.ts` (branch file SHA `5e945d86407b15346fe09032a7795b68d2e4bbf0`), including all 20 procedure declarations found by scanning the file. Nineteen declarations use `publicProcedure`; one (`pulse`) uses auth-only `authedProcedure`. This is a router-specific pass, not a complete review of all public endpoints across the repository.
+
+### 11.41.1 — Public procedure inventory
+
+| Procedure | Input / behavior observed | Exposure and ownership finding | Priority |
+|---|---|---|---|
+| `media.hero` (line 141) | Reads current hero setting | Public read of one global site setting; confirm whether this is intentionally platform-wide | P2 |
+| `menu.list` (line 303) | Reads all MenuItems and returns price, image, description and preparation time | No Shop predicate, active/public filter or tenant host resolution; may disclose every tenant's menu | P0 |
+| `dineIn.submit` (line 362) | Guest order accepts tableId, guest name, note and menuItem IDs | It now requires all submitted menu rows to belong to one non-null Shop, derives that Shop from the rows and records the order there. However, caller-supplied tableId is not checked for ownership, active status or relation to that Shop. Rate limiter is process-memory only and keyed by IP | P1 |
+| `dineIn.status` (line 469) | Reads order by caller-supplied orderId | Returns order status, payment status, table, total and creation time without tracking secret/token or other ownership proof. Random ID alone is not an explicit access contract | P0 |
+| `ratings.submit` (line 942) | Accepts target type/id, stars, comment, optional name, phone and orderId | Caller may rate arbitrary target; optional orderId is not validated against customer, target or Shop. Phone is not verified. Review bonus can be awarded to a phone supplied by caller | P1 |
+| `ratings.summary` (line 978) | Aggregates approved ratings for caller-supplied target IDs | Public aggregation is low-detail, but target IDs/types are not checked against a tenant/public catalog | P2 |
+| `ratings.latest` (line 996) | Returns latest approved ratings, optional target type | Publicly returns full rating rows rather than a minimized presentation DTO; inspect included fields and PII exposure before public release | P1 |
+| `club.register` (line 1011) | Creates customer by phone and may create active GOLD subscription with zero price | No phone ownership/OTP proof; caller can claim another person's phone and trigger customer/VIP state | P0 |
+| `club.status` (line 1042) | Looks up membership by phone | Phone alone retrieves membership status; helper returns customer name, phone, points, tier, referral code, order count, active subscription and recent loyalty transactions | P0 |
+| `club.earn` (line 1045) | Accepts phone, orderId and amount; awards points | Amount and phone are caller-controlled; no authoritative paid-order lookup, Shop ownership or customer/order linkage before awarding | P0 |
+| `club.spin` (line 1057) | Accepts phone/name and creates weekly contest entry/prize | No proof caller controls phone. Coupon prize is created globally; awardPoints uses phone alone | P1 |
+| `club.coupons` (line 1106) | Lists active non-expired coupons | Returns global coupon rows; verify public fields and whether coupons are intended to be global or Shop-specific | P1 |
+| `club.applyCoupon` (line 1115) | Accepts code, optional phone and client subtotal; increments usedCount | Discount calculated from caller-supplied subtotal; usage is consumed before an order/checkout is bound; read/check/increment is not atomic. VIP check relies on unverified phone | P0 |
+| `support.create` (line 1147) | Creates ticket from optional name/phone, subject, message and optional orderRef | No trusted Shop resolution, verified identity or orderRef ownership validation; tenant/customer relationship is absent from this route | P1 |
+| `support.myTickets` (line 1163) | Lists tickets and replies by supplied phone | Phone alone is treated as proof and returns conversation history; no OTP/session proof or Shop predicate | P0 |
+| `support.reply` (line 1172) | Accepts ticketId, body and caller-selectable author STAFF/CUSTOMER | Public caller can submit `author: STAFF`; ticket ownership is not checked. This is a direct staff-identity spoofing path | P0 |
+| `support.rate` (line 1184) | Rates resolved ticket by ticketId | Checks existence and RESOLVED status only; does not prove caller owns the ticket or limit repeat rating | P1 |
+| `receipt.byOrder` (line 1550) | Reads order by ID and returns totals, address, customer name/phone, items, notes and payment status | No customer tracking secret or auth proof; exposes personal and order details to anyone holding/guessing an ID | P0 |
+| `spaces.list` (line 1609) | Lists all courtyard spaces; seeds defaults if empty | Global public collection with no Shop filter; may be intentional for a single venue but is not safe as a multi-tenant contract without explicit tenant resolution | P1 |
+
+### 11.41.2 — Authenticated but globally scoped operations in the same router
+
+| Procedure family | Guard and observed query behavior | Finding |
+|---|---|---|
+| `pulse` (line 1590) | `authedProcedure`; counts support tickets and orders without Shop predicates; raw SQL counts Stock rows without Shop filter; returns global role | Authentication only. A staff user in one Shop can receive aggregate activity/stock information from all Shops. P0 |
+| `staff.*` | `MANAGE_USERS` checks global `SystemRole` matrix; list/activity/loginAudit read global users/audits; create inserts a global User without ShopMembership; role input permits ADMIN and SUPER_ADMIN | Global identity administration is mixed with tenant staff administration. Since MANAGER has MANAGE_USERS in the current matrix, delegation ceiling and creation of privileged global roles require urgent review. P0 |
+| `warehouse.overview` / `ingredients` | Inventory permission gates, but reads stocks, movements, warehouses and ingredients without Shop predicates | Permission is global and query scope is global; tenant isolation is not established. P0 |
+| `warehouse.move` | Inventory adjustment permission; stock lookup/update by ingredientId + warehouseId; create/log fallback to `aram-main` when context Shop is null | No explicit Shop ownership checks for ingredient/warehouse/stock. A caller-supplied foreign warehouse or ingredient ID can cross resource boundaries; fallback reintroduces a global tenant identifier. P0 |
+| `spaces.save/addPhoto/removePhoto` | `MANAGE_USERS`; update/read by global space ID | No Shop binding; confirm platform-global vs tenant-owned policy. |
+| `media.setHero` | `MANAGE_USERS`; updates one global SiteSetting and filesystem upload | Global site-wide capability is currently inherited from tenant role matrix; should be explicitly classified as platform administration if truly global. |
+
+### 11.41.3 — Important positive controls observed
+
+- Public QR order creation rejects menu item sets that are not all owned by exactly one explicit Shop; it does not use the old `aram-main` fallback for the created order.
+- QR order creation rejects unknown price units and mixed amount units, snapshots prices server-side, and queues stock deduction with the derived Shop ID.
+- POS order creation validates each menu item by both ID and authenticated Shop ID.
+- POS mark-paid, discount and finalize paths check order ID + Shop ID and use conditional state updates; audit records are written in the same transaction for the inspected actions.
+- Kitchen board/advance/cancel paths check Shop ID and use conditional status transitions.
+- POS menu administration checks menu item ID + Shop ID and writes an audit event.
+- The positive controls above do not remove the shared context risk recorded in 11.39/11.40: `ctx.user.shopId` itself must first be derived from an exact ACTIVE membership.
+
+### 11.41.4 — Consolidated remediation and acceptance tests
+
+**P0 — block before multi-tenant production exposure**
+1. Resolve public menu by trusted tenant host/domain and filter to explicitly published/active items for that Shop.
+2. Require a high-entropy tracking token or authenticated customer proof for order status and receipt; minimize receipt response fields and never expose phone/address by order ID alone.
+3. Require phone verification or authenticated customer identity for club registration/status, loyalty earn, VIP and ticket history. Loyalty earn must derive amount/customer/Shop from a paid order in the database, not client input.
+4. Remove caller control of support reply author; public reply must always be CUSTOMER, while staff reply uses a staff-only procedure. Require ticket ownership proof for replies and ratings.
+5. Make coupon reservation/redemption atomic and bind it to an authoritative Shop order, subtotal, customer and single-use policy; do not consume usage on a preview-only validation call.
+6. Add Shop scope and resource ownership predicates to pulse, warehouse overview/ingredients/move and all staff administration; remove `aram-main` fallback.
+7. Restrict staff role assignment to an approved tenant-role ceiling; never permit tenant staff management to create or promote global ADMIN/SUPER_ADMIN. Add explicit target Shop and audit actor to membership changes.
+
+**P1 — clarify public contracts and abuse controls**
+- Bind QR tableId to an active table belonging to the Shop derived from menu items.
+- Move QR throttling to a shared distributed limiter and test multi-instance behavior.
+- Bind ratings to a valid order/customer/menu target and constrain public rating DTO fields.
+- Decide whether spaces, coupons, hero media and reference catalogs are platform-global or Shop-owned; encode that decision in API contracts and schema constraints.
+- Require ownership and Shop checks for every warehouse, ingredient, stock, ticket, space and menu resource ID.
+- Add rate-limit and abuse tests for registration, spin, support creation/replies, rating submission and QR ordering.
+
+**Required negative tests**
+- Shop A public menu never includes Shop B records; inactive/unpublished items never appear.
+- Order ID without tracking proof cannot reveal status/receipt or customer PII.
+- Phone number alone cannot retrieve loyalty balance, transactions, VIP status or support history.
+- A caller cannot award points for another customer's, unpaid, cancelled, foreign-Shop or nonexistent order; submitted amount is ignored.
+- Public support reply cannot set STAFF; customer A cannot reply to/rate customer B's ticket.
+- Coupon over-redemption under concurrency is rejected; coupon cannot be consumed without a valid order.
+- Staff in Shop A cannot see/mutate staff, tickets, stock, warehouse or pulse data in Shop B.
+- MANAGER cannot create ADMIN/SUPER_ADMIN or assign a role above their own delegation ceiling.
+- QR table from Shop B cannot be attached to Shop A order; limiter remains effective across multiple server instances.
+- Forged warehouse/ingredient IDs and null Shop context cannot mutate global/fallback stock.
+
+### 11.41.5 — Coverage boundary
+
+This section is based on the complete current `server/aram/aramRouter.ts` file and the inspected exact procedure bodies/ranges. It establishes 20 declarations in this router, 19 public and one auth-only. It does **not** establish that all other repository routers or indirect service entry points have been exhaustively enumerated. The full 308-source-file lexical scan, public procedure review outside this router, and row-per-call-site cross-module register remain open.
+
+**Phase 00 remains open.** Documentation only; no runtime, schema, migration, API, seed or test files were changed. All remediations are audit findings, not approved implementation instructions.
