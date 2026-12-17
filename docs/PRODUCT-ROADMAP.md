@@ -1913,3 +1913,75 @@ Still required before Phase 00 can close:
 **Not yet proven:** that every authorization consumer in all 308 source files has been found; that every service query is Shop-safe; that all public procedures have intentional exposure; and that all client-supplied role/section values are harmless.
 
 **Implementation gate remains closed:** no schema, runtime, API, seed or test changes are authorized by this documentation audit. Phase 00 remains open.
+
+
+## 11.40 — Consolidated authorization call-site register and resource-ownership verification
+
+**Status: expanded source-backed register for the inspected router/service/schema set; not a certified exhaustive scan of every source file.** This pass rechecked the latest branch tree (447 blobs; 308 TypeScript/TSX/JavaScript/Prisma source files), fetched the current router and service implementations listed below, and compared code behavior against the current Prisma schema. The repository code-search connector again returned zero matches for authorization terms; zero search results are not evidence of zero consumers.
+
+### 11.40.1 — Consolidated call-site register
+
+| Source / operation family | Procedure / guard actually observed | Tenant/resource evidence in implementation | Audit disposition |
+|---|---|---|---|
+| `packages/core/src/trpc.ts` | `authedProcedure`; `protectedProcedure` is an alias; `scopedProcedure(scope)` maps a string scope to the global role matrix | The middleware checks authentication and global `ctx.user.role`; it does not itself require an active Shop membership or a non-null Shop ID | Critical shared boundary. A route using `protectedProcedure` gets authentication only, not a Permission check. A route using `scopedProcedure` gets a global-role Permission check, not tenant membership validation. |
+| `packages/core/src/context.ts` | Shared request context | Host-resolved Shop is assigned to context without proving membership; current implementation also retains `user.shops[0]` fallback; user warehouse IDs remain global | P0 tenant-context gap already recorded in 11.38–11.39; all tenant routes inherit this trust boundary. |
+| `modules/analytics/routers/analytics.router.ts` and `analytics.service.ts` | `scopedProcedure('analytics:read')` | Router requires Shop ID and passes it to all three inspected service calls. `getTopProducts` service parameter is optional and omits the Shop predicate when absent; router currently supplies it | Current route path is scoped; service contract remains fail-open if reused without Shop ID. Keep mandatory Shop scope in service/API contract and test direct service use. |
+| `modules/catalog/src/routers/catalogRouter.ts`, `CatalogService.ts`, `RecipeService.ts` | Catalog read/write scopes through core `scopedProcedure` | Product lookup uses `shopId ?? undefined`; product creation loads Category by global ID; recipe lookup loads Variant by ID and only rejects cross-Shop when a non-null Shop ID is supplied. `getRecipeDetails(recipeId)` itself loads by ID only | Review exact Shop-required precondition at router and service boundaries. Global Category appears intentional/shared in current schema but has no explicit ownership policy. Recipe-by-ID helper must not be exposed to tenant callers without a Shop-bound ownership check. |
+| `modules/core-finance/routers/finance.router.ts` | `finance:accounts:read/manage` | Router requires Shop ID and passes it with resource IDs to service operations; voucher post/reverse, period status changes, returns and settlement-draft actions share the broad manage scope | Shop-aware route pattern is present, but capability granularity remains insufficient for high-impact actions. Verify every nested service lookup by ID + Shop and retain actor/audit evidence. |
+| `financial-accounts.router.ts`, `accounting-mappings.router.ts` | Finance read/manage scopes | Explicit Shop ID is passed to list/create/deactivate and mapping operations | Scope is tenant-aware at the service call boundary; account, chart-of-account and mapping foreign IDs still require same-Shop checks in services. |
+| `modules/payments/routers/payments.router.ts` | Separate payments create/read/refund scopes | Explicit Shop ID is passed to create/capture/refund/get operations | Stronger action separation than legacy modules; verify all Payment/Refund/Settlement IDs are resolved by ID + Shop and that audit actor is retained. |
+| `modules/crm/routers/crm.router.ts` | Core `protectedProcedure` (authentication only) | Requires `ctx.user.shopId` and passes it to customer/review service methods | No explicit CRM capability at router boundary. Confirm service-level customer/order ownership and review target ownership. |
+| `modules/inventory/router.ts` + `StockDeductionService.ts` | Core `protectedProcedure` (authentication only) | Router validates order ID + Shop before queueing and places Shop ID in the job. Worker service checks order item, MenuItem, Warehouse, Ingredient and Stock against Shop; stock updates include Shop/warehouse predicates | Tenant predicates are materially stronger in the inspected deduction service. Remaining gap: no dedicated inventory action capability at router boundary; ensure the queued warehouse ID cannot be trusted without the worker's same-Shop check and add a negative test for forged warehouse IDs. |
+| `modules/purchasing/routers/purchasing.router.ts` + `purchasing.service.ts` | Core `protectedProcedure` (authentication only) | Invoice service verifies warehouse Shop and ingredient Shop, but resolves Supplier by global ID only. `createSupplier` writes supplier without setting `shopId`. Current Prisma Supplier has nullable `shopId` and a Shop relation | Confirmed tenant ownership gap: supplier create produces global/null-Shop supplier; invoice can reference a supplier without proving it belongs to the requesting Shop. Add supplier Shop ownership and same-Shop validation before enabling broader staff access. |
+| `modules/orders/src/routers/ordersRouter.ts` + `OrderService.ts`, `ShiftService.ts` | Module-local `authedProcedure` (authentication only) | Finalize/discount queries use order ID + Shop; shift close lookup uses shift ID + Shop; open shift writes Shop ID | Resource predicates are present in inspected high-impact service paths, but route-level capability distinctions for discount, finalize and shift close are absent. |
+| `modules/delivery/src/routers/delivery.router.ts` + `DeliveryZoneService.ts` | Module-local auth-only `authedProcedure` | Route passes Shop ID; service finds/creates config with `where: { shopId }`. Current Prisma DeliveryConfig has nullable `shopId` and Shop relation | The router comment claiming DeliveryConfig has no Shop ID is stale relative to the current schema. The inspected service is Shop-filtered, but auth-only guard and nullable legacy/global rows still require policy and migration review. |
+| `modules/auth/src/routers/authRouter.ts`, `RBACService.ts` | Public login/register; auth-only session routes; impersonation gated by global `ROLES_ASSIGN` and global role hierarchy | Session/JWT carries global role and warehouse IDs; impersonation loads target by global User ID and returns global claims | Keep account identity separate from tenant membership. Impersonation still lacks explicit target Shop, reason, expiry and platform-access grant. |
+| `server/aram/aramRouter.ts` | Local `requirePermission` helper over global role matrix, plus public/auth-only/section-gated procedures | Staff CRUD and section assignment use global User IDs/fields; public procedures coexist in this large router; menu/dine-in paths require separate route-by-route review | High-risk mixed legacy surface. The existing staff, loyalty, support, menu, receipt, ratings, warehouse and public endpoints must each be classified with tenant/resource proof and data minimization. |
+| `middleware.ts`, `app/_modules/auth/data/roleLanding.ts`, `StaffGate` | Cookie/client role checks and UI route gates | UI navigation uses role projection/cookie; no server-side authorization proof is created | UX only. Never use the cookie, role landing or hidden UI as an authorization boundary. |
+
+### 11.40.2 — Schema/code discrepancies corrected by this pass
+
+Two notes in earlier audit sections were stale and are corrected here based on the current branch snapshot:
+
+1. **Supplier is not missing a Shop field in the current schema.** `Supplier.shopId` is nullable and relates to Shop. The actual defect is that the inspected `createSupplier` route does not set `shopId`, and `createPurchaseInvoice` resolves the supplier by ID without checking its Shop. This leaves a global/null-Shop supplier path and a cross-Shop supplier-reference risk.
+2. **DeliveryConfig does have a nullable Shop field and relation.** The inspected `DeliveryZoneService` filters and creates by Shop ID. The router comment claiming the model lacks `shopId` is stale. Remaining concerns are auth-only authorization, nullable legacy/global config rows and whether a single Shop may have multiple config rows.
+
+Additional observed resource details:
+- `Category` currently has no `shopId` in Prisma and is shared by Product records; this may be intentional taxonomy, but the shared/global ownership policy should be explicit.
+- `CatalogService.getProductById` uses `shopId ?? undefined`, which removes the Shop predicate if called with null.
+- `RecipeService.getRecipeForVariant` first resolves the variant by global ID and only checks tenant mismatch when Shop ID is non-null; `getRecipeDetails(recipeId)` resolves by ID without Shop predicate. These helpers need a mandatory Shop contract or proof they are internal-only.
+- `StockDeductionService` does include Shop ID in the inspected order-item, MenuItem, Warehouse, Stock and movement predicates; preserve these checks at the asynchronous worker boundary.
+- `AnalyticsService.getTopProducts` has an optional Shop argument, even though the inspected router passes the required context Shop ID.
+
+### 11.40.3 — Public and authenticated surface classification still required
+
+The current tree and inspected `server/aram/aramRouter.ts` show that public and authenticated operations coexist in the same large router. The audit must not treat every public procedure as a defect; it must document the intended public contract and verify:
+- the tenant is selected from a trusted host/domain or an unguessable tenant-scoped token, not a caller-selected Shop ID;
+- receipt and order tracking expose only the minimum fields and require a secure tracking proof;
+- customer phone number alone is not treated as proof of identity or order ownership;
+- ratings, loyalty points, coupons and support-ticket reads/mutations validate customer/order/ticket ownership and authoritative payment state;
+- staff-only reads and mutations never become reachable through public procedures or client-controlled author/role fields;
+- rate limiting is shared across instances where abuse protection depends on it.
+
+### 11.40.4 — Consolidated risk register and required evidence
+
+| Priority | Finding | Evidence required to close |
+|---|---|---|
+| P0 | Host-resolved Shop is not proven against an ACTIVE user membership; first-Shop fallback remains | Exact membership resolution contract, no-fallback tests, two-Shop negative tests |
+| P0 | Global staff administration and impersonation are not membership/platform scoped | Route-level call-site register, role delegation ceiling, target Shop/reason/expiry/audit tests |
+| P0 | Supplier creation/reference can cross Shop boundaries | Supplier writes set Shop ID; invoice validates supplier ID + Shop; legacy null rows reconciled |
+| P0 | Public receipt/support/loyalty/ratings/menu surfaces require complete proof and data-minimization review | Enumerated public procedures with tenant proof, ownership predicate, response fields, rate-limit and abuse tests |
+| P1 | Auth-only CRM/inventory/purchasing/orders/delivery routes lack explicit action capabilities | Approved capability mapping and deny tests per action |
+| P1 | Recipe/Product service helpers can omit Shop predicates when Shop ID is null or resolve by bare IDs | Mandatory Shop parameter, same-Shop nested relation checks, service-level tests |
+| P1 | Global warehouse/section grants and Manager warehouse bypass | Membership-scoped grants and forged/cross-Shop warehouse tests |
+| P1 | Finance high-impact actions share broad manage permission | Separate capabilities for voucher post/reverse, period close/reopen, refunds, settlements and account deactivation |
+| P1 | DeliveryConfig nullable Shop rows and stale router comment | Confirm uniqueness/cardinality policy, migrate/reconcile null rows, update misleading comment only after implementation authorization |
+| P2 | Shared Category ownership and other global reference-data policies are implicit | Explicit global-vs-tenant classification and access policy |
+
+### 11.40.5 — Coverage boundary and Phase 00 gate
+
+This pass fetched and inspected the shared tRPC/context/RBAC files, auth router and RBAC service, the analytics/catalog/finance/payments/CRM/inventory/purchasing/orders/delivery routers, selected service implementations (analytics, catalog, recipe, inventory deduction, purchasing, delivery-zone, order and shift), and the current Prisma models relevant to User, Shop, Warehouse, Supplier, DeliveryConfig, Category, Product and Order. It also rechecked the repository tree: 447 blobs, 308 source files, not truncated.
+
+**This is not yet a complete lexical scan and contextual review of all 308 source files.** The GitHub code-search integration returned zero results for all tested terms, and the available fetch workflow does not establish that every blob was read. No claim of exhaustive discovery is made. Remaining work is to scan all source blobs (or use a complete local checkout), inspect every match and indirect wrapper, inspect all public procedures, and publish a row-per-call-site register including file, procedure, guard, capability, Shop predicate, resource predicate, audit event and test ID.
+
+**Phase 00 remains open.** This section is documentation only. No schema, runtime, API, seed, migration or test code was changed or authorized by this pass. Proposed capabilities and remediation priorities remain audit recommendations, not approved policy.
