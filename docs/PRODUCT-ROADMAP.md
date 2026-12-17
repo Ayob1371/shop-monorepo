@@ -313,3 +313,92 @@ Audit baseline: `f99770ee1947e0c18e857d94c0621a231a719322`. Inspected the centra
 The router inventory confirms that payments and finance have explicit scoped middleware, while several operational domains still rely on authentication-only middleware. Catalog and analytics use a scope wrapper, but their scope strings collapse into generic READ/WRITE permissions. The most severe newly identified issue is the missing membership check between the Host-resolved tenant and the authenticated user's shop memberships in core context creation. ARAM additionally mixes public endpoints, role permission helpers and section gates; those controls do not consistently provide tenant/resource ownership.
 
 This section records code-level findings and remediation priorities only. No production code, permissions or schema were changed in this audit step. The next Phase 00 work is to inspect every remaining ARAM procedure's exact tenant/resource predicates and every direct service caller, then complete the seed/environment and UI demo-data audit before closing Phase 00.
+
+
+### 11.19 ARAM operational router: procedure-by-procedure tenant and resource audit
+
+Audit baseline: `05c4e3c27508b262f34262615354f20cc3361b3f`. Inspected the complete 1,741-line `server/aram/aramRouter.ts`, including middleware helpers and the public, kitchen, POS, ratings, club, coupon, support, staff, warehouse, receipt, pulse and spaces route groups. This section distinguishes controls that are present from missing controls; it is a static code audit, not a live exploit test.
+
+#### A) Controls that are present and should be preserved
+
+- Kitchen board, advance and cancel explicitly filter orders by `ctx.user.shopId`; advance uses a conditional status update and writes an audit record.
+- POS catalog, order creation, order list, mark-paid, discount, finalize and shift operations generally require a non-null shopId and filter the target menu/order/shift by that shop.
+- POS order creation re-reads menu prices from the database, validates all menu items belong to the same shop, requires consistent amount units, and writes the order/audit record in a transaction.
+- Cashier shift close checks the shift belongs to the current cashier and shop, verifies the amount unit, and performs a conditional tenant-scoped update.
+- Public dine-in order creation derives the tenant from menu items, rejects mixed-shop or global/null-shop menu items, reads prices from the database, and queues stock deduction against the derived shop's kitchen warehouse. This is safer than accepting a client-supplied shopId.
+- POS card/online payment marking is deliberately disabled until a real payment provider is integrated; only cash is accepted by the current handler.
+- Manual discount rejects amounts above subtotal and prevents changes after payment/completion/cancellation.
+
+These controls are valuable but do not repair the missing host-to-membership check in core context creation (11.18), nor do they establish role-level permission for every staff action.
+
+#### B) Critical findings: public access and data disclosure
+
+| Route | Current behavior | Risk / required control |
+|---|---|---|
+| `menu.list` | Public query reads all MenuItem rows without a shop/active/public filter. | Cross-tenant catalog disclosure and possible inactive/draft menu exposure. Resolve tenant from verified domain/QR token and filter by shop plus published/active state. |
+| `dineIn.status` | Public query accepts an order ID and returns status, payment status, table, total and creation time. | An order ID is a locator, not proof of customer ownership. Require a signed opaque tracking token or verified customer/session; return only minimal status. |
+| `receipt.byOrder` | Public query accepts order ID and returns item lines, prices, total, table/address and customer name/phone. | P0 personal and commercial data disclosure. Require a signed receipt token or authenticated same-shop/customer ownership; redact customer phone/address where not essential. |
+| `pulse` | Any authenticated user can read global counts for tickets, pending/today orders and low stock; SQL has no shop predicate. | Cross-tenant operational intelligence disclosure. Require a staff permission and apply shopId to all counts and raw SQL. |
+| `spaces.list` | Public query reads all CourtyardSpace rows; table has no tenant predicate in this route. | Shared/global content contract is ambiguous. If spaces are tenant-specific, bind to trusted tenant; otherwise explicitly model them as platform-wide public content. |
+| `ratings.submit/summary/latest` | Public submit accepts arbitrary targetType/targetId; summary/latest are global target queries. | Target IDs are not resolved to a tenant or verified entity; ratings can be attached to unrelated targets and cross-tenant aggregates may be exposed. Resolve target ownership and apply moderation/tenant scope. |
+
+#### C) Public customer flows: identity and tenant binding gaps
+
+- `dineIn.submit` safely derives a single shop from the selected menu items, but does not validate that an optional `tableId` exists, is active, and belongs to that same shop. A guest can submit against an arbitrary table identifier. Validate table ownership and dine-in availability inside the order transaction.
+- Dine-in rate limiting uses an in-memory Map keyed by IP. It resets per process and is not shared across instances; it is not a reliable abuse-control boundary in a horizontally scaled SaaS deployment. Move to a shared rate limiter and add abuse monitoring.
+- Loyalty `register/status/earn/spin`, coupon listing/application and VIP status remain phone-based/global, with client-provided orderId/amount and no verified same-shop paid-order ownership. These are covered in detail in 11.17 and remain P0.
+- Public support `create/myTickets/reply/rate` has no verified customer identity or ticket ownership proof. The public reply endpoint lets the caller choose `author: STAFF`; remove client control of author and separate authenticated staff replies from customer replies. Ticket rating must require a verified ticket-owner capability.
+- Public support ticket creation accepts optional phone/name/orderRef but does not bind ticket to a trusted tenant or verify the referenced order. Add shopId, customer identity and optional validated order relation.
+
+#### D) Staff and administrative scope: P0 privilege escalation / cross-tenant control
+
+- `staff.list/customers/loginAudit/activity` query users, customer accounts and login records globally; no shop membership predicate is applied.
+- `staff.create` accepts role values including `ADMIN` and `SUPER_ADMIN` from the request and creates a user without binding it to the caller's shop membership. A manager with MANAGE_USERS may therefore be able to create a platform-level role unless a separate global guard exists outside this router. Remove ADMIN/SUPER_ADMIN from tenant staff creation; reserve platform roles for a separate, audited platform-admin workflow.
+- `staff.resetPassword/update/remove/setAccess/setActive` load or mutate target users by userId alone. They do not prove the target belongs to the caller's tenant or that the caller may manage that target role. Add target membership checks and role hierarchy checks to every operation.
+- `staff.remove` can delete any target user that is not a shop owner; the last-manager check is global, not tenant-specific. Replace hard delete with a tenant-scoped deactivation workflow and block cross-tenant or privileged-target changes.
+- `staff.customers` and activity/login audit routes expose global customer and staff activity. Apply tenant scope and explicit customer-data/audit permissions; platform-wide reporting must use separate platform permissions and audit.
+- `MANAGE_USERS` itself is a broad permission. It does not distinguish staff read, invite/create, password reset, role assignment, deactivation, audit viewing or customer-data access.
+
+#### E) Warehouse operations: unscoped reads and resource mutations
+
+- `warehouse.overview` reads Stock with related Ingredient/Warehouse, movement logs and warehouses without any shopId filter; it can expose stock and movement history across tenants.
+- `warehouse.ingredients` similarly reads ingredients and warehouses globally.
+- `warehouse.move` uses ingredientId + warehouseId without verifying both resources belong to `ctx.user.shopId`; an existing Stock row can be incremented/decremented without a tenant predicate. New stock and movement records use `ctx.user.shopId ?? 'aram-main'`, which reintroduces a legacy fallback tenant instead of rejecting a missing tenant.
+- The movement sign logic treats every type except IN as a negative movement; TRANSFER is not modeled as an atomic source+destination transfer, and WASTE/OUT/TRANSFER share the same arithmetic. This is an inventory integrity issue in addition to authorization.
+- `INV_GATE` checks a section assignment, not a warehouse permission or membership in the specific warehouse. Use a dedicated inventory permission plus an explicit warehouseIds assignment check and tenant ownership validation.
+
+#### F) POS / kitchen role controls and remaining operational risks
+
+- `OPS_STAFF` is defined but is not used by the inspected route groups. `KITCHEN_GATE`, `POS_GATE` and `INV_GATE` rely on section membership and exclude CUSTOMER, but do not enforce action-specific permissions.
+- Kitchen users with the kitchen section can call both advance and cancel. Cancel is a consequential order mutation and should have a dedicated cancel permission, reason requirement, and policy for paid/started orders.
+- POS section access covers create, mark-paid, manual discount, finalize, shift open and shift close. These should be separate capabilities; in particular discount and shift close require stronger permissions and audit/reconciliation controls than ordinary POS access.
+- `shiftClose` checks the shift belongs to the cashier, which is good; however it does not calculate/reconcile all cash movements in this route and does not create a closing reconciliation record. Continue with the financial workflow audit before treating shift close as production-complete.
+- `menu.adminList/setPriceUnit` use MANAGE_USERS rather than catalog/price-management permissions. The item lookup is shop-scoped, but the permission is semantically over-broad.
+
+#### G) Priority remediation register
+
+**P0 — block multi-tenant production**
+1. Secure public order tracking and receipt endpoints with signed capabilities or authenticated same-customer ownership; do not authorize by orderId alone.
+2. Tenant-scope `pulse`, warehouse overview/ingredients/move, staff/customer/audit endpoints and every public catalog/space/rating query according to an explicit public-data contract.
+3. Enforce tenant membership for every staff target user; prevent tenant managers from creating ADMIN/SUPER_ADMIN or modifying/deleting users outside their tenant.
+4. Remove the public `author=STAFF` input and require staff authentication + support permission for staff replies/resolution.
+5. Validate tableId against the derived shop on public dine-in submission.
+6. Remove `aram-main` tenant fallback from warehouse writes; fail closed if shopId is missing.
+7. Replace phone/orderId/client subtotal loyalty and coupon trust with verified identity, server-calculated order totals, same-shop paid/completed order checks and atomic idempotency (see 11.17).
+
+**P1 — domain permission model and integrity**
+- Replace section-only gates with domain permissions for kitchen view/advance/cancel; POS order create, cash settlement, discount, finalize, shift open/close; inventory read/adjust/transfer; staff read/create/reset/role-change/deactivate; support read/reply/resolve; catalog read/price change.
+- Add a dedicated platform-admin workflow for global staff, global customer and global audit operations.
+- Implement warehouse transfer as one atomic transaction with source/destination validation, balanced movement records and idempotency.
+- Use shared rate limiting for public order creation and customer-facing write endpoints.
+- Ensure all public catalog and rating queries have tenant and publication/moderation filters.
+
+**P2 — tests and observability**
+- Add two-tenant integration tests for menu, order tracking, receipt, pulse, warehouse reads/writes, staff management, support tickets and rating targets.
+- Add role-negative tests for CASHIER, KITCHEN, WAITER, INVENTORY_MANAGER, MANAGER, SUPPORT, ADMIN and SUPER_ADMIN.
+- Add audit assertions for every sensitive mutation, including actor, tenant, target, reason and request correlation ID.
+- Add concurrency/retry tests for cash settlement, discount, order state transitions, warehouse movements and rate-limit behavior.
+
+#### H) Scope and next audit work
+
+This inspection found multiple high-risk routes in the ARAM router, but did not change production code. POS and kitchen tenant filters are materially better than several global administrative/public routes; they still need action-specific permission enforcement. Next, inspect the seed files, environment/configuration, migration history and all remaining UI adapters for demo/local fallbacks, then consolidate the final Phase 00 gap matrix. Do not start new product feature implementation until that inventory is complete.
