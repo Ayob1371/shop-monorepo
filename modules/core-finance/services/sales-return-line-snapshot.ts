@@ -117,7 +117,7 @@ export function calculateSalesReturnLineSnapshot(input: {
       priorTotal !== expectedPrior.total ||
       priorSubtotal !== expectedPrior.gross - priorDiscount ||
       priorTotal !== priorSubtotal + priorTax) {
-    throw new RangeError('Previously approved return snapshots do not reconcile to the original sale.');
+    throw new RangeError('previously approved return snapshots do not reconcile to the original sale.');
   }
 
   const current = {
