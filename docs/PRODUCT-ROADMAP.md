@@ -649,3 +649,78 @@ Still outstanding:
 - Finalize capability matrix and P0/P1/P2 implementation sequence; Phase 00 is not closed.
 
 No production code, credentials, database records or external customer data were changed during this audit. Product feature implementation remains paused pending completion of Phase 00.
+
+
+### 11.23 Seed/bootstrap safety, tenant fixtures and deployment-operability audit
+
+Audit baseline: `176e014862c982374ca4255ee0407fcfad1ca781`. Inspected `seed.ts`, `seed-admin.ts`, `scripts/ops-3-seed.mts`, `scripts/seed-aram-demo.mts`, root and database package scripts, relevant Prisma model definitions, local Compose/environment example, CI workflow, deployment architecture blueprint and the repository tree for seed/backup/deploy artifacts. No seed was executed and no database was modified.
+
+#### A) Root seed and Prisma integration
+
+1. Root `seed.ts` creates fixed global UOM records, an Ingredient with `shopId = seed-shop-id`, a MenuItem without shopId and a Recipe without the now-required `shopId`. The seed does not create the referenced Shop or guarantee a consistent tenant graph. The Recipe create payload is incompatible with the current Prisma schema because Recipe.shopId is required; this path is expected to fail when it reaches recipe creation unless the schema/client differs from the inspected revision.
+2. All upserts use `update: {}`; rerunning the seed does not reconcile changed fixture fields and can leave stale fixture data. Fixed IDs are not namespaced by environment or tenant.
+3. Root `package.json` and `packages/database/package.json` do not expose a documented seed command, and the inspected manifests contain no `prisma.seed` configuration. The root seed therefore has no clear supported invocation/ownership contract.
+4. No environment guard prevents a developer from pointing these scripts at a shared or production DATABASE_URL.
+
+#### B) Admin and ARAM demo account seeds
+
+1. `seed-admin.ts` creates/updates `admin@shop.local` with a hard-coded password `Admin@12345`, then prints the credential. This is a critical unsafe default if the script is run against any shared environment. The user is assigned SUPER_ADMIN and is linked as owner of `main.local`; no environment guard or secret injection is required.
+2. `scripts/seed-aram-demo.mts` falls back to fixed admin/customer passwords when ADMIN_PASS/DEMO_PASS are absent. It upserts existing users by email while overwriting password and role (including setting the admin role), and prints the administrator mobile number. It creates global users and does not create or attach them to a tenant Shop membership in the inspected code.
+3. These scripts are demo/bootstrap helpers, not safe production provisioning. Production first-admin creation must be a one-time, audited, invitation/secret-based process with forced credential rotation and no default password.
+4. Demo identities and seeded contact details must be clearly separated from real customer records and must not be loaded in production.
+
+#### C) Operational demo seed integrity
+
+1. `scripts/ops-3-seed.mts` hardcodes `SHOP = 'aram-main'` but does not create or verify that Shop exists.
+2. It creates/updates MenuItem rows without setting shopId, while Ingredient and Warehouse rows are assigned to `aram-main`. This yields a mixed global/tenant catalog and weakens tenant ownership assumptions.
+3. It creates Recipe without the required Recipe.shopId and reads/writes RecipeIngredient using globally unique item/ingredient IDs. Against the inspected current Prisma schema, the Recipe create payload is incomplete and is expected to fail.
+4. The seed uses global IDs such as m1, ing-rice and wh-kitchen; it can collide with real records or another tenant's fixtures. It updates stock quantities to fixed demo values, which could overwrite real inventory if pointed at a non-disposable database.
+5. The demo order creation is guarded by a global `prisma.order.count() === 0`; one existing order in any tenant suppresses demo order creation for all shops. The guard is not tenant-specific and the multi-step script is not wrapped in a single transaction.
+6. Recipe ingredient upserts do not consistently reconcile parent recipe ownership/relations; stock and order fixture creation should be rebuilt around a known tenant and branch fixture with deterministic, isolated IDs.
+
+#### D) Local environment and deployment readiness
+
+1. `.env.local-runtime.example` explicitly labels its PostgreSQL password and JWT secret local-only. Compose binds PostgreSQL and Redis to loopback, uses health checks and named volumes; this is a reasonable local development baseline, not a production topology.
+2. The deployment offline-first document is an architecture blueprint and explicitly says it is not implemented. It does not constitute a deployable artifact, backup automation or a tested recovery procedure.
+3. The repository tree contains no tracked production Dockerfile, production Compose/Kubernetes/Helm configuration, reverse-proxy/TLS configuration, backup/restore scripts or infrastructure-as-code deployment stack. This is an absence in the inspected tree, not proof that no external deployment environment exists.
+4. The CI workflow provisions PostgreSQL and Redis, deploys migrations to a clean database, generates Prisma Client, typechecks and runs Vitest. It does not execute any seed script, production build, lint, browser/E2E test, populated-database migration upgrade or backup/restore test.
+5. The CI run for the audit baseline `176e014862c982374ca4255ee0407fcfad1ca781` completed successfully: run `49963766666`, job `typecheck + test + migration`. This confirms the configured clean-database migration, typecheck and unit-test steps only; it does not validate seed scripts or deployment readiness.
+
+#### E) Required remediation
+
+**P0 — before any shared/prod database use**
+- Disable/remove hard-coded admin credentials and fixed-password fallbacks; add strict environment guards that refuse production/shared DATABASE_URL values for demo seeds.
+- Separate production bootstrap from demo data. Provision the first owner/admin through a one-time secure workflow, audit the action, force password rotation and never print secrets.
+- Repair root seed tenant graph: create/find an explicit disposable Shop, attach all tenant-owned records to it, and satisfy current required Recipe.shopId. Verify every FK and tenant relation.
+- Repair `ops-3-seed.mts`: require an explicit tenant ID, verify the Shop, use tenant-scoped unique fixture IDs, assign MenuItem/Recipe/Ingredient/Warehouse consistently, and refuse to modify existing non-demo inventory.
+- Never allow demo seed to run against production or an unknown database. Add a positive opt-in flag and a database identity confirmation.
+
+**P1 — before a team/shared staging environment**
+- Add documented package scripts and Prisma seed configuration (or a single explicit seed runner) with separate `seed:reference`, `seed:demo`, and `bootstrap:admin` semantics.
+- Make seeds deterministic, tenant-scoped, transaction-safe where possible, repeatable, and explicit about which fixture fields are updated. Add tests for first run, rerun, partial failure and two-tenant isolation.
+- Remove hard-coded phone numbers and passwords from source; use clearly synthetic non-routable fixture values and secrets supplied through the environment only.
+- Make operational fixture guards tenant-scoped rather than global counts; do not overwrite stock quantities on rerun unless the target is explicitly a disposable demo database.
+
+**P2 — production operations**
+- Define production deployment topology, supported OS/runtime, reverse proxy/TLS, secret manager, resource limits, health checks, logging and monitoring.
+- Implement encrypted automated backups, retention policy, off-host copy and scheduled restore drills with documented RPO/RTO.
+- Add a populated-database migration upgrade job and production-build/lint/E2E checks to CI; keep production secrets out of CI logs.
+- Create release/preflight checklist: environment identity, migration status, backup freshness, schema compatibility, disk/lock budget and post-deploy health.
+
+#### F) Phase 00 checklist update
+
+Completed:
+- Inspected all seed/bootstrap entrypoints found in the repository tree.
+- Compared seed payloads against current Shop, Ingredient, MenuItem and Recipe schema requirements.
+- Reviewed local-only environment and Compose boundaries.
+- Reviewed deployment blueprint and searched repository tree for executable deploy/backup artifacts.
+- Confirmed exact-baseline CI run and its actual job steps.
+
+Still outstanding:
+- Inspect any final UI/data adapters not yet covered and consolidate the route × source × permission × tenant matrix.
+- Repair or replace unsafe/incompatible seed scripts, then add automated seed tests; do not run current scripts on a shared database.
+- Decide production topology and implement deployment, secrets, TLS, backup/restore and monitoring.
+- Add populated-data migration upgrade, production build, lint and UI/E2E tests.
+- Finalize capability gap matrix and close Phase 00 only when each P0 item has an owner and testable acceptance criteria.
+
+**Phase 00 remains open.** No seed was executed, no account was created, no production data was touched, and no deployment configuration was changed. The audit only updated this roadmap document.
