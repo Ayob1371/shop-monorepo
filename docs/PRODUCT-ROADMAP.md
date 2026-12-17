@@ -636,3 +636,52 @@
 8. افزودن تست integration برای هر عملیات با دو shop، شامل شناسه معتبر متعلق به tenant دیگر، کاربر بدون shop، و کاربر با نقش یکسان اما عضویت متفاوت.
 
 **وضعیت ممیزی این دور:** ردیابی چند مسیر پرخطر از Router تا سرویس، UI و schema انجام شد؛ هنوز کل فایل ARAM به‌صورت endpoint-by-endpoint، تمام مدل‌ها و migrationهای مرتبط، و تمام مسیرهای background job بررسی نشده‌اند. این یافته‌ها بررسی ایستا هستند و برای اثبات exploit به تست runtime کنترل‌شده نیاز دارند. هیچ کد اجرایی در این دور تغییر نکرده است.
+
+
+### 11.13 ممیزی endpoint-by-endpoint بخش‌های عمومی ARAM و ساختار tenant در Prisma
+
+این مرحله روی SHA `b5723889a1099b8352c4ed63e6889ef36c35f249` انجام شد. فایل کامل `server/aram/aramRouter.ts` (۱۷۴۱ خط)، schema فعلی Prisma (۶۱ مدل) و فهرست migrationهای شاخه کاری بررسی شدند. این ممیزی ایستا است؛ یافته‌ها به‌تنهایی اثبات exploit در محیط اجرا نیستند.
+
+#### یافته‌های تکمیلی در endpointهای عمومی
+
+| حوزه / endpoint | شاهد کد | ارزیابی و اقدام لازم |
+|---|---|---|
+| `menu.list` | `publicProcedure` و `menuItem.findMany` بدون shopId؛ خروجی تمام اقلام را از دیتابیس می‌خواند | برای سایت چندفروشگاهی، tenant باید از دامنه/شناسه عمومی معتبر resolve شود و فقط منوی همان فروشگاه بازگردد. |
+| `dineIn.submit` | آیتم‌ها با شناسه‌های ارسالی خوانده می‌شوند؛ کد جدید بررسی می‌کند همه آیتم‌ها shopId صریح و یکسان داشته باشند و fallback قدیمی `aram-main` را رد می‌کند | کنترل هم‌فروشگاهی بودن اقلام نکته مثبت است؛ اما endpoint عمومی هنوز tenant را از context معتبر دامنه/QR دریافت نمی‌کند. محدودساز فعلی درون‌حافظه‌ای و بر مبنای IP است و در چند replica مشترک نیست. |
+| `dineIn.status` | جستجوی سفارش با orderId و پاسخ شامل status، paymentStatus، tableId، total و زمان ثبت | خروجی از رسید کامل محدودتر است، ولی شناسه به‌تنهایی مجوز مشاهده نیست. باید token تصادفی/امضاشده و منقضی یا احراز مالکیت سفارش اضافه شود؛ حداقل‌سازی پاسخ نیز ادامه یابد. |
+| `rating.submit/summary/latest` | ثبت rating عمومی؛ summary/latest با targetType/targetIds یا limit عمومی query می‌کنند | باید target به منبع متعلق به tenant resolve شود، سیاست moderation و rate-limit روشن باشد و داده خصوصی نویسنده/سفارش برنگردد. |
+| `club.register/status/earn` | ثبت/یافتن مشتری با phone تنها؛ earn ورودی phone، orderId و amount را از کلاینت می‌گیرد و کنترل duplicate را با orderId انجام می‌دهد | tenant/customer identity باید از فروشگاه معتبر تعیین شود؛ amount و تعلق سفارش باید از رکورد قطعی سرور خوانده شوند، نه از ورودی کلاینت. idempotency و محدودیت امتیاز باید در سطح shop/customer/order اعمال شود. |
+| `club.spin` و `contest` | ورودی عمومی phone/name و منطق قرعه‌کشی با weekKey | محدودیت مشارکت و یکتایی فعلی باید در محدوده فروشگاه تعریف شود؛ در غیر این صورت مشتریان فروشگاه‌های مختلف با هم تداخل می‌کنند. |
+| `coupons.coupons/applyCoupon` | فهرست کوپن‌های active بدون shopId؛ applyCoupon کد و subtotal را از کلاینت می‌گیرد و usedCount را افزایش می‌دهد | کوپن و redemption باید shop-scoped یا صراحتاً platform-wide باشند. subtotal باید از سفارش معتبر سرور استخراج شود؛ محدودیت مصرف/تاریخ/حداکثر تخفیف باید اتمیک و در برابر درخواست همزمان امن باشد. |
+| `support.create/myTickets/reply/rate` | ایجاد و جستجوی تیکت عمومی؛ myTickets فقط phone؛ reply مقدار author را از کلاینت می‌پذیرد | یافته قبلی تأیید شد: phone اثبات مالکیت نیست و author نباید ورودی کلاینت باشد. ticket باید به shop و هویت/توکن معتبر مشتری متصل شود. |
+| `media.hero` و `spaces.list` | تنظیمات و فضاها با کلید/جدول سراسری و بدون tenant خوانده می‌شوند؛ `setHero/resetHero` با MANAGE_USERS | اگر صرفاً سایت تک‌فروشگاهی/پلتفرمی باشند باید مالکیت global بودن ثبت شود؛ اگر برای هر رستوران هستند، schema و API باید tenant-scoped شوند. مجوز و audit تغییرات نیز باید از نقش پلتفرم و نقش مدیر فروشگاه تفکیک شود. |
+| `pulse` | سه شمارش و SQL موجودی بدون shopId؛ فقط authedProcedure | آمار چند tenant مخلوط می‌شود؛ همه شمارش‌ها و SQL باید با tenant و مجوز کاربر محدود شوند. |
+
+#### ساختار tenant در schema و migrationها
+
+- در schema فعلی ۶۱ مدل وجود دارد. ۳۴ مدل دارای فیلد مستقیم `shopId` هستند؛ نبودن این فیلد به‌تنهایی نقص قطعی نیست، چون بعضی مدل‌ها باید مالکیت را از والد خود (مانند OrderItem ← Order، LedgerEntry ← JournalVoucher/Account، TicketReply ← SupportTicket، RecipeRevision ← Recipe) به ارث ببرند.
+- مدل‌های مهم فاقد `shopId` مستقیم شامل `User`, `SupportTicket`, `TicketReply`, `Coupon`, `CouponRedemption`, `ContestEntry`, `Rating`, `LoginAudit`, `SiteSetting`, `CourtyardSpace` و `DomainEvent` هستند. برای هرکدام باید تصمیم روشن ثبت شود: global پلتفرم، tenant-owned با رابطه والد، یا نیازمند افزودن tenant key.
+- مدل `User` فاقد `shopId` و schema فعلی فاقد مدل مستقل عضویت کاربر در فروشگاه/شعبه است. نقش سراسری به‌تنهایی عضویت یا دسترسی به یک shop را اثبات نمی‌کند. این شکاف با کنترل‌های فعلی `MANAGE_USERS` در ARAM هم‌راستا است و از موانع اصلی SaaS چندمستاجری محسوب می‌شود.
+- مدل `SupportTicket` فاقد shopId و customerId است؛ `TicketReply` فقط ticketId دارد. مالکیت tenant و customer در ساختار داده قابل enforce شدن مستقیم نیست.
+- `Coupon`, `CouponRedemption` و `ContestEntry` فاقد shopId هستند؛ یکتایی `ContestEntry` بر اساس phone/weekKey سراسری است. باید محدوده کد تخفیف، مصرف و قرعه‌کشی مشخص شود.
+- `Rating` فاقد shopId است و به targetType/targetId متکی است؛ مالکیت باید از target معتبر resolve و در تمام read/write enforce شود.
+- در مقابل، `Customer` دارای `@@unique([shopId, phone])` است؛ این uniqueness مرکب است، نه سراسری. helperهای phone-only همچنان باید اصلاح شوند.
+- `Order`, `Warehouse` و `JournalVoucher` اکنون branchId اختیاری دارند. migrationهای `warehouse_branch_assignment`, `order_branch_assignment` و `journal_voucher_branch` کلید خارجی مرکب (shopId, branchId) به Branch(shopId, id) تعریف می‌کنند؛ این الگوی مناسبی برای جلوگیری از اتصال شعبه فروشگاه دیگر است.
+- فهرست شاخه کاری شامل ۲۴ فایل migration است. migrationهای اخیر عمدتاً قابلیت‌های حسابداری/پرداخت، snapshot و idempotency، و اتصال branch را اضافه می‌کنند؛ migration سراسری برای تبدیل همه مدل‌ها به tenant isolation یا ساخت user-shop membership در این فهرست مشاهده نشد.
+- تعدادی مدل بدون shopId ممکن است به‌درستی global یا parent-scoped باشند؛ قبل از هر migration باید ماتریس مالکیت داده برای تک‌تک مدل‌ها تصویب شود. افزودن کورکورانه shopId به همه مدل‌ها راه‌حل امنی نیست.
+
+#### ماتریس تصمیم و اولویت اصلاح
+
+| اولویت | مورد | معیار پذیرش |
+|---|---|---|
+| P0 | user-shop membership و جداسازی Platform Admin از مدیر فروشگاه | کاربر فقط در tenantهای عضو و شعب مجاز خود بتواند داده/عملیات را ببیند یا تغییر دهد؛ تست منفی cross-tenant وجود داشته باشد. |
+| P0 | public menu/order/status/receipt | tenant از دامنه/QR/token معتبر resolve شود؛ شناسه منبع به‌تنهایی مجوز نباشد؛ پاسخ عمومی فاقد PII و اطلاعات غیرضروری باشد. |
+| P0 | support ticket و reply | ticket به shop و customer identity معتبر متصل؛ author فقط سمت سرور تعیین شود؛ read/reply/rate/resolve همگی مالکیت را کنترل کنند. |
+| P0 | warehouse و pulse | تمام queryها و raw SQLها shop-scoped و در صورت نیاز branch/warehouse-scoped؛ عملیات انتقال مالکیت هر دو منبع را در transaction بررسی کند. |
+| P1 | loyalty، rating، coupon و contest | tenant context، کنترل مالکیت order/customer/target، قواعد مصرف اتمیک و idempotency تعریف و تست شوند. |
+| P1 | تنظیمات سایت، hero و spaces | global یا tenant-owned بودن صریح شود؛ مجوز و schema مطابق تصمیم اصلاح شود. |
+| P1 | ماتریس مالکیت تمام ۶۱ مدل | هر مدل دقیقاً یکی از حالت‌های global، direct tenant، parent-scoped یا platform-only را داشته باشد؛ روابط و unique/indexها با آن سازگار باشند. |
+
+**نتیجه این مرحله:** دامنه ARAM فراتر از موارد قبلی است؛ چند endpoint عمومی دیگر نیز بدون tenant context معتبر داده می‌خوانند یا mutation انجام می‌دهند. همچنین schema فعلی هنوز مدل عضویت کاربر در فروشگاه را نشان نمی‌دهد و تعدادی مدل پشتیبانی/بازاریابی/تنظیمات global یا بدون مالکیت مستقیم دارند. قبل از اصلاح schema باید ماتریس مالکیت داده و قرارداد tenant context تصویب شود.
+
+**محدودیت این مرحله:** تست runtime/IDOR، بررسی تمام queryهای سرویس‌های فراخوانی‌شده، و تطبیق تک‌تک migrationهای تاریخی با دیتابیس واقعی انجام نشده است. در این دور هیچ کد اجرایی، schema یا migration تغییر نکرده؛ فقط سند ممیزی به‌روزرسانی می‌شود.
