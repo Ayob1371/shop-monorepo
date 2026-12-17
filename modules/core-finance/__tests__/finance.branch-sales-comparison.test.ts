@@ -118,7 +118,7 @@ describe('FinanceService branch sales comparison', () => {
     const mappingFindMany = vi.fn();
     const prisma = {
       branch: { findMany: branchFindMany },
-      shopAccountingAccountMapping: { findMany },
+      shopAccountingAccountMapping: { findMany: mappingFindMany },
     } as unknown as PrismaClient;
     await expect(new FinanceService(prisma).getBranchSalesComparison(
       'SHOP_A', dateTo, dateFrom, ['BRANCH_A', 'BRANCH_B'],
