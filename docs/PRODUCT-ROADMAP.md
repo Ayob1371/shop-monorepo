@@ -1016,3 +1016,69 @@ The current Prisma schema fetched at this audit baseline defines `Recipe` with `
 Phase 00 cannot close merely because these requirements are documented. Each P0 invariant must have an implementation owner, a failing-before/passing-after automated test, and evidence from CI on the exact final commit. Until then, production multi-tenant pilot remains blocked.
 
 No product code, schema, migration, account, credential, seed, customer data or deployment resource was modified in this section.
+
+
+### 11.28 Tenant-isolation test suite: repository baseline and implementation blueprint
+
+Audit baseline: `759e231642521315c01aaac3b008edc625185227`. Re-inspected `packages/core/src/context.ts`, `packages/core/src/trpc.ts`, the Prisma `User`/tenant relations and the complete tracked test-file inventory from the current branch. This is a static audit and test design; no test was executed and no application or database code was changed.
+
+#### A) Confirmed baseline
+
+1. `createContext` resolves a Shop from the request Host, then authenticates the bearer token and validates Session expiry/revocation plus `tokenVersion`.
+2. The user query selects `shops: { select: { id: true }, take: 1 }` without constraining the relation to the Host-resolved Shop.
+3. The context assigns `shopId: shop?.id ?? user.shops[0]?.id ?? null`. Therefore the Host-resolved Shop can become the authenticated user's active shop without proving membership in that exact Shop.
+4. The current Prisma `User` model exposes `shops Shop[]` as an implicit many-to-many relation. In the inspected schema there is no explicit membership entity with active/suspended status, per-shop role, invitation state or membership audit fields. Do not write tests that assume those capabilities already exist.
+5. `authedProcedure` checks only that `ctx.user` exists. `protectedProcedure` is an alias of `authedProcedure`; neither validates tenant membership. `scopedProcedure` adds role-permission checks but relies on the context's tenant identity being correct.
+6. The complete tracked test inventory contains no dedicated `packages/core` context/auth tenant test file. Existing tests are concentrated in core-finance, inventory, orders, payments, analytics and runtime. This means the central request-context boundary currently lacks a dedicated regression suite in the tracked test tree.
+
+#### B) Required test layers
+
+**Layer 1 — request context integration (P0)**
+- Use a disposable PostgreSQL database and real Prisma relations; do not rely only on a mocked Prisma response.
+- Create two isolated Shops (A/B), a user linked only to A, a second user linked to both, valid Sessions and signed tokens.
+- Assert user A + Host A yields authorized A; user A + Host B yields no authorized B context and protected access is denied.
+- Assert a multi-shop user may select only a Shop to which the user is actually linked.
+- Assert unknown Host, malformed Host, missing/localhost Host, expired/revoked Session and mismatched tokenVersion cannot produce protected tenant access.
+- Verify public unauthenticated requests can resolve a public Shop without acquiring a staff identity.
+- Host parsing must be tested with ports, case normalization, trailing dots, forwarded-host headers and untrusted host values according to the eventual trusted-proxy policy. Never trust arbitrary forwarded-host headers by default.
+
+**Layer 2 — tRPC authorization regression (P0)**
+- Build a minimal protected test router with one read and one mutation using `authedProcedure`, `protectedProcedure` and `scopedProcedure`.
+- Prove all protected procedures deny user A on Host B before any resolver reads or mutates tenant B data.
+- Prove a valid role permission does not bypass tenant membership.
+- Prove missing/unknown tenant context fails closed; no fallback to first Shop membership or a global default tenant.
+- Prove a forged `aram_role` cookie without a valid server session cannot authenticate a request.
+- Prove direct service functions that accept shopId either derive it from trusted context or validate ownership; tests must not stop at middleware/page guards.
+
+**Layer 3 — resource ownership and database integrity (P0)**
+- For every tenant-owned aggregate, create A/B fixtures and test cross-tenant IDs for both read and mutation paths: Order/OrderItem, MenuItem/Recipe, Warehouse/Ingredient/Stock, Reservation/table, Payment/FinancialAccount, Voucher/FiscalPeriod/ChartOfAccount, Support ticket, receipt and loyalty/coupon.
+- Assert database constraints reject cross-tenant foreign-key combinations where the relational design promises that invariant.
+- Where the schema currently lacks a tenant-aware FK, record a failing integration test as a known gap rather than replacing it with a mocked passing test.
+- Test NULL legacy tenant IDs explicitly; do not silently assign them to A or B.
+
+#### C) Membership model decision required before implementation
+
+The implicit `User.shops` many-to-many relation cannot represent per-shop role, membership lifecycle, invitation/approval, suspension, audit metadata or a deterministic active-shop choice. Before implementing tenant-context enforcement, decide whether to replace/augment it with an explicit membership model (for example `ShopMembership`) and define:
+- unique user + shop membership;
+- membership status and activation/revocation timestamps;
+- tenant-specific role/permission source and precedence relative to global SystemRole;
+- owner transfer and last-owner protection;
+- platform-admin cross-tenant access as a separate audited capability;
+- migration/backfill policy for existing implicit join rows, preserving every current association without guessing roles or status;
+- compatibility period and removal plan for the implicit relation.
+
+Do not add a new membership table or migration until these decisions and a populated-database migration test are reviewed. A schema-only addition without context enforcement does not close the security gap.
+
+#### D) Test suite acceptance and CI gates
+
+A tenant-isolation suite is accepted only when:
+1. At least one failing-before/passing-after test demonstrates the current Host A/user A → Host B access bug is closed.
+2. Negative cases cover tRPC reads, writes and direct service entrypoints.
+3. Two-tenant resource tests exercise both application predicates and database constraints.
+4. Tests run against PostgreSQL in CI with isolated fixture cleanup and no production credentials.
+5. The exact commit SHA has a completed successful CI run containing this suite.
+6. No test depends on a local demo seed, fixed personal phone/password, globally reused IDs or an implicit `aram-main` tenant.
+
+**Current status:** blueprint complete; executable tenant-context suite not yet present; membership-model decision not yet made; no implementation owner has been assigned. Phase 00 remains open and the SaaS multi-tenant pilot remains blocked.
+
+No code, schema, migration, test data, seed, credentials or external deployment resource was changed in this section.
