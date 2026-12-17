@@ -228,3 +228,22 @@ Scope inspected:
 #### G) Audit conclusion
 
 The CRM module has a basic authenticated customer-create path and useful domain mapping, but it is not yet a complete tenant-safe CRM. The largest exposure is the public ARAM layer: customer identity and ticket access are based on phone or opaque IDs without proof of ownership; loyalty/coupon calculations trust client data; and staff ticket operations are not tenant-scoped. The support and loyalty features must be redesigned around trusted tenant resolution and verified customer identity before production SaaS exposure. No executable code or schema was changed during this audit step; only this roadmap section was added.
+
+
+#### H) Club and support UI/data adapter audit
+
+The following UI/data files were inspected:
+- `app/_modules/club/data/clubApi.ts`, `ClubView.tsx`, `LuckWheel.tsx`
+- `app/_modules/support/data/supportApi.ts`, `SupportView.tsx`
+
+1. Club UI has explicit demo coupon and review arrays. On network/backend errors, it returns these demo records as normal list content without a visible LIVE/DEMO state for coupons/reviews.
+2. Club registration silently falls back to a locally generated GOLD membership with 120 points and a one-year subscription when the server call fails. The page then renders this as a member card; the `source` field exists in the client model but is not visibly communicated to the customer. This can falsely imply that a real server-side membership/subscription exists.
+3. Club wheel fallback generates a local prize and stores it in localStorage. It is not authoritative, but the UI presents the prize similarly to a server-confirmed result. The local spin key is not customer-scoped (one browser-wide key per week), while the server's uniqueness is phone/week global.
+4. Club coupon fallback validates demo coupons locally and can return a successful discount result without server redemption. `applyCoupon` also passes the client subtotal and phone to the server. A frontend-only accepted discount must never be treated as a final payable amount.
+5. Club `submitRating` returns a success-like response with message "saved (demo mode)" after any server error. The UI shows the result in the success area, even though no durable review was stored. This must be changed to a clearly failed/pending offline draft state, not success.
+6. Support UI retrieves tickets by a typed phone number and persists that phone in localStorage as a convenience. This matches the backend's insecure phone-only lookup and can expose another person's ticket history if a phone is entered or shared.
+7. Support local fallback stores new drafts in localStorage and returns a user-facing message that clearly says demo/local mode. However, the page merges live and local tickets without a strong source indicator, and local replies/ratings are not queued for safe server synchronization.
+8. The club and support screens are tailored to a single named restaurant ("آرام") and contain hard-coded promotional copy, thresholds, prize names and default menu item ID `m1`. These should become tenant configuration/content, not shared SaaS behavior.
+9. Club UI does not display the `source: LIVE | DEMO` field even though the adapter tracks it. Support does not have a verified customer login/OTP or ticket access token flow.
+
+UI conclusion: the screens are functional product prototypes, but several offline/demo fallbacks can be confused with real server-side membership, coupon redemption, prize and review outcomes. Before production, every write action must clearly distinguish confirmed, pending/offline and failed states; demo data must be explicitly labeled and disabled for production tenants unless intentionally enabled as preview mode.
