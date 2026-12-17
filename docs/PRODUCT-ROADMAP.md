@@ -1297,3 +1297,54 @@ Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly i
 - Inspect remaining ARAM stock, ingredient and movement mutations plus all worker entry points before calling the inventory tenant audit complete.
 
 **Impact assessment:** the dedicated inventory worker/service path has explicit Shop predicates across the key deduction lineage, while the legacy ARAM warehouse screen still exposes global reads and cross-tenant write risk. Delivery uses shared core context and Shop-filtered configuration service, but currently grants access based on authentication rather than a delivery-specific capability. Phase 00 remains open; no implementation is authorized by this audit entry.
+
+
+### 11.33 — ARAM public API, global identity gates and remaining operational tenant boundaries
+
+**Audit baseline:** `f009cc537cf8977f9c54195ab4c5d67b9b55c8fa`. Read-only inspection of the complete `server/aram/aramRouter.ts` (1,741 lines), with focused checks of kitchen/POS/shift, public menu/dine-in, ratings, club, support, staff and warehouse procedures. No runtime, schema, migration or test files changed.
+
+#### A) Global role and section gates are not tenant membership authorization
+
+1. `OPS_STAFF` rejects only global `CUSTOMER`; `sectionGate` derives access from global `ctx.user.role` and calls `hasSection(userId, role, section)`.
+2. `hasSection` reads global `User.sections`, `sectionsManaged` and `active` by user ID. If explicit sections are not managed, defaults come from the global SystemRole. Neither the role nor the section assignment is scoped to the Host-resolved Shop.
+3. `requirePermission` likewise maps global `ctx.user.role` through the shared global role→permission matrix. Thus ARAM's `MANAGE_USERS`, generic READ/WRITE and inventory gates remain global-role checks, not membership-derived Shop capabilities.
+4. The previously audited kitchen/POS/shift paths generally do enforce explicit `shopId` predicates on Orders, MenuItems and Shifts, and kitchen status changes use conditional updates plus audit records. This is a positive resource-scoping layer, but it does not repair the unresolved context-level Host→Shop membership validation or global section/role policy.
+5. Required migration: resolve active ShopMembership first, derive tenant role/permissions/sections from that membership, keep account-level `User.active` distinct, and preserve per-resource Shop predicates. Add negative tests for a staff member with access to Shop A requesting Shop B, including kitchen, POS, shift and inventory gates.
+
+#### B) Public menu and guest-order APIs
+
+1. `menu.list` returns all MenuItems without Shop, active, publication or visibility predicates. In a multi-tenant catalog this can expose other Shops' products and prices; public catalog reads must resolve an explicit public Shop and filter to published/active rows.
+2. `dineIn.submit` has a useful safeguard: it requires every submitted MenuItem to have a non-null Shop ID and all items to belong to exactly one Shop, then stores that Shop ID on the Order. It also checks amount-unit consistency and obtains prices from the database.
+3. However, the supplied `tableId` is persisted without validating that the table belongs to the resolved Shop or is active/available. A guest can therefore attach an order to a foreign or invalid table identifier. Validate table ownership and eligibility before order creation.
+4. The in-memory IP limiter is process-local; it does not coordinate across replicas/restarts and is not a durable abuse-control boundary. Replace with shared rate limiting before public production traffic.
+5. `dineIn.status` returns a limited set of order fields, but possession of an order ID alone is the only lookup condition. Treat the identifier as a locator, not proof of customer ownership; use a scoped, unguessable guest tracking token or authenticated ownership check.
+
+#### C) Public receipt, dashboard pulse and public spaces
+
+1. `receipt.byOrder` is public and loads by order ID alone. It returns line items, prices, totals, table/delivery address, customer name and phone. This remains a high-severity disclosure surface; require a short-lived/scoped receipt token or authorized session before returning personal/order details.
+2. `pulse` requires authentication but runs global counts for support tickets, pending orders, today's orders and low-stock rows; the raw SQL low-stock count has no Shop predicate. It also returns the global role. Authentication alone does not make these metrics tenant-safe; each aggregate must use the active Shop scope and a relevant capability.
+3. `spaces.list` is public and returns all `CourtyardSpace` rows, while save/photo mutations use global `MANAGE_USERS` and update by ID alone. The model has no demonstrated Shop ownership in this router. Decide whether these are intentionally platform-wide public assets or Shop-owned reservation resources; if Shop-owned, add ownership and publication filtering before enabling multi-tenant use.
+
+#### D) Ratings, loyalty, coupons and support remain globally addressable
+
+1. Public ratings accept arbitrary `targetType/targetId` and optional caller-supplied name, phone and orderId; the inspected mutation does not verify that the target belongs to the caller's Shop or that the order is owned by that customer. Public summary/latest queries also lack Shop ownership filtering. Validate target ownership and order/customer relationship, and constrain reads to public approved targets.
+2. Club registration/status are keyed by phone alone. Status returns customer identity, points, tier, referral code, order count and recent loyalty transactions. A phone number is not an authentication factor; expose membership details only after phone verification or a secure account session.
+3. `club.earn` accepts caller-supplied phone, orderId and amount; its duplicate lookup is by orderId and type globally, while the points award helper resolves Customer by phone only. It does not verify a completed, paid order, matching customer, Shop or authoritative order total. Points must be computed from the persisted eligible order/payment state in a tenant-scoped idempotent transaction.
+4. `club.spin` accepts an arbitrary phone and can create global coupon/contest records; awardPoints again looks up customer by phone alone. Coupon listing and validation are global; `applyCoupon` increments usedCount separately from redemption and is vulnerable to concurrent over-redemption unless usage is reserved/updated conditionally in a transaction. VIP eligibility is also phone-only.
+5. Public support `myTickets` returns tickets and replies for a supplied phone without proving phone ownership. Public `reply` accepts caller-controlled `author: 'STAFF'`, allowing a guest to create a staff-attributed reply; ticket rating also updates by ticket ID alone. Staff inbox/reply/resolve use global READ/WRITE permissions and unscoped ticket queries, not Shop-specific authorization.
+6. Required design: tenant ownership for customer-facing records where appropriate; verified customer identity; signed, scoped recovery/tracking tokens; authoritative order/payment validation; conditional coupon redemption; and Shop-scoped staff support operations. Keep truly global platform coupons/spaces separate from tenant resources by explicit model/policy rather than accidental unscoped queries.
+
+#### E) Staff and inventory confirmations
+
+1. The staff endpoints reconfirm the prior 11.30–11.31 findings: user list/create/update/reset/remove/section assignment/account lock and login/audit views are global-user operations. Target users are addressed by user ID without proving active-Shop membership. `User.active` is account-wide, and section grants are global.
+2. `warehouse.overview` and `warehouse.ingredients` query Stock, movements, Warehouse and Ingredient without Shop filters. `warehouse.move` selects Stock by ingredient+warehouse only, updates it by row ID, and creates new Stock/MovementLog using `ctx.user.shopId ?? 'aram-main'`. The fallback can create records under a fixed tenant when request scope is missing.
+3. `warehouse.move` maps every type except IN to a negative stock adjustment. In particular TRANSFER is not a paired source/destination transfer; WASTE and OUT share the same stock arithmetic without a distinct reason/approval contract. The mutation is not wrapped in one transaction with verified Ingredient/Warehouse/Stock ownership, sufficient-quantity condition and audit lineage.
+4. No test or mutation was run against shared data. These are source-level findings and should be verified with isolated negative tests after the tenant and inventory contracts are approved.
+
+#### F) Prioritized acceptance gates
+
+- **P0:** secure public receipt and support ticket retrieval/reply; remove caller-controlled STAFF attribution; tenant-scope pulse, public menu, ratings, staff support and warehouse reads/writes; validate dine-in table ownership; remove `aram-main` fallback; verify customer phone/order before loyalty awards.
+- **P1:** introduce tenant-effective role/section/permission resolution; transactional conditional coupon redemption; atomic warehouse transfer and explicit waste workflow; shared rate limiting; explicit Shop ownership/publication policy for spaces and public catalog.
+- **P2:** two-Shop integration tests for public catalog/order/table/receipt/ratings/club/support; staff cross-Shop negative tests; concurrent coupon and stock-movement tests; production-safe observability for denied cross-tenant access.
+
+**Impact assessment:** kitchen/POS order operations contain several explicit Shop predicates, but ARAM's global identity gates and public endpoints remain the dominant multi-tenant risks. The largest newly confirmed exposure surfaces are public receipt detail, public support impersonation/retrieval, phone-only loyalty access/awards, global dashboard aggregates and global warehouse operations. Phase 00 remains an audit/design phase; no implementation is authorized by this section.
