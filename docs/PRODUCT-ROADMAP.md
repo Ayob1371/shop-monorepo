@@ -724,3 +724,94 @@ Still outstanding:
 - Finalize capability gap matrix and close Phase 00 only when each P0 item has an owner and testable acceptance criteria.
 
 **Phase 00 remains open.** No seed was executed, no account was created, no production data was touched, and no deployment configuration was changed. The audit only updated this roadmap document.
+
+
+### 11.24 Final UI route × data-source × backend × tenant/RBAC capability matrix
+
+Audit baseline: `6a1ec9352e4290deaf6a2ce5bfc3bb1aa9d3f440`. The recursive Git tree was read at this exact commit (651 paths; 167 TypeScript/TSX files under `app/`). Route entrypoints and a targeted batch of remaining adapters/views were inspected, including admin, inventory, kitchen, login, shifts, staff, support, home menu, club, dine-in holds, receipt, orders, reservation, POS and cart address handling. This is a static source audit; no production requests, customer records or mutations were performed.
+
+#### A) Consolidated capability matrix
+
+Legend: **LIVE** = server-backed path exists; **DEMO** = seeded/mock source or success-like fallback; **LOCAL** = browser/in-memory state; **ERROR** = explicit failure/access state. “UI exists” does not mean production-ready.
+
+| Area / route | UI capability | Data source | Backend/API | Tenant + RBAC posture | UI/E2E tests | Assessment / priority |
+|---|---|---|---|---|---|---|
+| Storefront / `/` | Menu, product details, content and navigation exist | LIVE menu request with silent local menu fallback; other content may be local | `aram.menu.list` | Public route; backend menu publication/tenant filtering must be enforced server-side; earlier audit found public menu listing without shop/active filters | No UI/E2E suite found | UI exists, incomplete; P0 distinguish live vs fallback and enforce published tenant catalog |
+| Authentication / `/login` | Login/register/session/change-password/logout UI exists | LIVE session transport | `auth.login/register/me/logout/changePassword` | Cookie role hint is forgeable; middleware/StaffGate are UX guards, not authorization; host→shop membership gap remains P0 | No browser tests found | UI and API exist, incomplete; P0 server session + shop membership + permission |
+| Dashboard / `/dashboard` | Staff workspace navigation exists | Navigation shell; links to module pages | No dedicated dashboard business API evidenced | Protected by StaffGate and middleware route policy; server APIs still own authorization | No UI/E2E tests found | UI exists, incomplete; P1 verify each destination and role matrix |
+| Admin / `/admin` | Store settings, menu price-unit manager, spaces/orders/content and analytics views | LIVE settings/menu calls mixed with seeded/local KPIs and mock purchasing | Some `aram.*` procedures exist | StaffGate and route roles; sensitive operations must use granular server permission and tenant checks; known MANAGE_USERS overreach remains | No UI/E2E tests found | UI exists, incomplete; P0 remove demo KPIs from production, P1 domain RBAC |
+| POS / `/pos` | Order list, entry, discounts, cash marking and finalization | LIVE polling API plus demo session/order seed in the wider view | `aram.pos.list/markPaid/discount/finalize` | Route role guard; earlier router audit found shop filters and transaction/audit controls on core mutations, but generic/broad permission scope remains | Unit coverage exists for server services; no browser suite | Core exists, incomplete; P0 reconcile demo state and enforce cashier-specific permissions |
+| Kitchen / `/kitchen` | Live board, advance/cancel and manual refresh | LIVE polling every 10 seconds; silent request failure; legacy demo store/simulated-ticket path remains in module | `aram.kitchen.board/advance/cancel` | Route role guard; earlier audit found shop scoping and audit records for core actions; fine-grained kitchen permission remains incomplete | No UI/E2E tests found | Core exists, incomplete; P1 visible stale/offline/error state and eliminate production simulation |
+| Shifts / `/shifts` | Open/close form, reconciliation preview and history UI | LOCAL in-memory store; `seedDemoShifts()` runs on mount | Shift service exists in backend, but inspected view does not call it | Route is allowed to all staff roles; actual open/close UI mutations do not reach backend; permission must be role-specific | Backend tests exist; no UI/E2E tests | UI exists, critical operational gap; P0 replace local mutations with tenant-scoped server calls and amount-unit-safe reconciliation |
+| Inventory / `/inventory` | Stock overview, movements and IN/OUT/WASTE/TRANSFER form | LIVE tRPC; explicit NO_SESSION/FORBIDDEN/OFFLINE state | `aram.warehouse.overview/ingredients/move` | StaffGate + route roles; backend global-scope, warehouse ownership and atomic transfer gaps already found in 11.19 | Backend inventory tests exist; no UI/E2E tests | UI/API exist, incomplete; P0 tenant/warehouse isolation, P1 atomic transfer and granular permission |
+| Staff / `/staff` | Staff, audit and customer administration UI | LIVE adapter with explicit access/error states | Staff, login-audit and customer procedures | Page guard exists; backend userId-only mutation and global list risks remain from 11.19 | No UI/E2E tests found | UI/API exist, incomplete; P0 tenant-scope every list/target and prevent role escalation |
+| Support / `/support` | Public ticket creation, lookup by phone, replies and rating | LIVE API plus localStorage draft fallback; create failure returns `ok: true` and success-like message | `aram.support.create/myTickets/reply/rate` | Page is public; phone is a lookup credential, not strong identity proof. Must rate-limit, normalize/verify phone and scope ticket ownership on server | No UI/E2E tests found | UI/API exist, incomplete; P0 remove success-like fallback and protect ticket disclosure/replies |
+| Club / `/club` | Member registration, points, spin, coupons and reviews | LIVE + LOCAL/DEMO fallback; demo membership awards points, demo spin/coupon/review paths can appear successful | `aram.club.*`, `aram.ratings.*` | Public/customer surface; phone-only identity and arbitrary rating target require server verification and tenant/resource scope | No UI/E2E tests found | UI/API exist, incomplete; P0 no demo rewards/coupons as real; secure member identity and coupon/order linkage |
+| Reservation / `/reserve` | Space catalogue, booking sheet, guest count and deposit display | LIVE space metadata merged with local defaults; holds and confirmation are LOCAL; demo holds are seeded | `aram.spaces.list`; no booking mutation used by inspected sheet | Public route; booking ownership, table/shop relation, concurrency and deposit must be server-owned | No UI/E2E tests found | UI exists, booking not production-backed; P0 database reservation API, availability lock and idempotency |
+| Dine-in / table QR | Table context, QR and hold registry | LOCAL static table registry and in-memory holds | Public `aram.dineIn.submit/status` exist, but inspected reservation hold flow does not call them | Public endpoints have tenant/table validation and disclosure risks from 11.19 | No UI/E2E tests found | Incomplete; P0 validate table belongs to tenant and secure status/receipt lookup |
+| Cart / `/cart` | Cart and checkout UI | LOCAL in-memory cart; local order fallback after request failure | Checkout calls `aram.dineIn.submit`; no Payment intent/capture in inspected flow | Customer/public; server must recalculate catalog, tax and total, enforce tenant and idempotency | No UI/E2E tests found | Incomplete; P0 fail closed on rejected order and separate delivery contract |
+| Delivery | Address capture and rating fragments only; no dedicated delivery route/module found in recursive tree | Browser geolocation + direct Nominatim reverse-geocode; order history remains LOCAL | Delivery backend package exists, but complete customer-facing zones/fees/dispatch/status adapter not evidenced | Delivery config and permission gaps remain in 11.18/11.19; location transfer needs disclosure | No UI/E2E tests found | Major capability gap; P0 secure tenant delivery policy, P1 full courier lifecycle |
+| Orders / `/orders` | Customer order history and tracker | LOCAL localStorage; timestamps simulate progress | No live customer status subscription evidenced | Public/customer route; order IDs must not expose another customer's data | No UI/E2E tests found | Demo/local only; P0 server-authoritative tracking and authenticated/unguessable ownership |
+| Receipt / `/receipt/[orderId]` | Printable invoice and thermal USB print | LIVE receipt query with LOCAL order-history fallback | `aram.receipt.byOrder` | Public orderId lookup exposes customer/contact/line data unless ownership/token checks are enforced; P0 finding already recorded in 11.19 | No UI/E2E tests found | UI/API exist, incomplete; P0 secure receipt lookup and label local receipt as draft |
+| Print tables / `/print/tables` | QR/barcode print gallery | LOCAL static table registry | No live table lookup evidenced | Route is outside middleware matcher and lacks StaffGate per 11.22; public-vs-staff decision unresolved | No UI/E2E tests found | UI exists, access policy unresolved; P0 decide and enforce intended exposure |
+| Accounting / `/accounting` | Accounting screens and finance operations | LIVE finance tRPC; errors surfaced rather than silently replaced with demo values | `modules/core-finance` routers/services | StaffGate; finance scoped procedures exist, but voucher/ledger cross-tenant DB constraints and posting permission split gaps remain | Extensive backend unit tests; no UI/E2E tests | Foundation exists, incomplete; P0 ledger tenant integrity and posting lifecycle |
+| Reports / analytics | Admin KPI fragments only; no dedicated reports route/module found in `app/` | LOCAL/DEMO calculations and mock purchases | Analytics backend exists | Backend tenant filtering is mixed; direct service calls must require shop scope | Backend analytics tests exist; no UI/E2E tests | Dedicated reporting capability absent; P1 tenant-scoped accounting-backed reporting |
+| Workspace/shared UI | Shared layout, navigation, controls and design primitives | Mostly presentation/config | No business API ownership | Shared UI must not become authorization boundary | No UI/E2E tests found | UI foundation exists; P2 accessibility and component coverage |
+| API/health | tRPC transport and health endpoint | LIVE dependency checks | `/api/trpc`, `/api/health` | Health is operational metadata; never expose secrets or tenant data | Health route unit tests exist | Foundation exists; P1 production readiness and live dependency integration |
+
+#### B) Additional concrete findings from this pass
+
+1. **Shift UI is not connected to its backend service.** `ShiftsView` seeds a local sample shift on mount and calls local `openShift/previewClose/closeShift`. The backend ShiftService is therefore not the source of truth for this page. Its displayed discrepancy map is explicitly mock-only. Treat shift closing as unavailable for production until the UI is moved to server mutations and a stable amount-unit contract is enforced.
+2. **Support create failure is success-shaped.** `createTicket` stores a local draft after any API error and returns `ok: true`. The UI can therefore tell the guest a ticket was registered when the server never accepted it. The message mentions demo mode, but the result contract still marks success. Separate `LIVE_CREATED`, `LOCAL_DRAFT` and `ERROR` outcomes; never merge local drafts into the authoritative ticket list without a source label.
+3. **Club fallback can fabricate business value.** Registration awards demo points and creates a local membership; offline spin can award points or a prize; coupon lookup and review submission have demo fallbacks. These must be explicit preview-only behavior and must never affect order totals, entitlements, rewards liability or real customer claims.
+4. **Kitchen and POS source state is ambiguous.** Both have server-backed polling adapters, but silent catches can leave stale data visible. POS still has demo stores/seeds in the broader view; kitchen retains a seeded store and simulated ticket generator even though the live hook starts with server rows. Add a visible source/freshness/error state and disable demo actions outside an explicit development flag.
+5. **Home menu and reservation catalogue silently retain local defaults.** This is acceptable for visual preview only; availability, prices, published status, table occupancy and reservation confirmation must not inherit that fallback.
+6. **Warehouse adapter is better fail-closed at the UI boundary**, because it distinguishes unauthorized, forbidden and offline states. This does not resolve the backend tenant/resource scope defects already identified.
+7. **Receipt source is explicitly typed LIVE/LOCAL**, but local receipt totals are recomputed from local client prices and a fixed tax assumption. It is not a fiscal invoice and must be marked as a local/demo copy. The LIVE receipt endpoint remains a P0 disclosure surface until order ownership is enforced.
+8. **No dedicated delivery or reports route exists** in the inspected recursive `app/` tree. Existing backend modules or admin fragments do not equal complete user-facing capabilities.
+9. **Test posture:** the configured Vitest CI does not include UI/browser/E2E tests. Backend unit/integration tests found in the repository do not prove route access, source fallback behavior, checkout, reservation concurrency or forged-cookie rejection.
+
+#### C) Source-state contract required across all UI modules
+
+Every adapter and view that can show fallback data must expose one explicit state: `LIVE`, `DEMO`, `LOCAL_DRAFT`, `OFFLINE_CACHED` or `ERROR`, plus `lastSyncedAt`/freshness where relevant. Do not silently combine LIVE and DEMO records into a single list. Mutations with financial, stock, order, booking, support-ticket, coupon or loyalty effects must fail closed when the server is unavailable; an offline draft may be retained only if visibly labeled and never represented as committed.
+
+#### D) Prioritized acceptance criteria
+
+**P0 — before any customer-facing production pilot**
+- Verify tenant membership in server context; every public and staff query/mutation must scope by tenant and resource ownership.
+- Remove all success-like local fallback from checkout, reservation, support ticket creation, payment, stock and loyalty mutations.
+- Connect shift open/close to backend ShiftService; validate amount units and reconcile against actual captured cash allocations/refunds.
+- Secure public menu, dine-in status, receipt, support tickets, club identity/coupons/ratings and print-table access against cross-tenant and unauthorized lookup.
+- Disable demo seeds, simulated tickets, demo coupons/rewards and mock KPIs by default in production; enforce an explicit development-only flag.
+- Separate delivery order creation from dine-in and implement server-owned address/zone/fee validation.
+- Add negative tests for tenant A reading/updating tenant B data, forged role cookie, anonymous receipt/status access, duplicate checkout/reservation and server failure during mutation.
+
+**P1 — before paid SaaS onboarding**
+- Complete granular RBAC for POS, kitchen, inventory, shifts, support, club, finance and staff administration.
+- Add a dedicated reports surface backed by tenant-scoped accounting/analytics services.
+- Complete delivery zones, fees, ETA, dispatch, courier status and proof of delivery.
+- Add visible source/freshness indicators and stale/offline retry UX to every live polling adapter.
+- Add UI/E2E coverage for guest/staff roles, local fallback isolation, failed API paths, checkout, reservations, shift reconciliation and thermal printing.
+
+**P2 — product quality**
+- Standardize route-level loading/empty/error states, accessibility and RTL/LTR behavior.
+- Add visual regression and component interaction coverage for shared UI and module shells.
+- Consolidate duplicated local/demo stores after server contracts are stable; do not perform broad refactors before acceptance tests exist.
+
+#### E) Phase 00 checklist update
+
+Completed in this pass:
+- Recursive route inventory at the exact audit baseline: 651 tracked paths, 167 app TypeScript/TSX files.
+- Remaining route entrypoints and selected UI adapters/views reviewed in bounded batches.
+- Consolidated route × source × backend × tenant/RBAC × test × priority matrix recorded in this section.
+- Confirmed latest exact-head CI run #486: run `49964399143`, job `typecheck + test + migration`; install, Prisma generation, clean PostgreSQL migrations, typecheck and unit tests all completed successfully.
+
+Still outstanding:
+- Final review of any route adapters not covered by the targeted batches and validation of server-side support/club/shift contracts.
+- Execute targeted PostgreSQL negative tenant tests and UI/E2E tests for the P0 acceptance criteria.
+- Repair or replace unsafe seeds and add seed-specific tests; do not execute current demo seeds on shared or production databases.
+- Implement and test production deployment, secret management, TLS, backups/restore, monitoring and recovery.
+- Add production build/lint, populated-database migration-upgrade and backup/restore jobs to CI.
+- Assign an owner and executable acceptance test to every P0 item before Phase 00 can close.
+
+**Phase 00 remains open.** This section records an audit and a prioritized acceptance contract only. No product code, database, seed, customer record, credential or deployment configuration was changed.
