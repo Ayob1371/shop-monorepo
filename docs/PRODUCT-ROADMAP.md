@@ -935,3 +935,84 @@ Still outstanding before Phase 00 can close:
 - P0 owners and executable acceptance evidence for each release blocker.
 
 **Phase 00 remains open.** This section is an audit record only. No code behavior, database, account, seed, deployment resource or customer record was modified.
+
+
+### 11.27 P0 security remediation design and executable acceptance matrix
+
+Audit baseline: `a6a35251d04b8d22d98a9ead1afc43091ef38a61`. This section converts previously identified release blockers into explicit security invariants and tests. It is a design/verification record only; no application behavior, database, seed or credential was changed.
+
+#### A) Tenant context: verified membership is mandatory — P0
+
+Direct inspection of `packages/core/src/context.ts` confirms:
+1. The request Host is resolved to a Shop by domain.
+2. The authenticated user query loads `shops` with `take: 1`, without filtering that relation to the Host-resolved Shop.
+3. The returned `user.shopId` is `shop?.id ?? user.shops[0]?.id ?? null`. Therefore, when a host resolves to a Shop, that Shop ID is assigned to the user context without checking that the user is a member of it.
+4. The context must instead distinguish requested tenant from authorized tenant. For authenticated requests, resolve an explicit membership relation for the exact host Shop and reject/deny the request when it is absent. Never select an arbitrary first membership as a substitute for a requested tenant. Define a separate, explicit platform-admin cross-tenant workflow with audit and narrowly scoped capabilities; do not infer it from a global role string.
+5. Public procedures may resolve a public Shop for published catalog use, but must not receive an authenticated staff identity or access private tenant resources merely because a Host header names a Shop.
+
+Acceptance tests:
+- User A with membership only in Shop A, request Host for Shop B: context must not contain authorized Shop B membership; all protected reads and writes must be denied.
+- User A with memberships in A and B, Host A: active tenant must be A; Host B: active tenant may be B only if the membership is active and authorized.
+- Unknown Host, missing Host, forged `aram_role` cookie and valid JWT without membership: no protected tenant access.
+- Platform administrator cross-tenant action: explicit permission, reason, audit event and target Shop are all required.
+- Repeat negative tests for tRPC procedures and direct service entrypoints; middleware redirects are not an authorization test.
+
+#### B) Public identifiers are not credentials — P0
+
+The following public flows require a possession proof or unguessable scoped token, not merely a phone number or record ID:
+- Support ticket lookup/reply/rating: ticket-bound verification token or authenticated customer session; staff author is derived exclusively from server context.
+- Order status and receipt: high-entropy, revocable, purpose-limited token bound to one order and tenant; minimize exposed fields and rate-limit attempts.
+- Club membership and coupon operations: verified phone ownership or authenticated customer identity; coupon and reward operations bound to Shop + customer + eligible order.
+- Reservation lookup/changes: verified customer ownership and tenant-scoped reservation identifier.
+- Public menu and table endpoints: only published/active records for the resolved public Shop; no global record enumeration.
+
+Acceptance tests:
+- Knowing another customer's phone, ticket ID, order ID, reservation ID or coupon code alone never grants private data or mutation access.
+- A token for Shop A/order A cannot read Shop B/order B; revoked/expired tokens fail.
+- A public support caller cannot create a STAFF-authored reply, resolve a ticket or rate another customer's ticket.
+- Loyalty points cannot be minted using caller-supplied amount/orderId; points originate from a verified paid-order event and are idempotent under duplicate delivery.
+- Coupon reservation/redemption and order completion are atomic, tenant-scoped and safe under concurrent duplicate requests.
+
+#### C) Financial and inventory invariants — P0
+
+- Shift close remains disabled until PaymentAllocation and Refund amounts have a verified canonical unit, complete lineage and reconciliation rules. A test must prove that mixed, NULL or ambiguous units prevent closing; valid reconciled cash/card/refund totals must balance before a future close operation is enabled.
+- Ledger posting must reject cross-tenant voucher, fiscal-period and chart-of-account references at both service and database integrity layers.
+- Inventory deduction must prove the Order, OrderItem, RecipeRevision and Ingredient all belong to the same Shop and selected branch where applicable. Duplicate job delivery must not double-deduct; a crash between order commit and enqueue must be recovered by a transactional outbox.
+- Sales return/refund must create the correct reversal/tax/COGS/stock effects exactly once and retain immutable source snapshots.
+- Checkout must never turn a failed server request into a locally simulated confirmed order or payment.
+
+Acceptance tests:
+- Cross-tenant foreign-key and service-level negative tests for every financial/inventory relationship.
+- Duplicate, out-of-order, timeout and retry tests for order finalization, outbox delivery, deduction, payment capture/refund, voucher posting and return settlement.
+- Amount-unit tests for RIAL/TOMAN conversions, NULL legacy values, rounding and reconciliation boundaries.
+- Two concurrent shift-close attempts cannot both succeed; no close succeeds while reconciliation contract is incomplete.
+
+#### D) Unsafe test and seed scripts — P0
+
+Direct inspection of `scripts/e2e-users.mts` confirms embedded mobile/password values and a fixed user UUID, followed by password reset, phone update, user creation/deletion and staff/customer listing against a local HTTP endpoint. This is a destructive integration script, not a safe test fixture. It must not be executed in its current form.
+
+Required guard contract before any destructive test runner exists:
+1. Require an explicit opt-in environment flag.
+2. Require a dedicated test database name/identity and reject production/staging/shared hosts and URLs.
+3. Use generated disposable identities and unique fixture namespace; never embed real-looking personal identifiers or reusable credentials.
+4. Run against an isolated database created for the test and destroy only that database after success/failure.
+5. Ensure cleanup is scoped to fixture IDs created by the current run; never delete by broad role/phone predicates.
+6. CI must prove the runner refuses a production-like URL, a shared database and a missing opt-in flag before proving its positive test path.
+
+All existing demo/admin seeds remain disabled for shared and production databases until their tenant graph, credential injection, idempotency and environment guards are repaired. No seed command was run during this audit.
+
+#### E) Evidence correction: Recipe tenant field
+
+The current Prisma schema fetched at this audit baseline defines `Recipe` with `menuItemId` and relation to `MenuItem`, but does not define a `Recipe.shopId` field. Earlier wording in 11.23 that describes `Recipe.shopId` as required is not supported by this schema snapshot and must not be used as an implementation assumption. The actual invariant to verify is that Recipe ownership is derived consistently from its MenuItem and that MenuItem itself is tenant-owned; a future schema change must be designed against the current schema and migration history, not the stale claim.
+
+#### F) P0 implementation order and exit gates
+
+1. **Tenant identity and membership:** context contract, membership model/query, platform-admin exception, and two-tenant negative tests.
+2. **Resource authorization:** support, receipt/tracking, club/coupon, reservation and public catalog ownership/verification.
+3. **Financial/inventory lineage:** database constraints, service checks, outbox and idempotency tests; keep unsafe shift close disabled until reconciled.
+4. **Safe test harness:** quarantine destructive scripts, replace credentials with isolated fixture generation and database identity guards.
+5. **Release pipeline:** run production build, verified lint, browser E2E, seed tests, populated migration upgrade and tenant-security suite on every PR.
+
+Phase 00 cannot close merely because these requirements are documented. Each P0 invariant must have an implementation owner, a failing-before/passing-after automated test, and evidence from CI on the exact final commit. Until then, production multi-tenant pilot remains blocked.
+
+No product code, schema, migration, account, credential, seed, customer data or deployment resource was modified in this section.
