@@ -48,7 +48,7 @@ describe('FinanceService account ledger', () => {
     });
     expect(findMany).toHaveBeenNthCalledWith(2, {
       where: {
-        shopId: 'SHOP_A', status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
+        shopId: 'SHOP_A', branchId: 'BRANCH_A', status: { in: ['POSTED', 'REVERSED'] }, amountUnit: { not: null },
         date: { gte: dateFrom, lte: dateTo },
       },
       include: { entries: { where: { accountId: 'ACCOUNT_A' }, select: { id: true, debit: true, credit: true } } },
