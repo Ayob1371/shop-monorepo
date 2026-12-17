@@ -472,3 +472,99 @@ Still outstanding:
 - Run or add build/lint and targeted integration tests; current CI success does not cover these areas.
 
 No production code, database schema, credentials or seed execution were changed by this audit. Continue Phase 00 inventory before feature implementation.
+
+
+### 11.21 Prisma migration history, tenant constraints and schema compatibility audit
+
+Audit baseline: `fc0c3226cdc0059d896353552f06ddac8ac0d48b`. Inspected all 24 tracked `packages/database/prisma/migrations/*/migration.sql` files in chronological order, `packages/database/prisma/schema.prisma`, and `packages/database/prisma/migrations/migration_lock.toml`. No database was modified by this inspection.
+
+#### A) Migration inventory and execution posture
+
+- The migration history contains 24 files: the initial schema, the reservation overlap constraint, accounting foundation, payments foundation, financial-account defaults, order currency guard, explicit amount-unit additions, refund allocations, accounting mappings, sales returns/tax snapshots/receipts, catalog identity, recipe revisions, inventory deduction/idempotency/snapshots, and branch assignment to warehouse/order/voucher.
+- The migration lock declares `provider = "postgresql"`; this agrees with the Prisma datasource and PostgreSQL-specific SQL used by the migrations.
+- The migrations are predominantly additive. The inspected SQL contains no `DROP TABLE`, `DROP COLUMN`, `UPDATE` or `DELETE` data rewrite, and no `SET NOT NULL` operation. The one explicit `DROP` is a guarded `DROP CONSTRAINT IF EXISTS reservation_overlap_exclude` before recreating that exclusion constraint.
+- Several migrations deliberately preserve uncertainty: legacy Order currency, menu/order/shift/payment/voucher amount units, order-item tax snapshots, recipe revision pointers and inventory deduction snapshots remain NULL where historical evidence is unavailable. This is safer than silently assigning a guessed unit or fabricated history.
+- There are no general-purpose down migrations or rollback scripts. Prisma migrations should be treated as forward-only; operational recovery requires a tested backup/restore or a separately reviewed corrective migration.
+- DDL is not universally rerunnable: most migrations use unguarded CREATE TYPE/TABLE/INDEX and ADD COLUMN/CONSTRAINT statements. This is normal for Prisma's one-time migration ledger, but operators must not rerun SQL manually after a partial deployment without checking `_prisma_migrations` and actual catalog state.
+- Indexes are generally created without `CONCURRENTLY`; several ALTER TABLE statements acquire PostgreSQL locks. The current schema is modest, but production rollout needs table-size/lock-duration review, maintenance windows where appropriate, and a migration timeout/rollback plan.
+- `btree_gist` is installed with `CREATE EXTENSION IF NOT EXISTS`. Deployment roles therefore need the required extension privilege or the extension must be provisioned by infrastructure before migration.
+
+#### B) Positive database controls observed
+
+1. Accounting settings, branches, fiscal years/periods, voucher sequences, financial accounts, payments, refunds, settlements and treasury movements use non-null shopId for newly introduced tenant-owned records and RESTRICT deletion from Shop.
+2. FiscalPeriod → FiscalYear and VoucherSequence → FiscalPeriod use composite shop-aware foreign keys. Branch assignment to Warehouse, Order and JournalVoucher also uses composite (shopId, branchId) → Branch(shopId, id) references.
+3. Payments introduce multiple tenant-aware composite foreign keys, including PaymentAttempt → Payment, Refund → Payment, PaymentAllocation → Order, RefundAllocation → Refund/PaymentAllocation, and SettlementLine/TreasuryMovement → their tenant-owned parents/accounts.
+4. SalesReturn is linked to Order using (shopId, orderId); SalesReturnLine links to its parent return using shopId + returnId + orderId and to OrderItem using orderId + orderItemId. These are valuable integrity constraints beyond application-only checks.
+5. The migration history adds idempotency keys and positive-amount/check constraints to payment/refund/treasury entities, a one-source constraint to SettlementLine, non-overlapping fiscal date ranges, and an active-default uniqueness rule for financial accounts.
+6. Warehouse/Order/JournalVoucher branch fields are nullable, preserving legacy rows while preventing a newly assigned branch from belonging to another shop.
+
+#### C) P0/P1 tenant-integrity and immutability gaps
+
+1. **JournalVoucher → FiscalPeriod:** the migration adds a simple `fiscalPeriodId` FK, not a composite (shopId, fiscalPeriodId) FK. A voucher can therefore be linked at database level to another shop's period if a writer bypasses service checks.
+2. **LedgerEntry → JournalVoucher/ChartOfAccount:** LedgerEntry carries no shopId and both FKs are simple IDs. The database does not guarantee that its voucher and account belong to the same tenant. This aligns with the gap already recorded in 11.15 and should be treated as P0 for a multi-tenant ledger.
+3. **FinancialAccount → ChartOfAccount and Payment → FinancialAccount:** the SQL adds both simple Prisma-compatible FKs and additional composite tenant-aware FKs. The Prisma schema models the simple relations but does not model those extra composite constraints. They protect the live database, but a future Prisma migration diff may report drift or attempt to remove/recreate constraints; establish an explicit policy and verify every generated migration before applying it.
+4. **SettlementLine → Settlement/Payment/Refund and TreasuryMovement → FinancialAccount:** the same pattern exists: extra composite SQL constraints strengthen tenant isolation, while the Prisma relation declarations still show simple-ID relations. Confirm generated migration behavior and keep a schema-to-database constraint test.
+5. **InventoryDeduction:** it stores shopId and orderId, but its only order-line FK is `orderItemId → OrderItem(id)`; there is no FK for orderId and no composite constraint tying shopId/orderId/orderItemId to the same Order. A direct writer could create a mismatched lineage record. Add a tenant-aware relational design or database-level validation after checking legacy data.
+6. **InventoryDeductionLine:** deduction, revision ingredient and ingredient references are simple IDs. The database does not independently prove that the ingredient/revision ingredient belongs to the deduction's shop or selected recipe revision.
+7. **OrderItem catalog identity:** menuItemId and productVariantId use simple ID FKs. The database does not ensure the selected menu item/variant belongs to the same shop as the parent Order. Existing service checks are useful but not a substitute for an enforceable relational contract.
+8. **Recipe revision immutability:** the migration describes append-only recipe revision storage, but it does not add a database trigger preventing UPDATE/DELETE on RecipeRevision or RecipeRevisionIngredient. The immutable behavior is therefore not guaranteed by this migration itself. Either enforce it at database level (with a deliberate correction for legitimate retention/maintenance) or document and test the application-only boundary.
+9. **Inventory snapshot immutability:** triggers reject UPDATE/DELETE on InventoryDeduction and InventoryDeductionLine, which is a strong audit safeguard. They do not define a TRUNCATE guard; production DB roles must not have table-owner/superuser privileges, and the threat model should state this limitation. The trigger also intentionally makes FK cascade deletion of deduction lines fail; verify that no cleanup process expects parent deletion.
+10. **Reservation overlap:** the exclusion constraint is based on tableId and tsrange(startTime,endTime), not shopId. It prevents overlaps for a reused tableId across tenants as well as within a tenant; confirm table IDs are globally unique and add a same-shop relational ownership check for Reservation.tableId. The migration does not add a startTime < endTime check.
+11. **Legacy/global uniqueness:** the initial schema keeps some global unique keys, including JournalVoucher.voucherNo, PurchaseInvoice.invoiceNumber and User.email. ChartOfAccount and Customer use shopId composite unique keys, but nullable legacy shopId permits multiple NULL-key rows under PostgreSQL NULL semantics. Decide explicitly which records are platform-global versus tenant-owned before tightening these contracts.
+12. **Provider reference uniqueness:** PaymentAttempt(provider, providerReference) and Refund(providerReference) are global unique indexes rather than tenant-scoped/provider-normalized keys. Confirm the provider guarantees global uniqueness and namespace behavior; otherwise scope/normalize these constraints to avoid unrelated tenant/provider collisions.
+
+#### D) Amount units, defaults and data preservation
+
+- AmountUnit is introduced as RIAL/TOMAN and added as nullable fields to ShopAccountingSettings, MenuItem, Order, Shift, Payment, PaymentAllocation, Refund, TreasuryMovement and JournalVoucher. Existing rows are intentionally not backfilled.
+- Order.currencyCode is nullable and explicitly left unset for legacy rows; SalesReturn requires currencyCode and AmountUnit for new return records. Do not infer either from UI formatting or old defaults.
+- Payment/Refund and other exact monetary columns use NUMERIC/DECIMAL with positive-value checks where applicable. The migration history does not silently convert legacy DECIMAL values or change their interpretation.
+- Accounting defaults such as IRR, Asia/Tehran, JALALI and HALF_UP are defaults for newly created settings, not evidence that every legacy row has those semantics.
+- The audit found no migration data rewrite or fallback to `aram-main`; the known `aram-main` fallback is an application/router concern already documented in 11.19, not a migration backfill.
+- No migration makes the legacy nullable tenant fields (for example Order.shopId, JournalVoucher.shopId, ChartOfAccount.shopId, Reservation.shopId or Shift.shopId) non-null. That avoids a destructive blanket assignment, but means these legacy/global-capable models still need an explicit tenant ownership and backfill policy.
+
+#### E) Schema compatibility and release checks
+
+- The PostgreSQL migration lock and datasource provider agree. The current CI run for this exact audit baseline successfully executes the clean-database migration workflow, Prisma generation, typecheck and unit tests; this proves clean-install compatibility for the tested commit, not zero-downtime safety, production data compatibility or cross-tenant correctness.
+- Several SQL-only composite constraints are intentionally stronger than the visible Prisma relation declarations. Add a repeatable catalog-level assertion test for these constraints and inspect `prisma migrate diff` output before every future migration; do not blindly apply a generated diff that drops these extra protections.
+- Verify that every SQL check, partial unique index, exclusion constraint, trigger and function remains present after a clean install and after a representative upgrade from a populated prior schema.
+- Validate migration behavior on a copy of representative legacy data, including NULL tenant IDs, NULL amount units, old global voucher numbers, duplicated candidate stock rows and historical reservations.
+- Add a deployment preflight that checks PostgreSQL version, btree_gist availability/privilege, migration lock/provider, pending migration count, database backup freshness and available disk/lock budget.
+
+#### F) Prioritized remediation
+
+**P0 — before production multi-tenant accounting/inventory**
+- Add same-shop database integrity for JournalVoucher–FiscalPeriod and LedgerEntry–Voucher–ChartOfAccount.
+- Add a database-enforced tenant/order/order-item lineage for InventoryDeduction and tenant-consistent lineage for InventoryDeductionLine.
+- Enforce same-shop ownership for OrderItem menu/variant identity, either by a relational schema change or a rigorously tested trigger/constraint design.
+- Resolve Reservation table ownership and overlap scope; add a valid time-range constraint.
+- Add PostgreSQL integration tests that attempt cross-tenant references for every critical relationship and assert database rejection.
+
+**P1 — before expanding operational workflows**
+- Reconcile SQL-only composite constraints with Prisma schema/migration-diff policy, and add drift tests.
+- Decide whether RecipeRevision is truly immutable; enforce append-only semantics if that is the intended invariant.
+- Review global uniqueness for voucher numbers, purchase invoice numbers and provider references; define tenant/platform namespace deliberately.
+- Test trigger behavior, including cascades and privileged maintenance operations.
+- Define legacy NULL shopId/currency/amount-unit remediation without guessing historical facts.
+
+**P2 — operational hardening**
+- Test lock duration and migration execution against production-sized copies; review non-concurrent index builds and extension provisioning.
+- Create documented backup/restore and failed-migration recovery procedures; do not rely on manual reruns.
+- Add pre-deploy and post-deploy catalog checks for constraints, indexes, triggers and extension presence.
+
+#### G) Phase 00 checklist update
+
+Completed:
+- All 24 migration SQL files inspected in chronological order.
+- Prisma schema and PostgreSQL migration lock inspected.
+- Destructive operations, data rewrites, nullable-to-non-null changes, tenant-aware FKs, unique indexes, defaults/backfills, extension requirements and trigger behavior reviewed.
+- Migration findings and P0/P1/P2 remediation list consolidated here.
+
+Still outstanding:
+- Inspect remaining UI routes/adapters (auth/session, cart/checkout, delivery, reservation writes, printing, staff settings and reports).
+- Inspect all remaining seed/bootstrap paths and add a safe execution contract.
+- Verify deployment secret handling, TLS, backups/restore, monitoring and runtime topology.
+- Build the final route × data source × permission × tenant matrix and capability gap matrix.
+- Run targeted PostgreSQL integration tests for tenant FK rejection, migration upgrade from representative legacy data, trigger immutability and migration lock behavior.
+- Run or add production build/lint and UI/E2E coverage not present in the current CI workflow.
+
+**Phase 00 remains open.** No production schema or application code was changed by this migration audit; only this roadmap document is being updated. Do not resume product feature implementation until the remaining inventory and release-readiness evidence are complete.
