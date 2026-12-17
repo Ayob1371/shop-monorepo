@@ -593,3 +593,46 @@
 **تصمیم ممیزی:** تا بسته‌شدن P0های امنیت و tenant isolation، این مخزن برای عرضه عمومی SaaS چندمستاجری آماده تلقی نمی‌شود. این نتیجه به معنی بی‌ارزش بودن کد موجود نیست؛ بخش‌هایی از سفارش، پرداخت و حسابداری الگوی مناسبی دارند، اما سطح تجمیعی ARAM و چند Router هنوز از همان استاندارد پیروی نمی‌کنند.
 
 **دامنه بررسی این دور:** Routerها، procedureها، RBAC matrix و نمونه queryهای tenant-sensitive خوانده شدند. هنوز تست runtime، بررسی تمام سرویس‌های فراخوانی‌شده، تست IDOR، ممیزی کامل endpointهای nested در ARAM و بررسی schema/indexهای مرتبط انجام نشده است. هیچ کد اجرایی، schema یا migration در این دور تغییر نکرده است.
+
+
+### 11.12 ردیابی Router تا سرویس، UI و Schema در ARAM
+
+این دور روی SHA `0bcfabe7ae3f5edbbbdaf5357dd5687a3f765b30` انجام شد. فایل‌های Router تجمیعی، سرویس‌های انبار/CRM/خرید/سفارش، APIهای UI و بخش‌های مرتبط Prisma schema تطبیق داده شدند.
+
+#### یافته‌های قطعی‌تر با مسیر کد
+
+| اولویت | محل | شاهد کد | اثر / اقدام لازم |
+|---|---|---|---|
+| P0 | `server/aram/aramRouter.ts` → `receipt.byOrder` | `publicProcedure` با `orderId`، `findUnique` و بازگرداندن شماره تلفن، نام، آدرس تحویل، وضعیت پرداخت، مبلغ و اقلام | افشای داده خصوصی سفارش با داشتن/حدس شناسه؛ خصوصی‌سازی endpoint یا استفاده از token امضاشده، محدود و منقضی؛ حذف PII از پاسخ عمومی |
+| P0 | `server/aram/aramRouter.ts` → `warehouse.overview/ingredients/move` | queryهای stock/ingredient/warehouse بدون shopId؛ move موجودی را با `ingredientId + warehouseId` می‌یابد و update می‌کند، بدون اثبات تعلق هر دو به فروشگاه جاری؛ در create از fallback ثابت `aram-main` استفاده می‌کند | خواندن/تغییر cross-tenant و ثبت داده با shopId ناسازگار ممکن است؛ تمام عملیات باید shopId اجباری داشته و مالکیت ingredient و warehouse را داخل transaction بررسی کنند |
+| P0 | `server/aram/aramRouter.ts` → `pulse` | authedProcedure؛ شمارش SupportTicket و Order بدون tenant و SQL خام موجودی بدون shop filter | آمار و شاخص‌های فروشگاه‌ها با هم مخلوط می‌شوند؛ tenant scope اجباری |
+| P0 | `server/aram/aramRouter.ts` → `staff.*` | `MANAGE_USERS` فقط نقش/Permission را می‌سنجد؛ list/create/reset/update/remove/setAccess/setActive/activity/loginAudit روی User و Auditها بدون shop membership | مدیریت سراسری پرسنل/حساب‌ها از پنل tenant قابل قبول نیست؛ مدل عضویت و scope فروشگاه برای مدیر tenant لازم است؛ عملیات platform admin جدا شود |
+| P0 | `server/aram/aramRouter.ts` → `support.*` و `SupportTicket` | تیکت فاقد shopId است؛ myTickets فقط phone، reply/rate فقط ticketId؛ author در reply از کلاینت پذیرفته می‌شود؛ inbox/staffReply/resolve فقط Permission عمومی دارند | مالکیت تیکت اثبات نمی‌شود و مشتری می‌تواند author=STAFF را ارسال کند؛ اتصال ticket به tenant، احراز مالکیت مشتری، تعیین author فقط سمت سرور و کنترل دسترسی staff لازم است |
+| P1 | `server/aram/aramRouter.ts` → `club.*` | awardPoints/clubStatus و register/status/earn با phone تنها مشتری را پیدا می‌کنند؛ loyalty tx و order count هم بر اساس همان customer است | مدل Customer در schema دارای `@@unique([shopId, phone])` است، اما جستجوی phone-only مبهم است؛ shop context یا customer token باید وارد همه queryها شود |
+| P1 | `modules/inventory/services/StockDeductionService.ts` | orderItem با order.shopId، menuItem با shopId و warehouse با shopId/branch بررسی می‌شود؛ ingredientهای revision هم shopId کنترل می‌شوند؛ stock update شرط shopId دارد | این سرویس نسبت به Router ARAM الگوی بهتری دارد؛ اما recipe با `where: { menuItemId }` بدون شرط shopId خوانده می‌شود و باید مالکیت recipe/revision در query یا relation تضمین و تست شود |
+| P1 | `modules/purchasing/services/purchasing.service.ts` | warehouse و ingredient به shopId محدود می‌شوند؛ Supplier فعلاً global و بدون shopId است؛ invoiceNumber با unique سراسری بررسی می‌شود | اگر Supplier عمداً کاتالوگ مشترک پلتفرم است باید این تصمیم روشن باشد؛ در غیر این صورت Supplier و شماره فاکتور باید tenant-scoped شوند |
+| P1 | `modules/crm/services/crm.service.ts` | محصول با id خوانده می‌شود؛ شرط mismatch فقط وقتی shopId محصول truthy باشد رد می‌کند؛ محصول با shopId=null برای فروشگاه پذیرفته می‌شود | برای عملیات tenant، محصول null-shop نباید به‌صورت پیش‌فرض معتبر فرض شود؛ سیاست global catalog باید صریح باشد |
+| P1 | `modules/auth/src/services/RBACService.ts` | warehouse scope فقط در صورت ارسال scopeGetter enforce می‌شود؛ MANAGER و SUPER_ADMIN از کنترل warehouseId معاف‌اند | معافیت مدیر باید به tenant membership محدود باشد؛ نقش سراسری به‌تنهایی نباید دسترسی به همه فروشگاه‌ها بدهد |
+
+#### اصلاح/توضیح یافته قبلی CRM
+
+در گزارش 11.11 اشاره شده بود که phone در Customer schema یکتا و سراسری است. بررسی مستقیم schema در این SHA نشان می‌دهد مدل فعلی `@@unique([shopId, phone])` دارد و uniqueness به‌صورت مرکب تعریف شده است؛ بنابراین آن عبارت درباره یکتایی سراسری دقیق نبود و اصلاح می‌شود. با این حال helperهای ARAM که فقط با phone جستجو می‌کنند همچنان مشکل دارند، چون شماره مشابه می‌تواند در چند shop وجود داشته باشد. همچنین کامنت قدیمی `crm.service.ts` درباره unique سراسری phone با schema فعلی همگام نیست و باید اصلاح شود.
+
+#### تفاوت سرویس‌های جدیدتر و Router قدیمی ARAM
+
+- `StockDeductionService` و `OrderService` در بخش‌های بررسی‌شده shopId را در queryهای حیاتی لحاظ می‌کنند و برای موجودی شرطی/تراکنشی دارند.
+- `warehouse.move` در ARAM همان سطح کنترل را ندارد و نباید به‌عنوان مسیر معادل inventory service تلقی شود.
+- UIهای `receipt`, `staff`, `support`, `warehouse` صرفاً APIهای همین Router را فراخوانی می‌کنند؛ اصلاح فرانت به‌تنهایی مشکل امنیتی را حل نمی‌کند. مرز اعتماد باید سمت سرور اصلاح شود.
+
+#### بسته اصلاحات لازم پیش از عرضه
+
+1. ساخت قرارداد tenant context واحد و قابل استفاده در تمام Routerها؛ تعیین tenant از session و عضویت معتبر، نه از input آزاد یا fallback ثابت.
+2. تفکیک Platform Admin از مدیر فروشگاه و افزودن جدول/رابط عضویت کاربر در فروشگاه/شعبه؛ نقش به‌تنهایی scope نیست.
+3. بازطراحی receipt عمومی با token امضاشده، expiration، rate limit و خروجی حداقلی بدون شماره تلفن/آدرس؛ رسید خصوصی فقط برای کاربر مجاز.
+4. مهاجرت SupportTicket به shopId و customer identity معتبر؛ کنترل مالکیت در read/reply/rate و staff permissionهای tenant-scoped.
+5. جایگزینی تمام queryهای warehouse ARAM با سرویس دامنه‌ای tenant-aware و حذف fallback `aram-main` از مسیر SaaS.
+6. اصلاح pulse و raw SQLها برای shopId و تست داده‌های ترکیبی چند tenant.
+7. افزودن shopId به helperهای loyalty و استفاده از compound key؛ اصلاح کامنت قدیمی CRM.
+8. افزودن تست integration برای هر عملیات با دو shop، شامل شناسه معتبر متعلق به tenant دیگر، کاربر بدون shop، و کاربر با نقش یکسان اما عضویت متفاوت.
+
+**وضعیت ممیزی این دور:** ردیابی چند مسیر پرخطر از Router تا سرویس، UI و schema انجام شد؛ هنوز کل فایل ARAM به‌صورت endpoint-by-endpoint، تمام مدل‌ها و migrationهای مرتبط، و تمام مسیرهای background job بررسی نشده‌اند. این یافته‌ها بررسی ایستا هستند و برای اثبات exploit به تست runtime کنترل‌شده نیاز دارند. هیچ کد اجرایی در این دور تغییر نکرده است.
