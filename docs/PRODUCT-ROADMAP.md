@@ -1438,3 +1438,92 @@ Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly i
 - Treat route middleware and client StaffGate as UX only; backend tRPC and service/database checks must independently deny unauthorized access.
 
 **Impact assessment:** warehouse and section authorization are both attached to the global User record and lack database-enforced tenant ownership. Session and impersonation flows carry global claims, while UI route gates mirror those claims but are explicitly non-authoritative. The ShopMembership migration must therefore include staff lifecycle, warehouse grants, section grants and platform impersonation policy—not only a new membership table. Phase 00 remains open; no implementation is authorized by this audit entry.
+
+
+### 11.36 — Proposed target authorization model: ShopMembership, tenant roles and scoped grants
+
+**Audit baseline:** current branch at `4af5122ac2e8050b0cbeeda1f67459ce97ac709f`. Inspected `Shop.ownerId`, implicit `User.shops`, `User.role/warehouseIds/sections/sectionsManaged/active`, `Branch`, `Warehouse`, core RBAC matrix, auth procedures, auth session/impersonation, and ARAM staff CRUD. This entry is a proposed design contract for review, not an approved migration plan. No runtime/schema/migration/test code changed.
+
+#### 1) Separate four independent identity and authorization dimensions
+
+- **Global account (User):** identity, login credentials, email/mobile, global account enabled/disabled, tokenVersion. `User.active=false` disables the entire account and revokes all sessions. It must not be used to suspend employment in only one Shop.
+- **Shop membership:** the relationship between one User and one Shop, with its own lifecycle (INVITED, ACTIVE, SUSPENDED, REVOKED), invitation/activation/revocation timestamps and actor references. One User may have multiple independent memberships.
+- **Tenant authorization:** a role and optional explicit permission overrides attached to that membership. The same User can be OWNER in one Shop, MANAGER in another, and STAFF in a third. Global `User.role` must no longer be the source of tenant permissions.
+- **Platform authorization:** capabilities for operating the SaaS platform across tenants. This is not a Shop membership and must not be inferred from a tenant ADMIN/MANAGER role.
+
+#### 2) Proposed logical entities and constraints
+
+**ShopMembership**
+- `id`, `userId`, `shopId`, `status`, `tenantRole`, `createdAt`, `updatedAt`, `invitedAt`, `activatedAt`, `suspendedAt`, `revokedAt`, `invitedByUserId`, `activatedByUserId`, `revokedByUserId`.
+- Unique constraint on `(userId, shopId)`; indexes for `(shopId, status)` and `(userId, status)`.
+- Only ACTIVE membership can authorize normal tenant requests. INVITED/SUSPENDED/REVOKED must be denied regardless of a valid global login session.
+- Keep membership history/audit; reactivation changes status and actor/timestamps rather than creating ambiguous duplicate memberships.
+
+**TenantRole (proposed initial fixed roles)**
+- OWNER: full authority within exactly one Shop, including ownership and membership administration; cannot access another Shop merely by being an owner.
+- ADMIN: broad operational/configuration authority within the Shop; cannot transfer ownership or exercise platform capabilities.
+- MANAGER: delegated operational authority within the Shop; no implicit cross-Shop or global warehouse bypass; sensitive finance, refunds, role assignment and destructive actions may require explicit permissions.
+- STAFF: minimum baseline; permissions/sections granted for the person's actual duties.
+- CUSTOMER is not a tenant staff role. Public customers remain global identities or customer profiles and receive no staff membership merely by registering.
+- Whether to allow custom tenant roles is intentionally deferred. Start with a small fixed role set plus explicit permission grants/overrides; avoid reusing global `SystemRole` as tenant role.
+
+**MembershipWarehouseGrant**
+- Join membership to Warehouse; unique `(membershipId, warehouseId)`; foreign keys must ensure the warehouse belongs to the same Shop as the membership.
+- A tenant role may grant all warehouses within that Shop only where explicitly defined by policy (e.g. OWNER); do not implement this as a global role bypass.
+- Branch restriction, if required, should be represented explicitly (e.g. membership branch grants) or derived only from the assigned warehouses' validated branch. Never accept a client-provided warehouse ID without verifying its Shop and membership grant.
+
+**MembershipSectionGrant**
+- Join membership to a canonical section key (initially kitchen, pos, inventory; extend only from a server-controlled registry). Unique `(membershipId, sectionKey)`.
+- Role defaults are server-side policy defaults; explicit grants/denials must be stored per membership, not on User. Decide and document precedence before migration. Recommended precedence: platform capability for platform-only operations; otherwise active membership required; explicit membership denial overrides role default; explicit grant can add an allowed capability but cannot exceed a role's ceiling.
+- Avoid client-side `effectiveSections` as an authorization source; it may only render the effective permissions returned by the server.
+
+**PlatformAccess / PlatformRole**
+- Separate platform role/capability assignment from tenant role. Initial capabilities should be narrowly named (e.g. tenant support read, tenant support impersonate, platform billing/admin) and assigned to a small controlled set of accounts.
+- Platform operators do not become members of every Shop. Every cross-tenant operation must specify target Shop, required capability, reason/ticket, expiry where relevant, and immutable audit evidence.
+
+#### 3) Owner invariants and lifecycle
+
+- Every Shop must have exactly one authoritative `ownerId`; that owner must have one ACTIVE OWNER-capable ShopMembership for the same Shop.
+- Shop creation and initial owner membership creation must occur in one database transaction.
+- Ownership transfer must be atomic: verify current owner authority, verify target is eligible, update `Shop.ownerId`, demote/revoke prior owner's OWNER membership as policy dictates, activate/promote target OWNER membership, and write audit event in one transaction. Never leave a Shop ownerless or with two effective owners.
+- Owner cannot be removed, suspended or have the final ownership capability revoked until ownership is transferred. Staff removal means membership revocation, not deletion of the global User.
+- Shop closure/suspension is separate from owner/member status and blocks tenant access according to Shop lifecycle policy.
+
+#### 4) Request authorization contract
+
+1. Validate token and live Session; validate global User exists, is globally active, and tokenVersion matches.
+2. Resolve tenant from trusted Host/domain (or another server-validated tenant selector). Never accept arbitrary shopId from client input as the authority for request scope.
+3. For ordinary tenant operations, require exact ACTIVE `(userId, resolvedShopId)` membership. Do not use `user.shops[0]` or any first-membership fallback.
+4. Resolve tenantRole, permission set, section grants and warehouse/branch scope from that membership. Check resource ownership by both resource ID and resolved Shop in the same query/transaction.
+5. A platform operation follows a separate procedure: validate platform capability, explicit target Shop, reason, and audit; do not silently bypass tenant checks through SUPER_ADMIN or MANAGER.
+6. Return a server-derived effective authorization context; never trust role/section/warehouse claims from client cookies or JWT as the final authority. Cache only with membership/permission version invalidation rules.
+
+#### 5) Session and tenant switching policy
+
+- A global login session may be used across multiple Shops, but each request must independently resolve and validate the exact Shop membership. Host changes must not carry authorization from the previous Shop.
+- If a user explicitly switches Shops inside one dashboard, the server must validate the destination membership and issue/update a server-controlled active tenant context; the client cannot simply set `shopId`.
+- Session may record last/active Shop for UX and audit, but this value is not sufficient authorization. Re-check membership status on each request or use a rigorously invalidated cache.
+- Membership suspension/revocation should invalidate that membership's effective access immediately without disabling the user's other Shop memberships. Global account disable/password reset may revoke all sessions.
+
+#### 6) Migration and compatibility strategy (not yet approved)
+
+- Preserve all existing implicit `User.shops` pairs as candidate memberships; do not assume every pair is active staff or assign a role solely from the global role.
+- For each Shop, reconcile `Shop.ownerId` and ensure the owner pair exists; flag missing, duplicate/ambiguous and inconsistent pairs for manual resolution.
+- Existing global `User.role`, `warehouseIds`, `sections`, and `sectionsManaged` are ambiguous across tenants. Do not copy the same global grants into every Shop. Build a per-Shop reconciliation report and require explicit mapping/approval for each existing staff assignment.
+- Keep `User.active` as account-wide status. Do not translate it into membership status without review.
+- Use staged migration: inventory and backup; candidate membership backfill; owner reconciliation; per-Shop role/grant mapping; dual-read comparison; tenant isolation tests; controlled cutover; remove legacy reads only after parity and rollback criteria are met.
+- Compatibility projection of legacy `User.role` may be retained temporarily for customer/global account classification and old UI, but it must not authorize tenant operations during/after cutover.
+
+#### 7) Required acceptance matrix before implementation
+
+- Same user has different roles in Shop A and Shop B; requests on each Host resolve only that Shop's active membership.
+- User with no membership, invited, suspended or revoked membership is denied even with a valid session and forged `aram_role` cookie.
+- Warehouse A cannot be read or mutated from Shop B; forged IDs, stale IDs and cross-branch IDs are denied.
+- Section access in one Shop does not leak into another; role defaults and explicit grants/denials follow the documented precedence.
+- Shop owner has required membership; transfer is atomic; previous owner loses owner powers; final owner cannot be removed accidentally.
+- Manager in Shop A cannot bypass warehouse checks or access Shop B; tenant ADMIN cannot perform platform operations.
+- Platform support impersonation requires explicit capability, target Shop, reason, expiry, clear actor/target audit and no privilege escalation.
+- Suspending one membership does not affect other memberships; global account disable blocks all sessions and all Shops.
+- Every sensitive mutation records actor, target Shop, target entity, action, reason and timestamp.
+
+**Proposed decision status:** suitable as the target model for detailed design, but not yet approved for schema implementation. Open decisions: custom roles vs fixed roles; explicit deny representation; branch grants vs warehouse-derived branch access; platform capability granularity; invitation acceptance and owner-transfer UX; customer identity separation; exact Shop lifecycle states. Phase 00 remains open until these decisions and legacy-data reconciliation rules are approved.
