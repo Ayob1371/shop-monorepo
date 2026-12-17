@@ -537,3 +537,59 @@
 6. اتصال حسابداری فروش، پرداخت، مرجوعی و انبار به‌صورت سناریوهای end-to-end و با retry/duplicate/failure تست شود.
 
 این ممیزی خواندن کد است؛ هیچ endpoint، schema یا migration در این دور تغییر نکرده است.
+
+
+### 11.11 ممیزی عمیق‌تر APIها، RBAC و tenant isolation
+
+این دور، فایل‌های Router اصلی و Router تجمیعی `server/aram/aramRouter.ts` (حدود ۱۷۴۱ خط) در SHA `b7eb007ac0630776483c933a685e7a510251a3be` خوانده شدند. این بخش صرفاً ثبت شواهد کد است و به معنی اثبات exploit یا نشت داده در محیط اجرا نیست.
+
+#### ماتریس endpointهای بررسی‌شده
+
+| حوزه | endpointها / الگوی دسترسی مشاهده‌شده | وضعیت فعلی |
+|---|---|---|
+| سفارش‌ها | `finalizeOrder`, `createReservation`, `openShift`, `closeShift`, `applyManualDiscount` با `authedProcedure` | احراز هویت + بررسی shopId در handler؛ Permission عملیاتی اختصاصی در Router اعمال نشده |
+| انبار | `enqueueOrderDeduction`, `getDeductionStatus` با `@shop/core protectedProcedure` | protected هسته فقط احراز هویت است؛ سفارش مرجع shop-scoped بررسی می‌شود، اما Permission انبار و مالکیت kitchenWarehouseId/warehouse scope در Router enforce نشده |
+| CRM | `createCustomer`, `submitReview` با protected هسته | احراز هویت + shopId؛ Permission اختصاصی CRM دیده نشد؛ مالکیت customer/product باید در سرویس نیز بررسی شود |
+| خرید | `createSupplier`, `createPurchaseInvoice` با protected هسته | احراز هویت + shopId؛ Supplier عمداً فاقد shopId و global است؛ کنترل مجوز و tenant ownership تأمین‌کننده/انبار/مواد باید تکمیل شود |
+| تحویل | `validateLocation`, `updateRadius` با authedProcedure | فقط احراز هویت؛ کامنت کد می‌گوید DeliveryConfig فاقد shopId است و تنظیم شعاع سراسری است |
+| کاتالوگ | `createProduct`, `getProduct`, `getRecipe`, `updateRecipe` با scopeهای catalog | RBAC دارد، اما scopeهای read/write به Permission عمومی READ/WRITE نگاشت می‌شوند؛ مجوز تخصصی کاتالوگ وجود ندارد |
+| پرداخت | create/capture/refund/read با scopeهای اختصاصی payments | الگوی Permission بهتر است؛ requireShopId در handler وجود دارد؛ مالکیت منابع ورودی همچنان باید در سرویس/تست تأیید شود |
+| حسابداری | finance و accounting mappings با scopeهای read/manage | الگوی Permission + shopId وجود دارد؛ تست منفی cross-tenant برای شناسه‌های سند/حساب/دوره لازم است |
+| تحلیل | گزارش فروش/شیفت/محصول با analytics:read و shopId | tenant id به سرویس داده می‌شود؛ نگاشت Permission به READ عمومی است |
+| ARAM | Router یکپارچه با ترکیب public، authed و Permissionهای محلی | سطح حمله و تعداد endpointها بزرگ است؛ چند مسیر بدون فیلتر tenant مشاهده شد و باید به‌عنوان کار مسدودکننده عرضه بررسی شوند |
+
+#### نکته مهم درباره دو protectedProcedure متفاوت
+
+- `packages/core/src/trpc.ts`: `protectedProcedure` دقیقاً alias `authedProcedure` است و فقط وجود کاربر احراز‌شده را تضمین می‌کند.
+- `modules/auth/src/routers/trpc.ts`: تابع `protectedProcedure(requiredPermission, scopeGetter?)` یک wrapper جداگانه است که RBACService و در صورت ارائه scopeGetter، warehouse scope را enforce می‌کند.
+- بنابراین نام یکسان این دو نباید باعث تصور یکسان بودن سطح امنیت شود. Routerهایی که از `@shop/core` import می‌کنند، Permission خودکار دریافت نمی‌کنند.
+- `packages/core/src/rbac.ts` ماتریس نقش‌ها را نگه می‌دارد؛ اما نگاشت catalog و analytics به READ/WRITE عمومی است و scopeها در سطح نقش تعریف شده‌اند، نه عضویت tenant یا مجوز per-shop. در مدل فعلی باید «نقش»، «عضویت در فروشگاه»، «Permission» و «دسترسی به منبع مشخص» چهار کنترل مستقل تلقی شوند.
+
+#### یافته‌های مشخص در Router تجمیعی ARAM
+
+موارد زیر در کد به‌صورت مستقیم مشاهده شدند و باید پیش از SaaS عمومی رفع یا با تصمیم معماری مستند و تست شوند:
+
+1. `receipt.byOrder` یک query عمومی با orderId است؛ سفارش را با شناسه تنها می‌خواند و اطلاعات مبلغ، وضعیت پرداخت، نام/شماره مشتری و اقلام را برمی‌گرداند. دسترسی عمومی به رسید خصوصی باید با توکن/امضای محدود، یا سطح داده عمومی و انقضای مشخص جایگزین شود.
+2. `dineIn.status` نیز عمومی و مبتنی بر orderId است؛ باید مشخص شود چه داده‌ای برای مشتری ناشناس مجاز است و آیا حدس‌زدن شناسه ممکن است یا خیر.
+3. `pulse` فقط authedProcedure دارد؛ شمارش تیکت‌ها، سفارش‌ها و موجودی کم را بدون shopId در queryها محاسبه می‌کند. در SaaS باید همه شاخص‌ها tenant-scoped باشند.
+4. `warehouse.overview`، `warehouse.ingredients` و بخش‌هایی از گردش انبار از queryهای findMany بدون shopId استفاده می‌کنند؛ عملیات جابه‌جایی موجودی نیز باید مالکیت ingredient و warehouse را در همان shop بررسی کند، نه صرفاً به نقش/section اکتفا کند.
+5. Routerهای staff شامل فهرست، ایجاد، تغییر رمز، ویرایش، حذف، قفل/بازکردن، تنظیم بخش‌ها و activity کاربران هستند. این عملیات عمدتاً بر اساس شناسه کاربر و Permission نقش اجرا می‌شوند و در handlerهای بررسی‌شده shopId یا tenant membership محدودکننده دیده نشد.
+6. بخش‌های support inbox و عملیات کارکنان تیکت، داده‌ها را بدون فیلتر shopId می‌خوانند/تغییر می‌دهند؛ مالکیت ticket باید در همه عملیات reply/resolve/rating کنترل شود.
+7. برخی queryهای عمومی منو/رزرو به‌صورت public تعریف شده‌اند؛ public بودن می‌تواند برای سایت رستوران درست باشد، اما باید shop/tenant از دامنه یا شناسه عمومی معتبر و allowlist شده تعیین شود، نه از انتخاب آزاد منبع.
+8. helperهایی مانند `awardPoints` و `clubStatus` مشتری را با phone تنها پیدا می‌کنند؛ در چندفروشگاهی بودن، شماره تلفن به‌تنهایی مرز tenant نیست و باید customer/shop relation روشن شود.
+
+#### اولویت‌بندی اصلاحات امنیتی
+
+| اولویت | کار لازم | معیار قبولی |
+|---|---|---|
+| P0 | ایزوله‌سازی کامل Router ARAM (انبار، staff، support، pulse، receipt/status) | تست منفی tenant A برای خواندن/نوشتن شناسه‌های tenant B در تمام endpointهای حساس |
+| P0 | Permissionهای server-side برای سفارش، شیفت، تخفیف، انبار، CRM، خرید و تحویل | کاربر صرفاً authenticated نتواند عملیات خارج از نقش خود را اجرا کند |
+| P0 | تعیین قرارداد endpointهای public مانند receipt/status/menu | فقط حداقل داده عمومی و با توکن/شناسه غیرقابل حدس یا دامنه tenant مجاز باشد |
+| P1 | اصلاح نگاشت Permissionهای عمومی catalog/analytics و تکمیل ماتریس نقش | مجوزهای دامنه‌ای دقیق و تست‌شده برای هر نقش |
+| P1 | مدل tenant membership و warehouse scope یکپارچه | هر منبع با tenant و در صورت نیاز warehouse متعلق به همان کاربر کنترل شود |
+| P1 | افزودن تست‌های integration منفی و IDOR برای هر Router | آزمون cross-tenant برای read، create، update، delete و background jobs |
+| P2 | تفکیک Router بزرگ ARAM به ماژول‌های مالک‌دار | مرزهای public/staff و مالکیت داده مشخص و قابل تست باشد |
+
+**تصمیم ممیزی:** تا بسته‌شدن P0های امنیت و tenant isolation، این مخزن برای عرضه عمومی SaaS چندمستاجری آماده تلقی نمی‌شود. این نتیجه به معنی بی‌ارزش بودن کد موجود نیست؛ بخش‌هایی از سفارش، پرداخت و حسابداری الگوی مناسبی دارند، اما سطح تجمیعی ARAM و چند Router هنوز از همان استاندارد پیروی نمی‌کنند.
+
+**دامنه بررسی این دور:** Routerها، procedureها، RBAC matrix و نمونه queryهای tenant-sensitive خوانده شدند. هنوز تست runtime، بررسی تمام سرویس‌های فراخوانی‌شده، تست IDOR، ممیزی کامل endpointهای nested در ARAM و بررسی schema/indexهای مرتبط انجام نشده است. هیچ کد اجرایی، schema یا migration در این دور تغییر نکرده است.
