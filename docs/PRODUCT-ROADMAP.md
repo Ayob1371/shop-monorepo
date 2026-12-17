@@ -1681,3 +1681,134 @@ Recommended precedence: explicit deny overrides a role/profile default; explicit
 
 **Proposed decision status:** this matrix is a structured starting proposal, not an approved RBAC policy. Financial thresholds, refunds, payroll, export, membership delegation, custom roles, explicit-deny storage and platform break-glass remain unresolved. Do not implement the matrix or migrate legacy roles until the product owner reviews and approves it. Phase 00 remains open.
 
+
+
+## 11.38 — Current RBAC inventory mapped against the proposed tenant role/capability model
+
+**Status: repository-backed audit; target mapping is proposed, not approved for implementation.** This section records the exact RBAC definitions and representative authorization call sites inspected on `docs/accounting-phase-1-audit`. It does not claim a complete repository-wide call-site inventory: GitHub code search did not return usable results, so uninspected files must still be searched before Phase 00 sign-off.
+
+### 11.38.1 — Authoritative current role and permission definitions
+
+The current Prisma `SystemRole` enum contains exactly these nine values:
+
+| Current SystemRole | Initial interpretation against 11.37 | Audit note |
+|---|---|---|
+| `ADMIN` | Candidate tenant administrator | Currently receives `ALL_PERMISSIONS`; no tenant membership boundary in the role matrix. |
+| `MANAGER` | Candidate tenant manager | Currently receives broad generic, user-management, payment and financial-account permissions; also bypasses warehouse scope checks. |
+| `INVENTORY_MANAGER` | Candidate inventory job profile / restricted staff role | Currently a global SystemRole, not a per-Shop job profile. |
+| `CASHIER` | Candidate cashier job profile | Currently a global SystemRole. |
+| `WAITER` | Candidate waiter job profile | Currently a global SystemRole. |
+| `KITCHEN` | Candidate kitchen job profile | Currently a global SystemRole. |
+| `SUPPORT` | Ambiguous: tenant support vs platform support | Currently a global SystemRole; must not be assumed to mean cross-tenant platform support. |
+| `SUPER_ADMIN` | Candidate platform authority only | Currently receives `ALL_PERMISSIONS` through the same tenant RBAC matrix and bypasses warehouse scope. |
+| `CUSTOMER` | Customer identity, not staff role | Receives no permissions in the current matrix. |
+
+Important mismatches with 11.37:
+- Proposed tenant roles `OWNER`, `ADMIN`, `MANAGER`, `STAFF` are not the current enum. In particular, there is no current `OWNER` or `STAFF` role.
+- The current enum has no distinct PlatformAccess/PlatformRole model. `SUPER_ADMIN` is still a `SystemRole` and shares the tenant permission evaluator.
+- Job-like values (`CASHIER`, `WAITER`, `KITCHEN`, `SUPPORT`, `INVENTORY_MANAGER`) are encoded as global roles rather than membership-scoped job profiles.
+- `CUSTOMER` is mixed into the same enum as staff and administrator roles.
+
+### 11.38.2 — Complete Permission enum vs current role matrix
+
+The Prisma `Permission` enum contains 15 values. The core matrix in `packages/core/src/rbac.ts` assigns them as follows:
+
+| Permission | ADMIN | SUPER_ADMIN | MANAGER | INVENTORY_MANAGER | CASHIER | WAITER | KITCHEN | SUPPORT | CUSTOMER |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `INVENTORY_READ` | ALL | ALL | — | ✓ | ✓ | — | — | — | — |
+| `INVENTORY_ADJUST` | ALL | ALL | — | ✓ | — | — | — | — | — |
+| `INVENTORY_MANAGE_SUPPLIER` | ALL | ALL | — | ✓ | — | — | — | — | — |
+| `ORDERS_CREATE` | ALL | ALL | — | — | ✓ | ✓ | — | — | — |
+| `ROLES_ASSIGN` | ALL | ALL | — | — | — | — | — | — | — |
+| `READ` | ALL | ALL | ✓ | — | — | ✓ | ✓ | ✓ | — |
+| `WRITE` | ALL | ALL | ✓ | — | — | — | — | ✓ | — |
+| `DELETE` | ALL | ALL | ✓ | — | — | — | — | — | — |
+| `MANAGE_USERS` | ALL | ALL | ✓ | — | — | — | — | — | — |
+| `PAYMENTS_READ` | ALL | ALL | ✓ | — | ✓ | — | — | — | — |
+| `PAYMENTS_CREATE` | ALL | ALL | ✓ | — | ✓ | — | — | — | — |
+| `PAYMENTS_REFUND` | ALL | ALL | ✓ | — | — | — | — | — | — |
+| `FINANCIAL_ACCOUNTS_READ` | ALL | ALL | ✓ | — | ✓ | — | — | — | — |
+| `FINANCIAL_ACCOUNTS_MANAGE` | ALL | ALL | ✓ | — | — | — | — | — | — |
+| `ALL_PERMISSIONS` | ✓ | ✓ | — | — | — | — | — | — | — |
+
+`ALL` means the role receives `ALL_PERMISSIONS`, and `RBACService.hasPermission` treats that as satisfying every permission. It is not a separate least-privilege grant.
+
+Observed implications:
+- `ADMIN` and `SUPER_ADMIN` are indistinguishable at the permission-matrix level.
+- `MANAGER` has `DELETE`, `MANAGE_USERS`, payment refund and financial-account management in addition to generic read/write.
+- `ROLES_ASSIGN` exists in the enum but is not explicitly assigned by the core role matrix. Its actual use and whether it is checked anywhere remain to be exhaustively verified.
+- There are no dedicated permissions in this enum for voucher posting/reversal, fiscal-period close/reopen, payroll, export, discount ceilings, cash drawer actions, section access, branch access or membership lifecycle. Some of these operations currently sit behind broad generic or finance scopes.
+
+### 11.38.3 — Scope aliases and authorization entry points
+
+The core `SCOPE_TO_PERMISSION` mapping currently translates:
+- `catalog:read` and `analytics:read` → `READ`
+- `catalog:write` → `WRITE`
+- `payments:read/create/refund` → their matching payment permissions
+- `finance:accounts:read/manage` and `finance:settings:read/manage` → financial-account read/manage permissions.
+
+Consequences:
+- Catalog and analytics read access are not separate capabilities; they collapse to generic `READ`.
+- Catalog write collapses to generic `WRITE`, which is also granted to `MANAGER` and `SUPPORT`.
+- Finance account scopes and finance settings scopes share the same two permissions.
+- Fine-grained distinctions proposed in 11.37 cannot be expressed by the current Permission enum.
+
+The inspected entry points show three materially different contracts:
+1. `packages/core/src/trpc.ts`: `authedProcedure` authenticates; `protectedProcedure` is an alias of it. `scopedProcedure(scope)` translates a string scope and checks the global `ctx.user.role` against the core matrix.
+2. `modules/auth/src/routers/trpc.ts`: the auth module wraps core `protectedProcedure` with a Permission check and optional warehouse check using global `ctx.user.role` and `ctx.user.warehouseIds`. This is a second API with the same name but a different signature/meaning.
+3. `server/aram/aramRouter.ts`: defines a local `requirePermission` helper using the same global role matrix; representative checks use generic `MANAGE_USERS`, `READ`, `WRITE`, `INVENTORY_READ` and `INVENTORY_ADJUST`.
+
+The following inspected router families use the indicated patterns:
+- Analytics: `analytics:read` through core `scopedProcedure`.
+- Catalog: `catalog:read/write` through its scoped procedure wrapper.
+- Core finance and financial accounts/mappings: `finance:accounts:read/manage`; fiscal-year/period changes, returns, voucher creation/reversal/posting and account management share the broad manage scope.
+- Payments: distinct `payments:create`, `payments:refund` and `payments:read` scopes.
+- CRM, inventory, purchasing and parts of the orders/delivery surface use auth-only `protectedProcedure` or other patterns; these do not automatically enforce a Permission merely by being named protected.
+- The inspected finance router therefore has a more explicit permission gate than the inspected CRM/inventory/purchasing routers, but all still rely on the global user role and the correctness of downstream shop scoping.
+
+### 11.38.4 — Warehouse and tenant boundary mismatch confirmed in code
+
+The inspected `RBACService.enforceScope` skips warehouse membership checks for both `SUPER_ADMIN` and `MANAGER` via `GLOBAL_SCOPE_ROLES`. The same service otherwise compares a requested warehouse ID to the global `User.warehouseIds` list.
+
+The inspected Prisma schema confirms:
+- `User.role`, `User.warehouseIds`, `User.sections` and `User.sectionsManaged` are global user fields.
+- `User.shops` is an implicit many-to-many relation to Shop; no explicit `ShopMembership` model is present in the inspected schema.
+- `Shop.ownerId` identifies an owner User, but the schema has no explicit owner membership record/invariant.
+- `Warehouse` has a required `shopId`; the global `User.warehouseIds` field itself has no relational Shop-bound grant.
+- The inspected `createContext` resolves Shop from Host but selects an arbitrary first related Shop for the user (`take: 1`) and sets `shopId` to the Host Shop without verifying that the user belongs to it. This confirms the previously documented context/membership gap; it is not fixed by the role matrix.
+
+### 11.38.5 — Proposed conceptual migration map (not an implementation instruction)
+
+| Current construct | Proposed target from 11.37 | Required treatment before implementation |
+|---|---|---|
+| `ADMIN` | Tenant `ADMIN` | Remove global authority assumption; map only after per-Shop membership and capability policy are approved. |
+| `MANAGER` | Tenant `MANAGER` plus optional job profile | Remove warehouse bypass; split generic write/delete/user-management/payment/finance rights into explicit capabilities. |
+| `INVENTORY_MANAGER` | `STAFF` + inventory job profile + warehouse grants | Do not migrate as a global role; reconcile each Shop and warehouse assignment. |
+| `CASHIER` | `STAFF` + cashier job profile + section/branch grants | Separate POS actions from payment/refund/financial-account capabilities. |
+| `WAITER` | `STAFF` + waiter job profile + section grants | Define order/table/service actions explicitly. |
+| `KITCHEN` | `STAFF` + kitchen job profile + kitchen section grant | Define kitchen state-transition capabilities separately from generic READ. |
+| `SUPPORT` | Undecided: tenant support job profile or platform support capability | Must not be mapped until tenant vs platform meaning is established. |
+| `SUPER_ADMIN` | Separate PlatformAccess/PlatformRole | Do not create an ordinary tenant membership or reuse `ALL_PERMISSIONS`; require target Shop, reason, expiry and audit. |
+| `CUSTOMER` | Customer identity/customer membership model | Keep outside staff role hierarchy. |
+| `ROLES_ASSIGN` | Membership delegation/role assignment capability | Determine whether it is unused, legacy or enforced; define who may grant which role/capability. |
+| `READ/WRITE/DELETE/MANAGE_USERS` | Domain-specific capability catalogue | No blind one-to-one migration; inspect every consumer and narrow by module/action/resource. |
+| `ALL_PERMISSIONS` | No direct tenant equivalent | Replace with bounded role templates and explicit platform-only authority; never silently preserve universal access. |
+
+No automatic migration of global roles, warehouse IDs or section arrays to every Shop is safe. Each existing user-to-Shop association and each resource grant needs reconciliation. The current schema and matrix do not provide enough evidence to infer a user's intended tenant role from a global role alone.
+
+### 11.38.6 — Remaining verification work
+
+- Complete repository-wide inventory of every `Permission.*`, `SystemRole`, `scopedProcedure`, auth-module `protectedProcedure`, local permission helper and direct role comparison. Current GitHub code-search response was incomplete/empty; use a complete local checkout or another exhaustive tree/blob scan before claiming closure.
+- Trace each permission consumer into its service and prove that every resource lookup/update is constrained by the resolved Shop (and branch/warehouse where relevant).
+- Inspect all staff creation, role assignment, section assignment, warehouse assignment, impersonation and session/JWT claim paths.
+- Confirm whether `ROLES_ASSIGN` is used and whether any role or permission is assigned from client-controlled input.
+- Produce a row-level mapping from each real call site to a proposed capability, required Shop scope, resource scope, audit requirement and negative test.
+- Add explicit acceptance tests for two-Shop isolation, Manager warehouse isolation, role escalation, staff membership suspension, platform access expiry and sensitive finance operations after the target policy is approved.
+
+### 11.38.7 — Phase 00 decision status
+
+**Confirmed from inspected source:** current global role enum, current Permission enum and role matrix, scope aliases, three authorization entry-point patterns, Manager/Super Admin warehouse bypass, global user-level warehouse/section fields, implicit User↔Shop relation and Host-context membership gap.
+
+**Still proposed / undecided:** final mapping of old roles to tenant roles/job profiles, exact capability catalogue, Support meaning, role delegation, PlatformAccess design, custom roles, explicit deny semantics and all migration rules.
+
+**Implementation gate:** no schema, runtime, seed, API or test change is authorized by this audit section. Keep Phase 00 open until exhaustive call-site review, tenant-policy decisions and acceptance criteria are complete.
