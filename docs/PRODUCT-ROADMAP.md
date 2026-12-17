@@ -862,3 +862,76 @@ Audit baseline: `d38068eab2f2535a43f84f4ddcf9918217dd6cc7`. The ARAM router sour
 - Keep shift close disabled until canonical amount-unit reconciliation is complete; connect the UI only after that contract is ready.
 
 No product implementation or database mutation was performed in this backend verification.
+
+
+### 11.26 Release engineering, health checks and test-harness safety audit
+
+Audit baseline: `6d8c16e31968964f637cbcf1f1f82ae76800d6db`. Inspected the CI workflow, package scripts, Vitest configuration, health endpoint and its tests, middleware, local Compose/environment example, `.gitignore`, deployment blueprint and operational/E2E seed scripts. No scripts were executed and no credentials were used.
+
+#### A) CI and automated test coverage
+
+1. The current GitHub Actions workflow provisions PostgreSQL 16 and Redis 7, installs dependencies, generates Prisma Client, applies migrations to a clean database, runs TypeScript typecheck and Vitest. The latest verified run for the audit baseline was run `50080629197` / job `154400091099`, completed successfully.
+2. The workflow does not run `next build`, lint, browser/UI E2E tests, seed safety tests, populated-database migration upgrades, backup/restore drills, dependency vulnerability scanning or container/image build checks.
+3. Vitest includes only `modules/**/__tests__/**/*.test.ts` in Node environment. UI route tests and browser interaction tests are outside its configured discovery surface.
+4. The root package defines `build: next build` and `lint: next lint`, but neither command is executed by CI. The compatibility and successful execution of the lint command are therefore unverified; do not treat the existence of a script as evidence of a passing lint stage.
+5. CI's clean migration test proves a new empty PostgreSQL database can accept the current migration chain on the tested commit. It does not prove upgrade safety for populated legacy data, online migration lock safety, rollback/recovery or production runtime behavior.
+
+#### B) Health endpoint and local runtime
+
+1. `GET /api/health` independently probes PostgreSQL and Redis and returns HTTP 200 only when both respond; otherwise it returns 503 with only `ok/unavailable` dependency states. The tests verify healthy, database-down and Redis-down cases, and assert connection details are not exposed in the JSON response. This is a useful readiness baseline.
+2. The health route creates a short-lived Redis connection and falls back to `redis://127.0.0.1:6379` when `REDIS_URL` is absent. In a misconfigured deployment this can probe an unintended local Redis instance instead of failing because required configuration is missing. Production should require explicit configuration and distinguish configuration error from dependency outage.
+3. The endpoint checks connectivity only. It does not verify that the inventory worker is consuming jobs, migrations are current, the queue is making progress, disk space is sufficient, backups are recent or the application can perform a representative transaction. Readiness and deeper operational monitoring must remain separate.
+4. Local Compose binds PostgreSQL and Redis to loopback, persists data in named volumes and defines health checks. Its database password is a development fixture; the file is explicitly local-runtime configuration and is not a production deployment topology.
+5. The deployment document remains an architecture blueprint. It specifies Solo/LAN/Cloud+Edge profiles and operational acceptance scenarios, but the repository tree has no corresponding production deployment stack, TLS/reverse-proxy configuration, automated backup/restore implementation or infrastructure-as-code evidence.
+
+#### C) Middleware and security headers
+
+1. Middleware reads the JavaScript-writable `aram_role` cookie and uses it to redirect staff pages. Its own comment states that real enforcement belongs in tRPC. This cookie is forgeable and must never authorize data or mutations; the P0 server-side session/shop membership/RBAC findings from 11.18, 11.22 and 11.24 remain release blockers.
+2. The matcher covers dashboard, admin, POS, kitchen, inventory, shifts and staff only. It omits accounting, support, print and other protected/intended staff routes. Accounting currently has a client-side StaffGate, but client gates do not replace server authorization. Each route's intended public/staff policy must be explicit and all data APIs independently protected.
+3. Next config adds X-Content-Type-Options, X-Frame-Options, Referrer-Policy and Permissions-Policy. No Content-Security-Policy, HSTS, secure cookie/session transport policy or centralized request/security headers policy was evidenced in the inspected config. HSTS should be enabled at the TLS termination layer after HTTPS deployment is established.
+4. `.gitignore` excludes `.env` and `.env.local`, but does not use a broad pattern for all environment variants such as `.env.production` or `.env.staging`. Only `.env.local-runtime.example` was observed in the tracked tree; this is a preventive repository hygiene gap, not evidence that a real production secret is currently committed.
+
+#### D) Critical test harness and operational script risk — P0
+
+1. `scripts/e2e-users.mts` contains embedded administrator/test-user credentials and a fixed user identifier, then performs password reset, phone-number update, account creation, account deletion and customer/staff listing against `http://127.0.0.1:3000`. It has no disposable-database identity check, environment guard, transaction rollback or confirmation gate in the inspected source.
+2. This script is not referenced by the package scripts or CI workflow, but its presence makes accidental execution against a developer's currently running application dangerous. Do not execute it. Remove embedded credentials/identifiers, replace it with isolated fixture factories and a disposable test database, and require an explicit opt-in plus a database identity assertion before any destructive integration test.
+3. The seed scripts reviewed in 11.23 contain fixed credentials/password fallbacks and tenant/data integrity problems. This pass confirms the current root seed helpers still require remediation; no script should be run against a shared or production database.
+4. Credential strings in repository scripts are treated as exposed test secrets. If any were ever reused outside disposable local environments, rotate them and review relevant access logs; do not assume a value is safe merely because it appears in a test script.
+
+#### E) Required acceptance criteria
+
+**P0 — before external pilot**
+- Remove/rotate embedded credentials and identifiers from test/seed scripts; add a hard database identity allowlist and explicit disposable-test guard for destructive scripts.
+- Make every staff/customer API enforce signed session, verified shop membership, tenant/resource ownership and domain permission regardless of middleware cookie.
+- Ensure readiness cannot silently target fallback localhost services in production; fail on missing required configuration.
+- Add tests for forged role cookies, anonymous access to protected routes/APIs, cross-tenant resource IDs and destructive-script refusal against non-test databases.
+- Disable current seed/E2E scripts until their environment and tenant-safety contracts are repaired.
+
+**P1 — before paid SaaS onboarding**
+- Add CI stages for production build, verified lint, UI/E2E, seed first-run/rerun/partial-failure, populated migration upgrade and dependency security checks.
+- Add worker/queue liveness, backup freshness, disk and migration-version signals to operational monitoring.
+- Define and implement HTTPS/TLS termination, HSTS, CSP, secure session cookies, secret injection/rotation and deployment rollback/recovery.
+- Implement encrypted backups, off-host retention and scheduled restore drills with measured RPO/RTO.
+
+**P2 — operational maturity**
+- Build reproducible versioned images/installers for Solo, LAN and Cloud+Edge.
+- Add staged deployment, migration preflight, health gates, post-deploy smoke tests and release artifact provenance.
+- Add load/concurrency tests for checkout, inventory deduction, payment idempotency, reporting and multi-tenant isolation.
+
+#### F) Phase 00 evidence and remaining closure gates
+
+Completed in this pass:
+- Latest baseline CI job and exact step list verified.
+- Health endpoint and its unit tests inspected.
+- Middleware matcher and security header configuration inspected.
+- Local Compose, environment example, ignore rules and deployment blueprint reviewed.
+- Destructive E2E helper and seed-script risks documented without executing them.
+
+Still outstanding before Phase 00 can close:
+- Final route/API authorization inventory and P0 tenant-membership remediation design with testable acceptance tests.
+- A safe, disposable, tenant-correct seed and integration-test harness.
+- A verified build/lint/UI-E2E and populated-migration CI pipeline.
+- Production topology, TLS/secrets, monitoring, backup/restore and recovery implementation or an explicitly scoped pilot deployment plan.
+- P0 owners and executable acceptance evidence for each release blocker.
+
+**Phase 00 remains open.** This section is an audit record only. No code behavior, database, account, seed, deployment resource or customer record was modified.
