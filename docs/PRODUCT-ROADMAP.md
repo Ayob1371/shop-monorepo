@@ -247,3 +247,69 @@ The following UI/data files were inspected:
 9. Club UI does not display the `source: LIVE | DEMO` field even though the adapter tracks it. Support does not have a verified customer login/OTP or ticket access token flow.
 
 UI conclusion: the screens are functional product prototypes, but several offline/demo fallbacks can be confused with real server-side membership, coupon redemption, prize and review outcomes. Before production, every write action must clearly distinguish confirmed, pending/offline and failed states; demo data must be explicitly labeled and disabled for production tenants unless intentionally enabled as preview mode.
+
+
+### 11.18 Cross-platform Router, middleware and RBAC coverage audit
+
+Audit baseline: `f99770ee1947e0c18e857d94c0621a231a719322`. Inspected the central router, core tRPC middleware and context, core RBAC mapping, auth router middleware, and all registered module router files including the large ARAM router. This is a source-level authorization inventory; it is not a penetration test and does not prove that an exploit has occurred.
+
+#### A) Registered route groups and observed middleware
+
+| Router group | Procedures / operation families | Middleware observed | Tenant guard observed | Assessment |
+|---|---|---|---|---|
+| auth | login, register | public | Public by design; login/register validate credentials/input | Expected public entry points. |
+| auth | changePassword, logout, me | authed | Current user/session identity | Authentication-only is appropriate for self-service, subject to session/audit tests. |
+| auth | impersonate | auth-module protected procedure with `ROLES_ASSIGN` | Target user is loaded by ID; hierarchy is checked | High privilege; add explicit tenant/platform boundary, mandatory audit, reason and negative tests. |
+| catalog | createProduct, getProduct, getRecipe, updateRecipe | scoped `catalog:write/read` | Uses context shopId in service calls | Middleware is present, but scope aliases resolve to generic READ/WRITE rather than catalog-specific permissions. |
+| orders | calculateTotals | public | Calculation uses client-supplied line values; no persistence | Public quote calculation only; never treat its result as authoritative price. |
+| orders | finalizeOrder, createReservation, openShift, closeShift, applyManualDiscount | authed only | Handlers require shopId and pass it to services | P0 authorization gap: authenticated customer/low-privilege staff can reach sensitive operational mutations unless service-level role checks exist. No such router permission gate is present. |
+| delivery | validateLocation, updateRadius | authed only | Requires shopId; updateRadius comment says DeliveryConfig is still global | P0/P1: dedicated delivery permission is absent; configuration tenant model is incomplete. |
+| inventory | enqueueOrderDeduction, getDeductionStatus | core protected (= authed) | Order lookup is filtered by context shopId | Tenant lookup exists, but inventory-specific permission and warehouse assignment scope are not enforced in this router. |
+| purchasing | createSupplier, createPurchaseInvoice | core protected (= authed) | Requires shopId; supplier creation is global; invoice service checks some resources | No purchasing permission. Supplier global-vs-tenant contract and cross-shop supplier validation remain open (see 11.16). |
+| CRM | createCustomer, submitReview | core protected (= authed) | Requires shopId and passes it to service | No CRM-specific permission; review customer/product same-tenant checks remain open (see 11.17). |
+| analytics | sales, shift and top-product reads | scoped `analytics:read` | Requires context shopId and passes it to service | Alias maps to generic READ; role access is broader than an analytics-specific capability. |
+| payments | create/capture, refund request/completion, read | scoped payments:create/read/refund | Requires context shopId and services use shopId | Fine-grained permission family exists; continue schema-level tenant FK and integration work in 11.15. |
+| finance | fiscal years/periods, returns, journal drafts/vouchers, posting/reversal, reports, account ledger, settings | scoped finance:accounts/settings read/manage | Requires context shopId in handlers/services | Permission gate exists, but accounts/settings are combined and do not distinguish sensitive posting/reversal/period reopening from ordinary management. |
+| financial accounts | list/create/deactivate | scoped finance:accounts read/manage | Service receives authenticated shopId | Permission exists; consider separate account lifecycle capability and audit policy. |
+| accounting mappings | roles/list/set/clear | scoped finance:accounts read/manage | Service receives authenticated shopId | Permission exists, but mapping changes share broad finance manage permission. |
+| ARAM public | menu/hero, customer order submission/status, ratings, club, coupon, customer support | public | Several endpoints have no trusted tenant/customer ownership binding | P0: public routes with writes or personal data must be individually classified; see 11.17. |
+| ARAM staff/operations | kitchen/POS/stock/shift/order operations, staff and support management | mixed: authed, sectionGate, OPS_STAFF, generic READ/WRITE, INVENTORY_READ/ADJUST, MANAGE_USERS | Some checks use role/section; multiple handlers lack shop-scoped record filters | P0: section visibility is not a substitute for resource authorization and tenant filtering. Review each mutation/query independently. |
+
+#### B) Middleware and RBAC design findings
+
+1. **Core authentication is not authorization.** `packages/core/src/trpc.ts` defines `protectedProcedure = authedProcedure`. It only proves a user is authenticated. Any router importing this core alias without an additional permission middleware is authentication-only.
+2. **The auth package has a separate permission-aware function.** `modules/auth/src/routers/trpc.ts` exports a function `protectedProcedure(requiredPermission, scopeGetter?)` that calls RBACService and optionally enforces warehouse scope. It is not the same API as the core alias. This naming collision makes accidental omission easy; use unambiguous names such as `authenticatedProcedure` and `requirePermission(permission)` during a later controlled refactor.
+3. **Scope aliases collapse domain permissions.** In `packages/core/src/rbac.ts`, `catalog:read` and `analytics:read` both map to generic `Permission.READ`; catalog write maps to generic `WRITE`. MANAGER and SUPPORT receive generic READ/WRITE in the role matrix. Consequently, those roles inherit catalog and analytics capabilities through these aliases, even though no domain-specific catalog/analytics grant is declared. This is a least-privilege failure.
+4. **Role matrix is incomplete/inconsistent with router domains.** The matrix defines inventory-specific permissions for INVENTORY_MANAGER, but core inventory and purchasing/CRM/delivery/orders routers do not consistently require those permissions. MANAGER, WAITER, CASHIER and SUPPORT reach some mutations simply by being authenticated. A permission matrix is not effective unless every sensitive resolver enforces it.
+5. **Warehouse scope helper is not globally applied.** The auth-specific protected procedure can check warehouseIds when a scopeGetter is supplied, but the inspected inventory router uses core protectedProcedure and does not pass a warehouse scope. ARAM sectionGate checks UI section assignment, not warehouse/resource ownership.
+6. **Context tenant resolution does not verify membership in the host-selected shop.** `packages/core/src/context.ts` resolves a Shop from the request Host, loads the authenticated user and their shop memberships, then assigns `ctx.user.shopId = shop?.id ?? user.shops[0]?.id`. When a host resolves to a shop, the code does not verify that the authenticated user is a member of that shop before assigning its ID. Since many resolvers trust ctx.user.shopId, this is a critical tenant-boundary defect to fix before multi-tenant production. Domain resolution is not proof of user membership.
+7. **Platform/global administration needs an explicit boundary.** ARAM staff list and some staff/support operations use broad role permissions and queries without an evident shop filter. Define separate platform-admin capabilities versus tenant-admin capabilities; never infer platform-wide access from generic READ/WRITE or ADMIN labels alone.
+8. **Public endpoints require a deliberate public-data contract.** Public read-only menu/config endpoints may be intentional, but public order creation, order status lookup, ratings, loyalty, coupon and support actions must bind the request to a verified tenant and, where applicable, verified customer/order ownership. Opaque IDs and phone numbers are not authorization credentials.
+
+#### C) Priority remediation register
+
+**P0 — block multi-tenant production until addressed**
+- Fix context tenant binding: when Host resolves a shop, verify that the authenticated user is an active member of that exact shop (or an explicitly authorized platform actor). Reject mismatches; do not silently substitute the host shop. Add two-shop tests proving a user from Shop A cannot access Shop B by changing Host.
+- Replace authentication-only middleware on sensitive order mutations (finalize, reservation creation, shift open/close, manual discount), inventory enqueue, purchasing, CRM, delivery configuration and ARAM staff mutations with explicit permissions. Add service-level authorization where services can be called outside tRPC.
+- Replace generic catalog/analytics aliases with domain-specific Permission enum values and least-privilege role grants. Audit every role against every query/mutation, including negative tests.
+- Tenant-scope all ARAM staff/support queries and mutations; verify ownership of ticket/order/shift/warehouse/stock records. Separate platform-wide access and log it.
+- Disable or restrict unsafe public ARAM writes and personal-data reads until tenant/customer verification is in place (details in 11.17).
+- Add explicit warehouseId membership/assignment checks to every warehouse-scoped operation; do not rely on sectionGate or frontend navigation.
+
+**P1 — permission model and operational controls**
+- Split finance permissions into read, voucher create, voucher post, voucher reverse, fiscal-period close/reopen, return approve/receive, account management and accounting-settings management.
+- Define dedicated permissions for orders, reservations, shifts, discounts, delivery, purchasing, CRM, support, staff administration, catalog and analytics.
+- Rename middleware exports to distinguish authentication-only from permission-enforcing procedures; remove the ambiguous core `protectedProcedure` name only in a coordinated migration.
+- Add an authorization inventory test that enumerates all registered tRPC procedures and fails CI when a mutation lacks an explicit public/authenticated/permission policy annotation.
+- Record actor, tenant, permission-sensitive action, resource ID, reason and request correlation ID for high-impact actions including impersonation, discounts, shift close, refunds, voucher posting/reversal and staff changes.
+
+**P2 — verification and governance**
+- Build a role × procedure matrix for all roles (including CUSTOMER, SUPPORT, WAITER, CASHIER, KITCHEN, INVENTORY_MANAGER, MANAGER, ADMIN and SUPER_ADMIN), and review it with product owners.
+- Add PostgreSQL integration tests for cross-tenant Host mismatch, foreign resource IDs, warehouse assignment violations, role escalation, impersonation hierarchy and concurrent sensitive operations.
+- Add periodic permission review and tenant-boundary regression checks to release criteria.
+
+#### D) Audit conclusion and evidence boundary
+
+The router inventory confirms that payments and finance have explicit scoped middleware, while several operational domains still rely on authentication-only middleware. Catalog and analytics use a scope wrapper, but their scope strings collapse into generic READ/WRITE permissions. The most severe newly identified issue is the missing membership check between the Host-resolved tenant and the authenticated user's shop memberships in core context creation. ARAM additionally mixes public endpoints, role permission helpers and section gates; those controls do not consistently provide tenant/resource ownership.
+
+This section records code-level findings and remediation priorities only. No production code, permissions or schema were changed in this audit step. The next Phase 00 work is to inspect every remaining ARAM procedure's exact tenant/resource predicates and every direct service caller, then complete the seed/environment and UI demo-data audit before closing Phase 00.
