@@ -165,7 +165,23 @@ describe('SalesReturnRequestService', () => {
       currencyCode: 'IRR', amountUnit: 'TOMAN', totalAmount: null,
       lines: [{ orderItemId: 'ITEM_1', quantity: 1, totalAmount: null }],
     };
-    const approved = { ...current, status: 'APPROVED', acceptedAt: new Date() };
+    const approved = {
+      ...current,
+      status: 'APPROVED',
+      acceptedAt: new Date(),
+      totalAmount: 108,
+      lines: [{
+        orderItemId: 'ITEM_1',
+        quantity: 1,
+        unitPrice: 100,
+        discountAmount: 1,
+        subtotalAmount: 99,
+        taxCode: 'VAT9',
+        taxRate: 0.09,
+        taxAmount: 9,
+        totalAmount: 108,
+      }],
+    };
     const ctx = setup();
     ctx.returnFindFirst.mockResolvedValueOnce(current).mockResolvedValueOnce(approved);
     const result = await ctx.service.approve('SHOP_A', 'RETURN_1', 'USER_A');
