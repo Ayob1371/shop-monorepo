@@ -20,7 +20,22 @@ function setup(options: {
   const tx = {
     salesReturn: { findFirst: returnFindFirst, create: returnCreate, updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     order: { findFirst: orderFindFirst },
-    salesReturnLine: { findMany: priorFindMany },
+    salesReturnLine: {
+      findMany: priorFindMany,
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    orderItem: {
+      findMany: vi.fn().mockResolvedValue([{
+        id: 'ITEM_1', quantity: 3,
+        unitPrice: { toNumber: () => 100 },
+        discount: { toNumber: () => 2 },
+        taxCode: 'VAT9',
+        taxRate: { toNumber: () => 0.09, toString: () => '0.09' },
+        subtotalAmount: { toNumber: () => 298 },
+        taxAmount: { toNumber: () => 27 },
+        totalAmount: { toNumber: () => 325 },
+      }]),
+    },
     domainEvent: { create: eventCreate },
   };
   const transaction = vi.fn(async (callback, options) => {
@@ -157,14 +172,19 @@ describe('SalesReturnRequestService', () => {
     expect(result.status).toBe('APPROVED');
     expect(ctx.returnUpdateMany).toHaveBeenCalledWith({
       where: { id: 'RETURN_1', shopId: 'SHOP_A', status: 'REQUESTED' },
-      data: expect.objectContaining({ status: 'APPROVED', acceptedAt: expect.any(Date) }),
+      data: expect.objectContaining({ status: 'APPROVED', acceptedAt: expect.any(Date), totalAmount: 108 }),
     });
     expect(ctx.eventCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         eventName: 'ORDER_RETURN_APPROVED',
         payload: expect.objectContaining({
           eventVersion: 1, shopId: 'SHOP_A', salesReturnId: 'RETURN_1',
-          approvedBy: 'USER_A', lines: [{ orderItemId: 'ITEM_1', quantity: 1 }],
+          approvedBy: 'USER_A', totalAmount: '108',
+          lines: [expect.objectContaining({
+            orderItemId: 'ITEM_1', quantity: 1, unitPrice: '100',
+            discountAmount: '1', subtotalAmount: '99', taxCode: 'VAT9',
+            taxRate: '0.09', taxAmount: '9', totalAmount: '108',
+          })],
         }),
       }),
     }));
