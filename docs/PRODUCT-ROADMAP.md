@@ -1140,3 +1140,68 @@ The membership row, not Host and not the user's first association, must authoriz
 7. Retire implicit relation and global role-based tenant authorization only after usage inventory and compatibility gates pass.
 
 **Decision status:** explicit `ShopMembership` is the recommended architecture direction; exact tenant-role representation, status transition rules, owner-role mapping, platform-admin capability model and backfill defaults remain unapproved. No Prisma model, migration, application code or test was changed in this step. Phase 00 remains open and production multi-tenant onboarding remains blocked until the P0 acceptance evidence exists.
+
+
+### 11.30 ShopMembership impact inventory — identity, roles, ownership and UI guards
+
+Audit baseline: `019559bc46db9c6b4a2cbc9ead02e470cb4886ad`. This pass directly inspected the current branch versions of the Prisma User/Session/Shop schema, core context and tRPC policy, core RBAC matrix, auth module procedures/services, root router, middleware, routeGuard, StaffGate and session bootstrap. This is an initial dependency inventory, not a claim that every repository call site has been exhaustively enumerated. No runtime code, schema, migration or test was changed.
+
+#### A) Identity and tenant association dependencies
+
+| Surface | Current dependency | Required migration impact |
+|---|---|---|
+| Prisma `User.shops` | Implicit many-to-many relation, queried by context with `take: 1` | Replace reads with exact active ShopMembership lookup; preserve old join pairs during staged migration |
+| `createContext` | Resolves Host → Shop, then assigns Host Shop ID to user without membership validation; if no Shop, falls back to first `user.shops` row | Separate requested Shop from authorized membership; remove arbitrary first-shop fallback; deny protected access when exact membership is absent |
+| `ContextUser.shopId` | Single nullable active-shop value consumed by existing routers/services | Keep as a derived, trusted request-context value during compatibility; never accept it from client input |
+| `ContextUser.role` | Global `User.role` copied into every request context | Introduce a tenant-effective role/permission result derived from the active membership; preserve a distinct platform capability context |
+| `User.warehouseIds` | Global string array copied into ContextUser and JWT; auth RBAC uses it for warehouse scope | Must become tenant-aware or be validated against the active Shop and warehouse ownership; do not copy one Shop's warehouse grants into another Shop |
+| `User.sections` / `sectionsManaged` | Global per-user operational section assignment fields | Audit every section gate and move/derive these assignments at the tenant membership or tenant-role layer; never treat global assignment as cross-shop authority |
+| `User.active` | Global account active flag checked by login | Keep as account-level disable switch; membership status remains a separate per-Shop lifecycle |
+| `Session` | Session belongs to User, not a Shop; token contains global role/warehouse claims | Continue authenticating the person at session level, but resolve tenant membership and effective permissions from current database state on each request; stale role claims must not authorize a Shop |
+| `Shop.ownerId` | Separate required owner→User relation; not the same relation as implicit `User.shops` | Reconcile owners explicitly; ensure owner membership invariant and atomic ownership transfer; do not assume ownerId already creates a membership row |
+
+#### B) Role and permission dependencies
+
+1. Prisma `SystemRole` is global and currently contains: `INVENTORY_MANAGER`, `ADMIN`, `MANAGER`, `CASHIER`, `WAITER`, `KITCHEN`, `SUPPORT`, `SUPER_ADMIN`, `CUSTOMER`.
+2. Prisma `Permission` currently contains inventory permissions, `ORDERS_CREATE`, `ROLES_ASSIGN`, generic `READ/WRITE/DELETE/MANAGE_USERS`, payment permissions, financial-account permissions and `ALL_PERMISSIONS`.
+3. `packages/core/src/rbac.ts` is the actual shared role→permission matrix. `ADMIN` and `SUPER_ADMIN` both receive `ALL_PERMISSIONS`; the remaining roles receive static global permission sets. `scopedProcedure(scope)` maps a string scope to Permission and evaluates this global role matrix.
+4. `modules/auth/src/domain/roles.ts` re-exports the core matrix. `modules/auth/src/services/RBACService.ts` uses it for permission checks and has a separate role hierarchy for impersonation.
+5. Auth module `protectedProcedure(permission, scopeGetter)` applies the same global role permissions plus a warehouse check. Its `GLOBAL_SCOPE_ROLES` set currently exempts `SUPER_ADMIN` and `MANAGER` from the warehouse-ID check. This is a warehouse-scope shortcut, not a sufficient platform-admin or tenant-membership policy.
+6. `authRouter.login` and `authRouter.me` expose the global role; session creation signs the global role and warehouse IDs into the token. `impersonate` checks the global role hierarchy, creates a session for the target user and records an audit event. These flows need an explicit design for selected Shop and actor/target tenant context; do not let a global role claim substitute for membership.
+7. The client route guard uses the global role to decide which staff surfaces to display. This is navigation/UX only and must remain subordinate to server-side membership and permission checks.
+
+#### C) Owner and platform-admin implications
+
+- Current `Shop.ownerId` is a required foreign key to User, while `User.shops` is a separate implicit many-to-many association. Therefore ownership and membership are distinct schema relationships today.
+- The migration must inventory every Shop owner and compare the owner to the implicit membership pairs. Missing owner pairs must be reported and resolved deliberately.
+- Proposed invariant for the target design: each Shop has exactly one designated owner at the Shop model level, and that person has an active owner-capable ShopMembership for that same Shop. Ownership transfer must update ownership and membership role atomically and preserve an audit record.
+- Do not infer platform-admin status from `ADMIN` or `SUPER_ADMIN` alone. The global enum and current `ALL_PERMISSIONS` mapping are too broad to safely define cross-tenant access. Platform operations require a separate explicit capability and audited target-Shop selection.
+- Decide whether impersonation is user-wide or Shop-scoped. A Shop-scoped impersonation must record actor, target user, target Shop, reason, expiry and the effective permission boundary; it must not silently inherit the actor's cross-Shop access.
+
+#### D) UI and middleware findings
+
+1. `useSession` writes `aram_role` to a JavaScript-managed cookie from the session user's global role. The cookie is not HttpOnly and is client-controlled.
+2. `middleware.ts` reads this cookie to gate route navigation; it does not validate the JWT or ShopMembership. A forged cookie can influence the edge redirect decision, but must never grant API/data access.
+3. `StaffGate` performs a second client-side check using the validated session user's global role. It is still a UI gate, not a security boundary.
+4. `routeGuard.ts` has hard-coded global-role allowlists for dashboard, admin, accounting, POS, kitchen, inventory, shifts and staff. When tenant roles are introduced, this mapping must use a safe, server-hydrated tenant capability projection or remain a coarse UX-only role grouping; it must not become the source of authorization.
+5. `middleware.ts` matcher currently lists dashboard/admin/POS/kitchen/inventory/shifts/staff. Accounting appears in routeGuard but is not included in the middleware matcher in the inspected file; preserve this as a separate route-coverage issue rather than assuming the new membership model fixes it.
+
+#### E) Decisions required before schema implementation
+
+1. **Tenant role representation:** choose between a constrained tenant-role enum, tenant RoleDefinition + membership assignment, or permission grants. The global SystemRole enum should not be copied blindly into every tenant. Evaluate whether custom roles are an MVP requirement or a later capability.
+2. **Permission precedence:** define the exact rule for membership role, explicit grants/denials, branch/warehouse scope and platform capability. Prefer deny-by-default; no implicit union with global User.role.
+3. **Warehouse/section grants:** decide whether to create membership-scoped assignment tables or derive them from role and branch configuration. Existing global User.warehouseIds/sections cannot be assumed tenant-safe.
+4. **Owner lifecycle:** define owner membership creation, transfer, suspension, deletion protection and last-owner invariants.
+5. **Platform operations:** define a separate capability model, approval/reason requirements and immutable audit schema.
+6. **Session semantics:** decide how active Shop is selected for multi-Shop users (trusted host first, explicit switch only with an active membership), how switching is recorded, and how role/membership changes invalidate or refresh cached claims.
+7. **Customer/staff separation:** CUSTOMER registration must not create staff membership; customer access remains tied to verified customer/order ownership.
+8. **Compatibility:** specify how old APIs that expect one `user.role`, `shopId`, `warehouseIds` and `sections` will receive a tenant-effective projection during a staged transition.
+
+#### F) Recommended next audit and implementation gates
+
+- Continue a file-by-file call-site inventory for direct reads of `ctx.user.role`, `ctx.user.shopId`, `ctx.user.warehouseIds`, `ctx.user.sections`, `ctx.user.sectionsManaged`, `prisma.user.*`, `user.shops` and `shop.ownerId`. The GitHub code-search index did not return usable matches for the branch-specific queries in this pass, so this inventory is intentionally limited to directly fetched files and previously documented router audits.
+- Fetch and inspect all role-sensitive procedures and section/warehouse gates in the ARAM router, inventory, purchasing, CRM, delivery, analytics, finance, payments and staff management before freezing the compatibility adapter.
+- Add a read-only pre-migration report for: implicit User↔Shop pair counts, Shop owners missing a pair, users linked to multiple Shops, role distribution, warehouse IDs not belonging to a user's Shop, and section assignments. Report exceptions; do not auto-correct them.
+- Only after decisions are approved, write the schema/migration plan and populated-database fixture. Then implement exact membership enforcement and failing-before/passing-after tests.
+
+**Impact assessment:** the change is broader than replacing `user.shops` with a join model. It affects global role semantics, warehouse and section scope, session claims, impersonation, owner lifecycle and client route guards. Therefore the next work remains design/impact inventory, not a blind Prisma migration. Phase 00 remains open; no implementation is approved by this audit section.
