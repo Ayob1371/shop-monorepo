@@ -236,6 +236,28 @@ export const financeRouter = router({
       } catch (error) { mapFinanceError(error); }
     }),
 
+
+  getBranchSalesComparison: scopedProcedure('finance:accounts:read')
+    .input(z.object({
+      dateFrom: z.date(),
+      dateTo: z.date(),
+      branchIds: z.array(z.string().trim().min(1).max(128)).min(2).max(20),
+    }).superRefine((input, ctx) => {
+      if (input.dateFrom > input.dateTo) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'تاریخ شروع نباید بعد از تاریخ پایان باشد.', path: ['dateFrom'] });
+      }
+      if (new Set(input.branchIds).size !== input.branchIds.length) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'انتخاب شعبه تکراری مجاز نیست.', path: ['branchIds'] });
+      }
+    }))
+    .query(async ({ ctx, input }) => {
+      try {
+        return await financeService.getBranchSalesComparison(
+          requireShopId(ctx.user.shopId), input.dateFrom, input.dateTo, input.branchIds,
+        );
+      } catch (error) { mapFinanceError(error); }
+    }),
+
   getTrialBalance: scopedProcedure('finance:accounts:read')
     .input(z.object({ branchId: z.string().trim().min(1).max(128).optional() }).optional())
     .query(async ({ ctx, input }) => financeService.getTrialBalance(requireShopId(ctx.user.shopId), input?.branchId)),

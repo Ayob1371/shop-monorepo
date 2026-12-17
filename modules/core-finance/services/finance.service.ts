@@ -561,6 +561,99 @@ export class FinanceService {
     };
   }
 
+
+  async getBranchSalesComparison(shopId: string, dateFrom: Date, dateTo: Date, branchIds: string[]) {
+    if (!Number.isFinite(dateFrom.getTime()) || !Number.isFinite(dateTo.getTime()) || dateFrom > dateTo) {
+      throw new DomainError('A valid sales report date range is required.', 'INVALID_SALES_REPORT_DATE_RANGE');
+    }
+    if (branchIds.length < 2 || branchIds.length > 20 || new Set(branchIds).size !== branchIds.length ||
+        branchIds.some(id => typeof id !== 'string' || id.trim().length === 0)) {
+      throw new DomainError('Select between 2 and 20 distinct branches.', 'INVALID_BRANCH_COMPARISON_SELECTION');
+    }
+
+    const branches = await this.prisma.branch.findMany({
+      where: { shopId, id: { in: branchIds } },
+      select: { id: true, code: true, name: true },
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+    });
+    if (branches.length !== branchIds.length) {
+      throw new DomainError('One or more selected branches were not found in this shop.', 'BRANCH_NOT_FOUND');
+    }
+
+    const roles = ['SALES_REVENUE', 'SALES_DISCOUNTS', 'SALES_RETURNS', 'TAX_PAYABLE'] as const;
+    const mappings = await this.prisma.shopAccountingAccountMapping.findMany({
+      where: { shopId, role: { in: [...roles] } },
+      include: {
+        chartOfAccount: {
+          select: {
+            id: true, type: true, isActive: true, allowPosting: true, archivedAt: true,
+            ledgerEntries: {
+              where: {
+                voucher: {
+                  shopId, branchId: { in: branchIds }, status: { in: ['POSTED', 'REVERSED'] },
+                  amountUnit: { not: null }, date: { gte: dateFrom, lte: dateTo },
+                },
+              },
+              select: { debit: true, credit: true, voucher: { select: { branchId: true } } },
+            },
+          },
+        },
+      },
+    });
+
+    const byRole = new Map(mappings.map(mapping => [mapping.role, mapping]));
+    const expectedTypes: Record<(typeof roles)[number], string> = {
+      SALES_REVENUE: 'REVENUE', SALES_DISCOUNTS: 'REVENUE',
+      SALES_RETURNS: 'REVENUE', TAX_PAYABLE: 'LIABILITY',
+    };
+    const totals = new Map<string, Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>>();
+    for (const role of roles) {
+      const mapping = byRole.get(role);
+      if (!mapping) {
+        if (role === 'SALES_REVENUE') {
+          throw new DomainError('Sales revenue account mapping is required for this report.', 'ACCOUNTING_MAPPING_MISSING');
+        }
+        continue;
+      }
+      const account = mapping.chartOfAccount;
+      if (!account || !account.isActive || !account.allowPosting || account.archivedAt !== null ||
+          account.type !== expectedTypes[role]) {
+        throw new DomainError(`Sales report account mapping is invalid for role: ${role}.`, 'ACCOUNTING_MAPPING_STALE');
+      }
+      if ([...totals.values()].some(branchTotals => branchTotals.has(account.id))) {
+        throw new DomainError('Sales report roles must use separate ledger accounts.', 'SALES_REPORT_MAPPING_COLLISION');
+      }
+      const perBranch = new Map<string, { debit: Prisma.Decimal; credit: Prisma.Decimal }>();
+      for (const entry of account.ledgerEntries) {
+        const branchId = entry.voucher.branchId;
+        if (!branchId || !branchIds.includes(branchId)) continue;
+        const current = perBranch.get(branchId) ?? { debit: new Prisma.Decimal(0), credit: new Prisma.Decimal(0) };
+        current.debit = current.debit.plus(entry.debit);
+        current.credit = current.credit.plus(entry.credit);
+        perBranch.set(branchId, current);
+      }
+      totals.set(account.id, perBranch);
+    }
+
+    return branches.map(branch => {
+      const amountFor = (role: (typeof roles)[number], side: 'debit' | 'credit') => {
+        const mapping = byRole.get(role);
+        if (!mapping) return new Prisma.Decimal(0);
+        return totals.get(mapping.chartOfAccount.id)?.get(branch.id)?.[side] ?? new Prisma.Decimal(0);
+      };
+      const grossSales = amountFor('SALES_REVENUE', 'credit').minus(amountFor('SALES_REVENUE', 'debit'));
+      const discounts = amountFor('SALES_DISCOUNTS', 'debit').minus(amountFor('SALES_DISCOUNTS', 'credit'));
+      const returns = amountFor('SALES_RETURNS', 'debit').minus(amountFor('SALES_RETURNS', 'credit'));
+      const tax = amountFor('TAX_PAYABLE', 'credit').minus(amountFor('TAX_PAYABLE', 'debit'));
+      return {
+        branchId: branch.id, branchCode: branch.code, branchName: branch.name,
+        grossSales: grossSales.toNumber(), discounts: discounts.toNumber(),
+        returns: returns.toNumber(), netSales: grossSales.minus(discounts).minus(returns).toNumber(),
+        tax: tax.toNumber(),
+      };
+    });
+  }
+
   async getTrialBalance(shopId: string, branchId?: string): Promise<Array<{ accountCode: string; accountName: string; accountType: string; balance: number }>> {
     // Only denomination-verified vouchers are included; legacy NULL rows stay quarantined.
     // سند اصلی پس از برگشت وضعیت REVERSED می‌گیرد، اما همچنان باید در دفترکل بماند؛
