@@ -5566,3 +5566,209 @@ Prisma و SQL در source برای PaymentAttempt → Payment، PaymentAllocatio
 **گام بعدی 11.63:** P0 evidence intake & owner decision package — آماده‌سازی قالب تحویل امن evidence واقعی، ثبت run manifest و review خروجی queryها؛ سپس تبدیل هر ADR از OPEN به تصمیم مستند. تا زمان دریافت evidence و تصویب مالک، هیچ DDL یا backfill اجرا نمی‌شود.
 
 **محدودهٔ تغییر 11.62:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.63 — P0 evidence intake & owner decision package
+
+**هدف:** تعریف یک مسیر امن، تکرارپذیر و قابل ممیزی برای دریافت خروجی‌های read-only مرحلهٔ 11.61، اعتبارسنجی آن‌ها در برابر source matrix مرحلهٔ 11.60، و آماده‌کردن شش ADR مرحلهٔ 11.62 برای تصمیم‌گیری صاحبان دامنه. این مرحله صرفاً intake و review است؛ اجرای query روی دیتابیس واقعی، تغییر schema یا تصمیم‌گیری به‌جای owner انجام نمی‌شود.
+
+**وضعیت:** `INTAKE CONTRACT READY / LIVE EVIDENCE NOT RECEIVED / ADR APPROVAL PENDING`
+
+- آخرین source baseline این مرحله، branch `docs/accounting-phase-1-audit` و commit ثبت‌شده در PR است؛ هنگام هر intake باید SHA دقیق همان لحظه در manifest درج شود.
+- CI شمارهٔ 525 برای commit `af1fc02e43690beba61200c3b5a02a7decdaa34c` موفق شده است؛ این فقط نتیجهٔ workflow همان commit است و evidence دیتابیس محسوب نمی‌شود.
+- در این مرحله هیچ snapshot، catalog export، migration history واقعی، نام owner یا sign-off دریافت نشده است.
+- هیچ دادهٔ واقعی یا فرضی در این سند ساخته نشده است؛ نمونه‌های زیر قالب خالی‌اند.
+
+#### 11.63.1 — مرزهای intake و مسیرهای مجاز
+
+**روش‌های قابل قبول دریافت:**
+1. خروجی ساختاریافته و redacted queryهای 11.61 از snapshot ایزوله و read-only.
+2. manifest اجرای query و checksum مستقل هر artifact.
+3. پاسخ رسمی owner برای هر ADR، شامل گزینهٔ انتخاب‌شده، دلیل، محدودیت‌ها و تأییدکننده.
+4. گزارش review فنی با ارجاع به artifact ID و query ID، نه کپی دادهٔ خام حساس در متن PR.
+
+**موارد غیرقابل قبول:**
+- اتصال مستقیم و بدون هماهنگی به production یا درخواست password/connection string در چت یا PR.
+- فایل کامل backup دارای اطلاعات مشتری، رمزها، tokenها، دادهٔ کارت یا اطلاعات شخصی غیرضروری.
+- screenshot بدون query ID، snapshot ID، زمان، scope و مشخصات اجرا.
+- خروجی query که خطا/timeout/permission denial آن حذف شده یا به‌عنوان نتیجهٔ صفر ثبت شده باشد.
+- ادعای «production verified» بر پایهٔ clean CI replay یا Prisma schema به‌تنهایی.
+- استفاده از دادهٔ نمونه، staging یا یک Shop به‌جای snapshot مورد تأیید برای نتیجه‌گیری دربارهٔ تمام tenantها.
+
+**حداقل‌سازی داده:** تا جای ممکن فقط aggregate count، constraint definition، ordered column tuple، index definition/status، extension name/version و migration metadata دریافت شود. شناسه‌های شخصی، ایمیل، تلفن، نام مشتری/تأمین‌کننده، شرح سند، مبلغ و محتوای آزاد نباید وارد artifact شوند مگر ضرورت مشخص، مجوز مالک داده و روش redaction ثبت شده باشد. برای نمونه‌های conflict از pseudonymous stable key استفاده شود؛ mapping واقعی جدا از evidence package و نزد مالک داده باقی بماند.
+
+#### 11.63.2 — ساختار بستهٔ شواهد
+
+هر اجرای مستقل باید یک پوشه/بسته با شناسهٔ غیرقابل‌تکرار داشته باشد. نام پیشنهادی:
+`P0-EVIDENCE-<environment-alias>-<UTC-date>-<run-id>/`
+
+فایل‌های مورد انتظار:
+
+| Artifact | محتوا | الزامی |
+|---|---|---|
+| `00-run-manifest.json` | هویت snapshot، commit/schema/migration hashes، اجراکننده و محدودیت‌ها | بله |
+| `01-query-registry.json` | query ID، version، SQL hash، start/end، status و row count | بله |
+| `02-catalog-constraints.json` | FK/unique/check/exclusion و validated state | بله |
+| `03-catalog-fk-columns.json` | ordered child/parent columns و actions | بله |
+| `04-catalog-indexes.json` | index definition، valid/ready، predicate و uniqueness | بله |
+| `05-catalog-extensions.json` | extension name/version/schema | بله |
+| `06-migration-history-redacted.json` | migration name/checksum/timestamps/rolled-back/finished state بدون secrets | بله |
+| `07-source-migration-manifest.json` | 24 migration directory و source checksum از commit معین | بله |
+| `08-reconciliation-report.json` | source/live classification و unresolved items | بله |
+| `09-artifact-checksums.txt` | SHA-256 تمام فایل‌های تحویلی | بله |
+| `10-owner-decisions.json` | تصمیم و approval برای ADRها | تا مرحلهٔ approval |
+| `11-review-log.md` | نتیجهٔ بازبینی و ارجاع به artifactها | بله |
+
+فایل‌های خارج از scope، dump کامل دیتابیس، log دارای secret یا raw customer rows نباید به این بسته اضافه شوند.
+
+#### 11.63.3 — قالب Run Manifest
+
+قالب الزامی با مقادیر واقعی در زمان اجرا تکمیل شود؛ مقدار نامعلوم باید `UNKNOWN` باشد، نه مقدار حدسی:
+
+```json
+{
+  "manifest_version": "tenant-p0-evidence/1.0.0",
+  "run_id": "REPLACE_WITH_UNIQUE_RUN_ID",
+  "environment_alias": "REDACTED_ENVIRONMENT_LABEL",
+  "snapshot_id": "REQUIRED_SNAPSHOT_IDENTIFIER",
+  "snapshot_created_at_utc": "REQUIRED_ISO8601_TIMESTAMP",
+  "restored_at_utc": "REQUIRED_ISO8601_TIMESTAMP",
+  "database_name_alias": "REDACTED_DATABASE_ALIAS",
+  "postgres_version": "REQUIRED_EXACT_VERSION",
+  "schema_scope": ["public"],
+  "transaction_mode": "REPEATABLE READ READ ONLY",
+  "database_role": "READ_ONLY_AUDIT_ROLE",
+  "repository": "Ayob1371/shop-monorepo",
+  "branch": "docs/accounting-phase-1-audit",
+  "commit_sha": "EXACT_SOURCE_COMMIT",
+  "schema_blob_sha": "EXACT_SCHEMA_BLOB",
+  "migration_set_hash": "SHA256_OF_SORTED_MIGRATION_MANIFEST",
+  "query_bundle_version": "tenant-p0-diagnostics/1.0.0",
+  "operator_alias": "APPROVED_OPERATOR_ALIAS",
+  "approval_reference": "CHANGE_OR_ACCESS_APPROVAL_ID",
+  "started_at_utc": "REQUIRED_ISO8601_TIMESTAMP",
+  "completed_at_utc": "REQUIRED_ISO8601_TIMESTAMP",
+  "limitations": [],
+  "redaction_profile": "P0-MINIMUM-NECESSARY/1.0",
+  "artifact_hash_algorithm": "SHA-256"
+}
+```
+
+این قالب فقط نمونهٔ ساختاری است؛ placeholderها evidence محسوب نمی‌شوند. هر تغییر در snapshot، source commit، query bundle یا schema scope یک run مستقل می‌سازد و نتایج runهای متفاوت نباید بدون reconciliation ادغام شوند.
+
+#### 11.63.4 — ثبت وضعیت هر Query
+
+برای هر Query ID از 11.59/11.61 یک رکورد مستقل با فیلدهای زیر لازم است:
+
+- `query_id` و `query_bundle_version`
+- `sql_sha256` و نسخهٔ پارامترهای مجاز (بدون secret)
+- `started_at_utc` و `completed_at_utc`
+- `execution_status`: یکی از `SUCCESS`, `FAILED`, `TIMED_OUT`, `PERMISSION_DENIED`, `NOT_RUN`, `BLOCKED`
+- `row_count` فقط در صورت اجرای موفق؛ در غیر این صورت null
+- `result_sha256` فقط برای خروجی canonical موفق
+- `scope_complete` و توضیح هر محدودیت
+- `error_class` بدون query text حساس یا credential
+- `review_status`: `PENDING`, `ACCEPTED`, `REJECTED`, `NEEDS_RERUN`
+
+**قواعد:** `FAILED`, `TIMED_OUT`, `PERMISSION_DENIED`, `NOT_RUN` و `BLOCKED` هرگز معادل count=0 نیستند. خروجی ناقص یا scope ناقص نمی‌تواند برای صدور `LIVE_CONFIRMED` استفاده شود. query موفق با zero rows تنها وقتی «صفر مورد» معنا دارد که query، scope و snapshot به‌طور مستقل تأیید شده باشند.
+
+#### 11.63.5 — پروتکل بررسی و پذیرش بسته
+
+بازبینی به ترتیب زیر انجام شود:
+
+1. **Identity check:** run_id یکتا، snapshot ID و زمان‌ها، PostgreSQL version، source SHA، schema blob و migration hash کامل باشند.
+2. **Access check:** نقش read-only و scope فقط خواندنی ثبت شده باشد؛ وجود write/DDL privilege یا نامشخص‌بودن privilege موجب رد بسته است.
+3. **Integrity check:** SHA-256 فایل‌ها مجدداً محاسبه و با manifest تطبیق داده شود؛ فایل ناقص یا تغییرکرده قرنطینه شود.
+4. **Coverage check:** تمام queryهای لازم برای حوزهٔ مورد بررسی status روشن داشته باشند؛ queryهای prerequisite مانند CAT-001/002 قبل از تفسیر CAT-003/004/005 پذیرفته شوند.
+5. **Catalog semantics check:** ترتیب ستون‌های FK، referenced tuple، delete/update action، validated state، index valid/ready و exclusion predicate دقیقاً بررسی شود؛ تشابه نام constraint به‌تنهایی کافی نیست.
+6. **Migration history check:** source migration manifest با `_prisma_migrations` همان snapshot تطبیق داده شود؛ failed/rolled-back/incomplete و checksum mismatch جداگانه ثبت شوند.
+7. **Source/live reconciliation:** نتیجه برای هر relation به یکی از وضعیت‌های 11.61.8 نگاشت شود؛ هر mismatch دارای query ID و artifact reference باشد.
+8. **Domain review:** owner مربوطه فقط findingهای حوزهٔ خودش و اثر کسب‌وکار را تأیید کند؛ reviewer فنی حق ندارد تصمیم مالکیت داده را به‌جای owner اتخاذ کند.
+9. **Decision review:** گزینه‌های ADR و پیامدهای عملیاتی، مالی، امنیتی، lock و rollback مرور و تصمیم/مخالفت ثبت شود.
+10. **Gate decision:** فقط پس از تکمیل evidence و امضاهای لازم، وضعیت ADR ارتقا یابد.
+
+**شرایط رد intake:** checksum mismatch، manifest ناقص، source SHA نامعلوم، scope ناقص، خروجی غیرقابل‌تکرار، نبود query status، raw PII/secret، نبود snapshot provenance یا تناقض حل‌نشده در migration history. بستهٔ ردشده حذف نمی‌شود؛ با وضعیت `REJECTED` و reason code نگهداری و نسخهٔ اصلاحی با run_id جدید دریافت می‌شود.
+
+#### 11.63.6 — قالب تصمیم Owner برای هر ADR
+
+برای هر یک از شش ADR مرحلهٔ 11.62 یک تصمیم مستقل ثبت شود:
+
+| Field | مقدار مورد انتظار |
+|---|---|
+| `adr_id` | یکی از شش ADR ثبت‌شده در 11.62 |
+| `decision_status` | `OPEN`, `APPROVED`, `REJECTED`, `DEFERRED`, `NEEDS_EVIDENCE` |
+| `domain_owner_role` | نقش و هویت تأییدشدهٔ owner |
+| `technical_approver_role` | DB/platform یا reviewer مسئول |
+| `security_approval` | در موارد tenant isolation و دسترسی |
+| `selected_option` | A/B/C یا گزینهٔ جدید مستند |
+| `rejected_options_and_reason` | دلیل رد گزینه‌های دیگر |
+| `evidence_run_ids` | runهای پشتیبان تصمیم |
+| `known_exceptions` | exceptionهای پذیرفته‌شده و expiry/review date |
+| `implementation_scope` | مدل/constraint/service/test دقیقاً در محدوده |
+| `rollback_or_forward_fix` | روش بازیابی و trigger توقف |
+| `approved_at_utc` | زمان ثبت approval |
+| `approval_reference` | شناسهٔ رسمی تصمیم/تغییر |
+
+Approval شفاهی یا عبارت کلی «موافقم» بدون ADR ID، scope و approver قابل استناد برای اجرای migration نیست. تصمیم می‌تواند فقط بخشی از یک حوزه را پوشش دهد؛ در این حالت بخش‌های دیگر همچنان OPEN/BLOCKED می‌مانند.
+
+#### 11.63.7 — نگاشت Evidence و Owner به شش حوزه
+
+| حوزه / ADR | Evidence لازم | Owner تصمیم دامنه | Gate تا دریافت |
+|---|---|---|---|
+| Stock / `ADR-P0-STK-001` | STK-001، CAT-003/004/005، CMP-001 | Inventory / Product Owner | BLOCKED |
+| LedgerEntry / `ADR-P0-LED-001` | LED-001، CAT-003/004/005، MIG-001/002/003 | Accounting / Finance Owner | BLOCKED |
+| PurchaseInvoice / `ADR-P0-INV-001` | INV-001، CAT-003/004/005، MIG-001/002/003 | Purchasing + Finance Owner | BLOCKED |
+| Order / `ADR-P0-ORD-001` | ORD-001/002، CAT-003/004/005، MIG-003 | Orders / Product Owner | BLOCKED |
+| Reservation / `ADR-P0-RES-001` | RES-001، RES-002 پس از رفع prerequisite، CAT-003/004/005/006 | Reservation / Product Owner | BLOCKED |
+| Payments / `ADR-P0-PAY-001` | PAY-001، CAT-003/004/005، MIG-001/002/003 | Finance + Payments Owner | BLOCKED |
+
+نقش‌های جدول عنوان مسئولیت‌اند، نه اشخاص تعیین‌شده. اگر یک فرد چند نقش را برعهده دارد، تضاد منافع و نیاز به reviewer مستقل باید ثبت شود.
+
+#### 11.63.8 — تصمیم‌های اختصاصی که intake باید روشن کند
+
+- **Stock:** تعداد duplicateها، parent tuple coverage، cross-Shop mismatchها، و اینکه grain موجودی واقعاً Shop+Ingredient+Warehouse است یا batch/lot dimension دارد.
+- **LedgerEntry:** تعداد Voucher/Account pairهای هم‌Shop، mismatch و null؛ میزان قابلیت انتساب قطعی؛ policy دفترکل برای رکوردهای unresolved و حفظ immutable history.
+- **PurchaseInvoice:** سهم Supplierهای global/null و tenant-owned، agreement با Warehouse، collision شماره فاکتور و نیاز/عدم نیاز به supplier profile.
+- **Order:** توزیع null در Order.shopId/customerId/shiftId؛ وضعیت Customerهای مشترک؛ Shiftهای فاقد Shop؛ اثر delete action و branchless order.
+- **Reservation:** overlapهای واقعی، tableIdهای تکراری میان Shopها، رزروهای بدون mapping معتبر، extension/operator class موجود و نیاز به مدل Table/Area.
+- **Payments:** موجودی دقیق FKهای ساده و مرکب، duplicate semantic constraints، nullable relationها، mismatchهای داده و تفاوت SQL/Prisma/live catalog.
+
+تا زمان بررسی خروجی واقعی، برای هیچ موردی تعداد، درصد، شدت وقوع یا سلامت production اعلام نمی‌شود.
+
+#### 11.63.9 — حریم خصوصی، نگهداری و ممیزی
+
+- Evidence باید فقط در محل مورد تأیید مالک داده و با دسترسی حداقلی نگهداری شود؛ PR عمومی یا issue tracker محل نگهداری raw evidence نیست.
+- هیچ credential، connection URI، private key، access token یا secret در Git commit، manifest، log یا چت ثبت نشود.
+- raw row data در حالت پیش‌فرض ممنوع است؛ در صورت ضرورت exceptional، approval مستقل، redaction و retention محدود لازم است.
+- برای هر دسترسی به evidence، actor، timestamp، purpose و artifact ID ثبت شود.
+- retention و deletion schedule باید توسط Data Owner/Security تعیین شود؛ در این سند مدت نگهداری جعل نمی‌شود.
+- خلاصهٔ قابل commit فقط شامل aggregateهای redacted، hashها، classification، تصمیم و ارجاع غیرحساس به evidence package باشد.
+
+#### 11.63.10 — خروجی‌های مورد انتظار و تعریف Done
+
+**Intake Done:**
+- [ ] manifest کامل و معتبر با snapshot و source commit دقیق دریافت شود.
+- [ ] تمام artifactهای الزامی و checksumها موجود باشند.
+- [ ] query statusها و scope coverage بررسی و پذیرفته شوند.
+- [ ] migration history و catalog با source matrix تطبیق داده شوند.
+- [ ] findings هر شش حوزه با artifact reference ثبت شوند.
+- [ ] موارد conflict/unknown/failed به‌صورت مستقل و بدون تبدیل به صفر گزارش شوند.
+
+**Owner Decision Done:**
+- [ ] owner و approver واقعی هر ADR مشخص باشند.
+- [ ] شش ADR تصمیم مستقل و قابل ردیابی داشته باشند.
+- [ ] گزینهٔ منتخب، دلیل، exceptionها و scope تغییر روشن باشد.
+- [ ] DB/platform و Security approvalهای لازم ثبت شوند.
+- [ ] implementation plan، acceptance tests و rollback/forward-fix برای scope مصوب review شوند.
+
+**Implementation Gate:**
+- هیچ حوزه‌ای با صرف تکمیل intake مجاز به implementation نیست.
+- `APPROVED_FOR_IMPLEMENTATION` فقط با evidence پذیرفته‌شده، owner sign-off، technical approval و scope دقیق صادر می‌شود.
+- approval یک ADR به پنج ADR دیگر یا به کل پروژه تعمیم داده نمی‌شود.
+- اجرای تغییر همچنان نیازمند مجوز صریح کاربر در روند توسعهٔ این مخزن است.
+
+**نتیجهٔ 11.63:** قرارداد intake، قالب manifest، artifact inventory، query status، review protocol، owner decision record و privacy controls تعریف شد. چون evidence واقعی و تصمیم owner هنوز دریافت نشده، همهٔ شش ADR در `OPEN / BLOCKED — LIVE EVIDENCE NOT RECEIVED` باقی می‌مانند. این بخش هیچ مجوزی برای اتصال به production، backfill یا DDL صادر نمی‌کند.
+
+**گام بعدی 11.64:** P0 evidence review matrix & closure criteria — تعریف ماتریس نهایی برای اینکه هر artifact دریافتی به finding، severity، owner، ADR و gate متصل شود و مشخص شود چه شواهدی برای بستن هر blocker لازم است؛ بدون تکرار اجرای queryهای 11.61.
+
+**محدودهٔ تغییر 11.63:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
