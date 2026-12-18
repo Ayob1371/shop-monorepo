@@ -6514,3 +6514,177 @@ Domain Ownerهای موردنیاز: Inventory/Stock، Accounting & Finance/Ledg
 **گام بعدی 11.69:** P0 remediation plan baseline & dependency/rollout sequencing — فقط پس از پذیرش evidence و تصمیم‌های owner؛ اگر ورودی‌ها همچنان نرسیده باشند، به‌روزرسانی blockerها و handoff بدون ساختن plan اجرایی فرضی.
 
 **محدودهٔ تغییر 11.68:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+### 11.69 — P0 remediation plan baseline & dependency/rollout sequencing
+
+**هدف:** تثبیت baseline برنامهٔ اصلاح شش ریسک P0، تعیین وابستگی‌های بین‌دامنه‌ای، تعریف rollout و معیارهای ورود/توقف/بازگشت؛ بدون تبدیل ریسک source-level به نقص زنده، بدون انتخاب ADR به‌جای owner و بدون صدور مجوز اجرا.
+
+**وضعیت واقعی:** PLAN BASELINE TEMPLATE READY / LIVE SCOPE & OWNER DECISIONS NOT VERIFIED / EXECUTION BLOCKED
+
+#### 11.69.1 — ورودی‌ها و محدودیت baseline
+
+- این baseline بر قرارداد evidence مرحلهٔ 11.63، ماتریس review مرحلهٔ 11.64، blocker register مرحلهٔ 11.65، validation gate مرحلهٔ 11.66، triage و ADRهای مرحلهٔ 11.67 و ماتریس owner/approval مرحلهٔ 11.68 متکی است.
+- در این checkpoint، package واقعی evidence، catalog مقصد، migration history محیط هدف، finding زندهٔ پذیرفته‌شده، owner identity یا ADR امضاشده در دسترس نیست.
+- بنابراین برنامهٔ زیر یک **baseline برنامه‌ریزی و ترتیب وابستگی** است؛ نه برآورد قطعی زمان، تعداد رکورد، میزان downtime، ترتیب نهایی migration یا دستور اجرای عملیاتی.
+- شش ریسک همچنان SOURCE_DESIGN_RISK/LIVE UNKNOWN هستند. هیچ affected_count، تعداد رکورد قابل backfill، conflict، orphan یا constraint نامعتبر برای محیط مقصد معلوم نیست.
+- هیچ کد، schema، migration، داده یا دیتابیس در این مرحله تغییر نمی‌کند. همهٔ اقدام‌های write، backfill، quarantine عملیاتی و enforcement تا عبور gateهای 11.68 و مجوز صریح کاربر ممنوع‌اند.
+
+#### 11.69.2 — Baseline یکپارچهٔ شش بستهٔ اصلاح
+
+| بسته | هدف invariant پس از تصمیم و evidence | پیش‌نیازهای غیرقابل‌چشم‌پوشی | وضعیت فعلی |
+|---|---|---|---|
+| RP-STK-001 / Stock | هر Stock فقط به Ingredient و Warehouse مجاز همان Shop متصل باشد؛ tuple و FK مرکب مطابق مدل مالکیت مصوب enforce شوند | STK-001 و CAT-003/004/005/CMP-001؛ بررسی duplicate parent tuple، orphan و cross-Shop؛ ADR-P0-STK-001 | TEMPLATE_ONLY / BLOCKED |
+| RP-LED-001 / LedgerEntry | هر entry به سند و حساب سازگار با tenant مصوب منتسب شود؛ ثبت مالی immutable و قابل تطبیق بماند | LED-001، catalog/migration، null/conflict analysis، تصمیم مالکیت Shop و تأیید Finance؛ ADR-P0-LED-001 | TEMPLATE_ONLY / BLOCKED |
+| RP-INV-001 / PurchaseInvoice | invoice، supplier و warehouse طبق مدل Supplier و مالکیت فاکتور مصوب هم‌راستا باشند؛ uniqueness شماره فاکتور ناخواسته تغییر نکند | INV-001، Supplier/Warehouse evidence، migration history، تصمیم Supplier ownership و سیاست شماره فاکتور؛ ADR-P0-INV-001 | TEMPLATE_ONLY / BLOCKED |
+| RP-ORD-001 / Order | tenant، customer، shift و branch attribution و رفتار guest/detach صریح و امن باشد | ORD-001/002، null/conflict analysis، مسیرهای POS/worker/report، تصمیم Customer/Shift/branch و رفتار referential action؛ ADR-P0-ORD-001 | TEMPLATE_ONLY / BLOCKED |
+| RP-RES-001 / Reservation | رزرو به resource/table متعلق به دامنهٔ درست متصل شود و جلوگیری از overlap با tenant، زمان و status سازگار باشد | RES-001؛ تصمیم مدل Table/Area؛ prerequisite RES-002؛ CAT-003/004/005/006 و بررسی extension/operator class؛ ADR-P0-RES-001 | TEMPLATE_ONLY / BLOCKED |
+| RP-PAY-001 / Payments | رفتار SQL، Prisma و catalog مقصد از نظر tuple، actions و nullable semantics سازگار و بدون FK تکراری باشد | PAY-001، CAT-003/004/005، MIG-001/002/003، migration diff و DB review؛ ADR-P0-PAY-001 | TEMPLATE_ONLY / BLOCKED |
+
+Invariantهای جدول، **هدف پیشنهادی برای بررسی** هستند و تا تصویب ADR، معنای قطعی داده یا قرارداد نهایی سیستم محسوب نمی‌شوند.
+
+#### 11.69.3 — ترتیب وابستگی و مسیر بحرانی
+
+**Gate 0 — Evidence & authority foundation**
+- معرفی رسمی Domain/Data/DB/Security ownerها و reviewer مستقل طبق 11.68.
+- دریافت package از snapshot ایزولهٔ مجاز و read-only؛ پذیرش هویت، provenance، checksum، coverage، catalog semantics و migration history طبق 11.66.
+- ثبت findingهای واقعی با scope و classification و اتصال هر finding به ADR.
+- خروجی لازم: EVIDENCE_ACCEPTED و RECONCILIATION_COMPLETE برای هر دامنهٔ مربوط؛ نبود خروجی یا query failure مانع عبور است.
+
+**Gate 1 — Shared data/tenant contract**
+- تعیین الگوی مشترک ownership، composite key/FK، رفتار nullable و referential actions، index validation، audit و quarantine.
+- تصمیم باید با Shop/Branch/Warehouse invariants موجود و قرارداد دسترسی tenant سازگار باشد.
+- خروجی لازم: تصمیم‌های مشترک مستند، review دیتابیس و امنیت، و فهرست exceptionهای legacy. این gate به‌تنهایی هیچ داده‌ای را تغییر نمی‌دهد.
+
+**Gate 2 — Domain design approvals**
+- Stock: بررسی parent tuple، uniqueness و ارتباط Stock با Ingredient/Warehouse.
+- Ledger و Invoice: ابتدا تعیین مالکیت/انتساب tenant؛ سپس طراحی افزودن ستون یا constraint احتمالی. هیچ shopId از رابطهٔ حدسی یا والد ناسازگار استخراج نمی‌شود.
+- Orders: تعیین semantics سفارش‌های بدون Shop، Customer، Shift و Branch؛ اثر بر POS، worker، گزارش و عملیات detach بررسی شود.
+- Reservation: تصمیم Table/Area و resource ownership قبل از RES-002 و هر تغییر exclusion.
+- Payments: تطبیق SQL/Prisma/live و انتخاب راهبرد parity؛ حذف یا بازسازی constraint فقط با evidence و diff review.
+- خروجی لازم: ADR امضاشده و design review کامل برای هر بسته.
+
+**Gate 3 — Per-domain rollout readiness**
+- تهیهٔ plan مبتنی بر finding واقعی، اندازه‌گیری حجم و skew، duplicate/conflict، lock/performance، ظرفیت backup/restore، deploy compatibility و آزمون‌های قبل/بعد.
+- اجرای dry-run فقط روی snapshot/test clone مجاز؛ خروجی باید candidate، eligible، quarantine و skipped را جدا کند.
+- خروجی لازم: DB/Security/Domain approvals، independent review، rollback یا forward-fix معتبر و مجوز صریح اجرای فنی.
+
+**Gate 4 — Controlled implementation & verification**
+- اجرای مرحله‌ای در محیط غیرتولیدی، بررسی migration diff و آزمون‌های دو-Shop و منفی cross-Shop.
+- هر rollout محیط واقعی نیازمند change window، owner حاضر، monitoring و stop authority است؛ این مرحله در این checkpoint مجاز یا آغاز نشده است.
+- خروجی لازم: نتیجهٔ هر batch، reconciliation پس از تغییر، آزمون invariantها و sign-off مستقل.
+
+**Gate 5 — Contract & closure**
+- حذف مسیر legacy یا constraint موقت فقط پس از اثبات عدم مصرف، سازگاری نسخه‌ها، گذشت observation window و تأیید ownerها.
+- بستن finding فقط با closure evidence، query/تست موفق، migration state روشن و review مستقل؛ clean CI یا صفر شدن یک query منفرد به‌تنهایی closure نیست.
+
+#### 11.69.4 — ماتریس وابستگی بین بسته‌ها
+
+| وابستگی | چرا مهم است | قاعدهٔ برنامه‌ریزی |
+|---|---|---|
+| Evidence/owner foundation → همهٔ بسته‌ها | بدون provenance، scope و authority، طراحی و شمارش قابل اتکا نیست | همهٔ بسته‌ها در حالت BLOCKED می‌مانند |
+| Shared tenant/data contract → Stock, Ledger, Invoice, Order, Reservation, Payments | الگوی مشترک FK، ownership، nullable و audit از تصمیم‌های جزیره‌ای متناقض جلوگیری می‌کند | طراحی نهایی هر دامنه باید با قرارداد مشترک سازگار باشد |
+| Supplier ownership → Invoice | تعیین Shop فاکتور به مدل Supplier و Warehouse وابسته است | تا تصمیم Supplier، shopId/backfill فاکتور ممنوع |
+| Customer/Shift/Branch semantics → Orders | الزام nullable یا تغییر FK می‌تواند سفارش‌های guest/legacy و مسیرهای POS/worker را تحت‌تأثیر قرار دهد | تمام consumerها و detach behavior پیش از enforce بررسی شوند |
+| Table/Area/resource ownership → Reservation | exclusion بر شناسهٔ resource بدون مالکیت روشن، isolation را ثابت نمی‌کند | RES-002 تا تصویب مدل و prerequisite متوقف است |
+| Catalog + migration history → Payments parity | SQL source به‌تنهایی وضعیت واقعی محیط و duplicate semantic FK را نشان نمی‌دهد | ابتدا live reconciliation؛ سپس Prisma diff و تصمیم DB |
+| Ledger/Payments accounting semantics → financial posting integration | سازگاری پرداخت و دفترکل باید از نظر مبلغ، currency، idempotency و ثبت immutable هماهنگ باشد | تغییرات مالی مستقل از قرارداد posting/reconciliation نهایی نشوند |
+
+**نکتهٔ موازی‌سازی:** پس از Gate 0، تحلیل catalog و تهیهٔ draft فنی Payments می‌تواند هم‌زمان با جمع‌آوری تصمیم‌های عملیاتی سایر دامنه‌ها انجام شود؛ اما اجرای migrationها یا enforcement موازی مجاز نیست مگر DB Owner ترتیب قفل‌ها، dependency migration و deploy compatibility را تأیید کند.
+
+#### 11.69.5 — الگوی rollout استاندارد برای هر بسته
+
+| فاز | هدف | معیار ورود | معیار خروج/توقف |
+|---|---|---|---|
+| FREEZE & BASELINE | جلوگیری از تغییر کنترل‌نشده و ثبت baseline | owner، scope، نسخه و change window مشخص | هر تغییر هم‌زمان نامعلوم یا snapshot غیرقابل‌اعتماد → توقف |
+| EXPAND | افزودن ساختار/کد سازگار بدون حذف مسیر قدیمی | ADR و migration design مصوب، backward compatibility review | migration diff ناخواسته، lock بیش از حد یا write path ناسازگار → rollback/forward plan |
+| OBSERVE | سنجش رفتار نسخهٔ جدید بدون enforce مخرب | instrumentation و queryهای read-only معتبر | اختلاف شمارش، خطای tenant یا افت کارایی → توقف و بررسی |
+| DRY-RUN | شبیه‌سازی candidate و اثر اصلاح | snapshot/test clone، query hash و scope کامل | هر candidate مبهم، conflict یا نتیجهٔ غیرقابل تکرار → quarantine/stop |
+| BACKFILL | اصلاح batchهای قابل‌اثبات و مجاز | فقط پس از مجوز صریح، mapping معتبر، idempotency و recovery test | batch mismatch، افزایش conflict، lock/latency یا checksum drift → توقف |
+| QUARANTINE | جدا نگه‌داشتن موارد نامعلوم/متعارض بدون حدس | سیاست نگهداری، دسترسی، audit و owner تصمیم روشن | خطر حذف/افشای داده یا نبود مسیر رسیدگی → توقف و escalation |
+| ENFORCE | اعمال constraint و invariant نهایی | backfill/reconciliation کامل، index آماده، constraint قابل validate، owner/DB/security approval | validation failure یا نقض invariant → عدم فعال‌سازی/forward recovery |
+| CONTRACT | حذف مسیر قدیمی/موقت | همهٔ consumerها مهاجرت کرده‌اند و observation window تأیید شده | consumer ناشناخته یا نسخهٔ ناسازگار → حفظ سازگاری |
+| CLOSE | بستن finding و ثبت نتیجه | تست‌ها، queryها، audit، owner و independent review کامل | هر evidence ناقص → OPEN/BLOCKED باقی بماند |
+
+این جدول ترتیب منطقی است؛ بعضی فازها بسته به نوع constraint یا migration ممکن است تکرار شوند یا ادغام شوند، اما هیچ مرحلهٔ حفاظتی بدون دلیل مصوب حذف نمی‌شود.
+
+#### 11.69.6 — معیارهای کمی و عملیاتی که باید پیش از زمان‌بندی واقعی جمع‌آوری شوند
+
+برای جلوگیری از زمان‌بندی حدسی، قبل از هر برآورد باید موارد زیر با دادهٔ محیط مجاز اندازه‌گیری شوند:
+
+- شمار کل و توزیع رکوردها به تفکیک tenant، null، duplicate، orphan، mismatch و conflict؛ فقط query موفق با scope کامل.
+- تعداد و اندازهٔ جدول، رشد روزانه، نرخ write، skew tenantها و بیشترین batch قابل تحمل.
+- indexهای موجود، اندازهٔ index، validity/readiness، نیاز به ساخت concurrent و محدودیت transaction آن.
+- مدت تخمینی lock و اثر روی query latency، connection pool، replication lag و worker backlog.
+- حجم backup، زمان restore آزموده‌شده، نقطهٔ بازیابی و امکان forward-fix.
+- ترتیب deploy برنامه/worker و schema، سازگاری نسخهٔ قبلی و بعدی، rollback application و migration reversibility.
+- زمان change window و نفرات مسئول monitoring، توقف و تأیید ادامه.
+- معیارهای SLO/alert: خطای FK، خطای tenant mismatch، نرخ deadlock/timeout، latency، queue lag و reconciliation delta.
+
+تا زمانی که این مقادیر جمع‌آوری نشده‌اند، duration، batch size، downtime، تعداد رکورد اصلاحی و تاریخ پایان نباید تخمین قطعی یا commit شود.
+
+#### 11.69.7 — کنترل‌های خاص دادهٔ مالی و موجودی
+
+- LedgerEntry، JournalVoucher، Payment، Refund، Settlement و TreasuryMovement باید با حفظ traceability، idempotency و قواعد immutability اصلاح شوند؛ حذف یا بازنویسی سند ثبت‌شده راهکار پیش‌فرض نیست.
+- هر اصلاح مالی باید با حسابداری دوبل، توازن بدهکار/بستانکار، ارز/واحد مبلغ، دورهٔ مالی، ارتباط پرداخت و تطبیق مانده قبل/بعد سازگار باشد.
+- هر اصلاح موجودی باید movement/audit history، warehouse ownership، recipe deduction و برگشت/لغو سفارش را حفظ کند.
+- رکوردهای فاقد مالکیت اثبات‌شده باید به مسیر exception/quarantine با actor، reason، evidence و زمان ارجاع شوند؛ انتقال خودکار به اولین Shop یا Shop پیش‌فرض ممنوع است.
+- هیچ cascade یا SET NULL نباید به‌طور ناخواسته tenant key، سابقهٔ مالی یا مالکیت را پاک کند؛ رفتار دقیق روی tupleهای واقعی review شود.
+
+#### 11.69.8 — برنامهٔ آزمون و معیار پذیرش
+
+برای هر بسته، test plan باید دست‌کم شامل این گروه‌ها باشد:
+
+1. **Schema/migration:** Prisma validate/generate، migration diff، replay از دیتابیس خالی و ارتقا از snapshot نماینده، catalog tuple/action/index validation.
+2. **Tenant isolation:** دو Shop مستقل، تلاش cross-Shop برای هر FK و API، شناسهٔ والد معتبر ولی متعلق به Shop دیگر، نبود membership و دسترسی غیرمجاز.
+3. **Legacy/null semantics:** guest، nullable parent، رکورد مبهم، orphan، duplicate، detach و عملیات تاریخی؛ نتیجه باید مطابق ADR باشد.
+4. **Concurrency/idempotency:** درخواست هم‌زمان، retry، worker دیررس، batch resume و اجرای مجدد بدون اعمال دوباره.
+5. **Financial/inventory reconciliation:** تراز دفترکل، مبلغ/واحد ارز، گردش پرداخت/Refund/Treasury، مقدار موجودی و movement history قبل/بعد.
+6. **Operational safety:** lock، timeout، deadlock، queue lag، backup/restore و stop/resume.
+7. **Independent review:** بازبینی queryها، fixtureها، پوشش منفی و نتایج توسط reviewer مستقل.
+
+هیچ بسته‌ای با صرفاً سبزشدن unit test یا migration روی دیتابیس خالی بسته نمی‌شود؛ evidence محیط هدف و آزمون ارتقا/رفتار واقعی لازم است.
+
+#### 11.69.9 — وضعیت فعلی، blockerها و خروجی قابل تحویل
+
+| قلم | وضعیت فعلی |
+|---|---|
+| Baseline برنامه و rollout template | READY — DOCUMENTED |
+| Dependency map شش بسته | READY — PROVISIONAL |
+| Evidence package و catalog مقصد | NOT_RECEIVED |
+| Finding زنده و اندازهٔ scope | NOT_VERIFIED / UNKNOWN |
+| Owner identity و ADR sign-off | UNASSIGNED / NOT_RECEIVED |
+| برآورد حجم، lock، batch و downtime | NOT_AVAILABLE |
+| Rollback/restore test محیط هدف | NOT_RUN |
+| Remediation plan اجرایی هر دامنه | BLOCKED — TEMPLATE_ONLY |
+| Implementation authorization | NOT_AUTHORIZED |
+| کد/schema/migration/data change در این مرحله | NONE |
+
+خروجی لازم برای تبدیل template به plan اجرایی:
+- evidence پذیرفته‌شده و findingهای واقعی با scope کامل؛
+- owner و ADR امضاشده برای همان finding؛
+- design و migration diff بازبینی‌شده؛
+- sizing و dry-run روی snapshot/test clone؛
+- batch/idempotency، backup/restore و rollback/forward proof؛
+- acceptance test و monitoring؛
+- DB/Security/Domain approval، review مستقل و مجوز صریح کاربر.
+
+#### 11.69.10 — Definition of Done و گام بعد
+
+- [x] baseline برنامه‌ریزی شش بستهٔ P0 تعریف شد؛ بدون ادعای finding زنده.
+- [x] مسیر بحرانی از evidence/authority تا closure مشخص شد.
+- [x] dependency map بین Stock، Ledger، Invoice، Orders، Reservation و Payments ثبت شد.
+- [x] rollout استاندارد Expand/Observe/Dry-run/Backfill/Quarantine/Enforce/Contract/Close تعریف شد.
+- [x] معیارهای sizing، lock، batch، backup/restore و stop condition مشخص شد.
+- [x] الزامات آزمون tenant، concurrency، مالی و موجودی ثبت شد.
+- [x] وضعیت واقعی نبود evidence، owner و authorization حفظ شد.
+- [ ] evidence واقعی پذیرفته و findingهای scoped ایجاد شوند.
+- [ ] ADR و owner approvals برای هر دامنه تکمیل شوند.
+- [ ] plan اجرایی و sizing هر finding از دادهٔ معتبر استخراج شود.
+- [ ] dry-run، recovery و acceptance tests در محیط مجاز پاس شوند.
+- [ ] مجوز اجرای فنی صریح صادر شود.
+
+**نتیجهٔ 11.69:** baseline وابستگی و rollout برای برنامه‌ریزی آماده است؛ اما چون evidence زنده، owner decision و اندازه‌گیری محیط هدف موجود نیست، تمام شش بسته TEMPLATE_ONLY/BLOCKED هستند و هیچ اجرای اصلاحی آغاز نشده است.
+
+**گام بعدی 11.70:** P0 blocker revalidation & evidence/owner handoff checkpoint — بررسی مجدد دریافت package، معرفی ownerها و وضعیت blockerها؛ اگر ورودی‌ها نرسیده باشند، ثبت دقیق موانع و مسیر handoff بدون ساختن plan یا نتیجهٔ اجرایی فرضی.
+
+**محدودهٔ تغییر 11.69:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
