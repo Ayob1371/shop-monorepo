@@ -6688,3 +6688,135 @@ Invariantهای جدول، **هدف پیشنهادی برای بررسی** هس�
 **گام بعدی 11.70:** P0 blocker revalidation & evidence/owner handoff checkpoint — بررسی مجدد دریافت package، معرفی ownerها و وضعیت blockerها؛ اگر ورودی‌ها نرسیده باشند، ثبت دقیق موانع و مسیر handoff بدون ساختن plan یا نتیجهٔ اجرایی فرضی.
 
 **محدودهٔ تغییر 11.69:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.70 — P0 blocker revalidation & evidence/owner handoff checkpoint
+
+**هدف:** بازاعتبارسنجی blockerهای P0 پس از baseline مرحلهٔ 11.69، بررسی مخزن برای artifactهای واقعی evidence و owner decision، و ثبت handoff قابل‌اجرا؛ بدون تبدیل CI یا مستندات طراحی به مدرک دیتابیس زنده، بدون انتساب مسئولیت به افراد نامشخص و بدون مجوز اجرای اصلاحات.
+
+**وضعیت واقعی:** BLOCKER REVALIDATION COMPLETE / NO ACCEPTED LIVE EVIDENCE OR OWNER DECISIONS / IMPLEMENTATION BLOCKED
+
+#### 11.70.1 — دامنهٔ بررسی و نتیجهٔ intake
+
+- شاخهٔ بررسی‌شده: `docs/accounting-phase-1-audit`؛ head پیش از این checkpoint: `66273f2d536e11d0576a5239435123198660f123`.
+- درخت Git همان SHA به‌صورت recursive بررسی شد: 651 path و پاسخ tree کامل بود؛ artifactهای intake مورد انتظار 11.63 (از جمله run manifest، query registry، catalog exports، migration-history redaction، reconciliation report، checksum manifest و owner decisions) در مسیرهای مخزن یافت نشدند.
+- فایل‌های snapshot در نام برخی تست‌ها/سرویس‌ها یا migrationهای مربوط به snapshotهای عملیاتی سفارش/موجودی، **evidence محیط مقصد نیستند** و به‌عنوان package intake پذیرفته نمی‌شوند.
+- فایل‌های roadmap، ADR، schema، migration، تست و CI فقط شواهد source/repository هستند؛ هیچ‌کدام هویت snapshot مقصد، اجرای query read-only، catalog واقعی، migration history نصب‌شده یا امضای owner را اثبات نمی‌کنند.
+- CI شمارهٔ 532 برای SHA بالا با conclusion=success مشاهده شد. این نتیجه فقط موفقیت workflow همان commit را نشان می‌دهد؛ نه اجرای diagnosticهای P0، نه دسترسی به دیتابیس مقصد، نه صحت catalog زنده و نه approval دامنه‌ای.
+- در ورودی‌های این checkpoint هیچ package دوازده‌فایلی، snapshot manifest، checksum، query result، catalog export، migration history محیط هدف، reconciliation report یا owner decision امضاشده دریافت نشد.
+- **تفسیر مهم:** NOT_RECEIVED یعنی مدرک در ورودی‌های بررسی‌شده موجود/قابل‌پذیرش نیست؛ به معنی نبود constraint، migration، رکورد یا defect در دیتابیس مقصد نیست. برای آن موارد فقط UNKNOWN معتبر است.
+
+#### 11.70.2 — طبقه‌بندی وضعیت‌ها؛ جلوگیری از نتیجه‌گیری نادرست
+
+| وضعیت | معنی عملیاتی | نتیجه‌ای که نباید از آن گرفته شود |
+|---|---|---|
+| NOT_RECEIVED | artifact در ورودی/مخزن مورد بررسی تحویل نشده است | نبود آن قابلیت یا داده در محیط مقصد |
+| NOT_RUN | اجرای query، تست یا review هنوز آغاز نشده است | نتیجهٔ صفر یا موفق |
+| UNKNOWN | وضعیت واقعی با شواهد موجود قابل تعیین نیست | سالم، ناسالم یا صفر بودن |
+| QUERY_FAILED | query اجرا شده اما خطا، timeout یا permission/scope issue داشته است | نبود رکورد یا نبود constraint |
+| REJECTED_INTEGRITY | artifact به‌علت hash mismatch، provenance نامعتبر، دستکاری یا ناسازگاری ساختاری پذیرفته نشده است | استفاده از بخشی از نتایج بدون بررسی مجدد |
+| ACCEPTED_FOR_REVIEW | هویت، provenance، checksum و قالب اولیه تأیید شده؛ بررسی معنایی هنوز لازم است | تأیید finding یا اجازهٔ remediation |
+| RECONCILIATION_COMPLETE | پوشش و مقایسهٔ source/live برای scope مشخص تکمیل شده است | approval مالک یا مجوز اجرا |
+| OWNER_DECISION_PENDING | evidence قابل بررسی است اما تصمیم مسئول دامنه دریافت نشده است | انتخاب خودکار گزینهٔ پیشنهادی |
+
+هر query باید status، scope، زمان، نسخه/hash، تعداد ردیف در صورت موفقیت، محدودیت‌ها و علت failure را جداگانه ثبت کند. Query ناموفق یا ناقص هرگز به شمارش صفر تبدیل نمی‌شود.
+
+#### 11.70.3 — blocker register بازاعتبارسنجی‌شده
+
+| Blocker | وضعیت این checkpoint | مدرک لازم برای رفع | نقش پاسخ‌گو (نام) | شرط رفع blocker | اثر پایین‌دستی |
+|---|---|---|---|---|---|
+| P0-BLK-001 — snapshot/environment | NOT_RECEIVED / UNKNOWN | manifest محیط و snapshot ایزولهٔ مصوب، شناسه و زمان capture، PostgreSQL/version، schema/database scope و محدودیت‌ها | Data Owner + DB/Platform Owner — UNASSIGNED | محیط هدف و snapshot نماینده با provenance قابل‌تأیید مشخص شود | همهٔ queryهای زنده و scope دامنه‌ها متوقف می‌مانند |
+| P0-BLK-002 — read-only access/provenance | NOT_RECEIVED / NOT_RUN | تأیید رسمی مجوز read-only، هویت اجراکننده/نقش، مسیر امن اجرا، audit و تأیید مجازبودن snapshot | Data Owner + Security Reviewer — UNASSIGNED | مجوز و نقش حداقلی read-only تأیید و provenance ثبت شود؛ credential در repo/chat تحویل نشود | اجرای مجاز diagnosticها ممکن نیست |
+| P0-BLK-003 — query execution/results | NOT_RUN; results NOT_RECEIVED | manifest اجرای query bundle نسخه‌دار، hash queryها، وضعیت تک‌تک queryها و خروجی redacted با scope کامل | DB/Platform Owner — UNASSIGNED | queryها روی snapshot مجاز با coverage کامل اجرا شوند؛ failureها جداگانه ثبت شوند | هیچ live finding یا affected_count معتبر نیست |
+| P0-BLK-004 — catalog constraints/FK/index/extensions | NOT_RECEIVED / UNKNOWN | CAT-001 تا CAT-006 شامل constraints، ordered FK columns/actions/validation، index definitions/validity/readiness و extensions/operator classes | DB/Platform Owner — UNASSIGNED | خروجی catalog کامل، provenanceدار و از نظر tuple/action/validation بازبینی شود | Stock، Ledger، Invoice، Order، Reservation و Payments نمی‌توانند به enforcement design برسند |
+| P0-BLK-005 — migration history/checksum | NOT_RECEIVED / UNKNOWN | MIG-001 تا MIG-003، خروجی redacted از migration history نصب‌شده، وضعیت finished/rolled-back/failed و تطبیق checksum با source migration set | DB/Platform Owner — UNASSIGNED | تمام migrationهای source و نصب‌شده به‌صورت دقیق و با exceptionهای روشن reconciled شوند | migration parity، rollout order و وضعیت schema نامطمئن می‌ماند |
+| P0-BLK-006 — source/live reconciliation | BLOCKED_BY_003_004_005 | CMP-001 و reconciliation report با source SHA، schema/migration manifest، query/artifact refs، coverage و classification اختلاف‌ها | Data Owner + DB/Platform Owner + Engineering Reviewer — UNASSIGNED | مقایسهٔ کامل source/live انجام و اختلاف‌ها به findingهای scoped تبدیل شوند | شش بسته فقط SOURCE_DESIGN_RISK/LIVE UNKNOWN باقی می‌مانند |
+| P0-BLK-007 — owner/ADR signoff | NOT_RECEIVED; all six ADRs OPEN/BLOCKED | معرفی رسمی Domain Ownerها و decision record امضاشده برای هر ADR با گزینه، دلیل، scope، استثنا، ریسک و approvals | Product/Project Owner + Domain Owners — UNASSIGNED | owner دارای اختیار معرفی و هر تصمیم با evidence مربوط و approval تخصصی ثبت شود | هیچ طراحی دامنه‌ای نهایی یا مورد تصویب تلقی نمی‌شود |
+| P0-BLK-008 — security/integrity review | NOT_STARTED / NOT_RECEIVED | review provenance، least privilege، redaction/PII، checksum، زنجیرهٔ نگهداری، query safety و استقلال reviewer | Security Reviewer + Independent Reviewer — UNASSIGNED | review مستند و ایرادهای بحرانی بسته یا با exception مصوب ثبت شوند | package ممکن است رد یا در وضعیت BLOCKED بماند؛ پذیرش معنایی مجاز نیست |
+| P0-BLK-009 — domain closure evidence | NOT_RECEIVED / NOT_RUN | closure evidence مختص هر دامنه: queryهای موفق، دو-Shop مثبت/منفی، migration/catalog proof، reconciliation مالی/موجودی، تست concurrency و sign-off | هر Domain Owner + Independent Reviewer — UNASSIGNED | معیارهای 11.64/11.67 و ADR همان دامنه با evidence واقعی پاس شوند | هیچ P0 بسته نمی‌شود و remediation اجرایی آغاز نمی‌گردد |
+
+**قاعدهٔ مالکیت:** نقش‌ها در جدول، نقش پاسخ‌گو هستند نه نام افراد. تمام نام‌ها، جانشین‌ها و حدود اختیار تا زمان معرفی رسمی UNASSIGNED می‌مانند. Engineering Implementer مجاز نیست به‌جای Domain Owner یا DB Owner تصمیم مالکیت داده بگیرد.
+
+#### 11.70.4 — ماتریس پذیرش artifactهای دوازده‌گانه
+
+| فایل مورد انتظار | کنترل پذیرش | نقش تهیه‌کننده/تأییدکننده | وضعیت |
+|---|---|---|---|
+| 00-run-manifest.json | snapshot/environment identity، source SHA، زمان UTC، DB version، read-only role، operator/approval، limitations و query bundle version | DB Owner / Data Owner | NOT_RECEIVED |
+| 01-query-registry.json | شناسه و نسخه/hash هر query، هدف، scope، ستون‌های خروجی و status | DB Owner / Independent Reviewer | NOT_RECEIVED |
+| 02-catalog-constraints.json | نام/نوع constraint، ordered definition، actions، validated state و schema scope | DB Owner | NOT_RECEIVED |
+| 03-catalog-fk-columns.json | ترتیب دقیق ستون‌های child/parent، تطابق tuple، referenced unique key و delete/update actions | DB Owner | NOT_RECEIVED |
+| 04-catalog-indexes.json | definition، uniqueness، validity/readiness، ستون‌ها، predicate و وابستگی | DB Owner | NOT_RECEIVED |
+| 05-catalog-extensions.json | extension/version و operator classهای مورد نیاز، خصوصاً برای exclusion و range semantics | DB Owner | NOT_RECEIVED |
+| 06-migration-history-redacted.json | migrationهای نصب‌شده، checksum، finished/rolled-back/failed و redaction امن | DB Owner / Security Reviewer | NOT_RECEIVED |
+| 07-source-migration-manifest.json | مجموعهٔ source migrationها، ترتیب، checksum و source commit مرتبط | Engineering Reviewer | NOT_RECEIVED |
+| 08-reconciliation-report.json | source/live comparison، query/artifact refs، completeness، discrepancy و finding IDs | Data Owner / DB Owner | NOT_RECEIVED |
+| 09-artifact-checksums.txt | checksum هر فایل، الگوریتم، ابزار/زمان تولید و امکان بازتولید | تهیه‌کننده package / Independent Reviewer | NOT_RECEIVED |
+| 10-owner-decisions.json | شش ADR، owner identity/authority، گزینهٔ انتخابی و ردشده، دلیل، exception، approvals و timestamp | Domain Owners / Product Owner | NOT_RECEIVED |
+| 11-review-log.md | reviewer، زمان، artifact refs، موارد رد/قبول، نقص‌ها، اقدام اصلاحی و نتیجهٔ بازبینی مستقل | Independent Reviewer / Security Reviewer | NOT_RECEIVED |
+
+پذیرش دو مرحله دارد: **اعتبارسنجی اولیهٔ artifact** (identity، provenance، format، checksum، completeness و redaction) و سپس **بازبینی معنایی** (catalog/migration/source reconciliation و review دامنه). تکمیل فایل یا checksum معتبر به‌تنهایی به معنی تأیید محتوای آن نیست. هیچ artifactی صرفاً با CI سبز، وجود در Git، سند roadmap یا migration source پذیرفته نمی‌شود.
+
+#### 11.70.5 — handoff مسئولیت‌ها و خروجی مورد انتظار
+
+| نقش | مسئولیت تحویل/تصمیم | مرز اختیار |
+|---|---|---|
+| Product/Project Owner | معرفی ownerها، حل تعارض بین دامنه‌ها، تأیید scope محصول و صدور/عدم صدور مجوز جداگانهٔ اجرای فنی | جایگزین تأیید تخصصی Finance، DB یا Security نیست |
+| Inventory/Stock Domain Owner | تصمیم ownership و semantics موجودی، Ingredient، Warehouse و اثر بر گردش انبار | بدون catalog و evidence، finding زنده اعلام نمی‌کند |
+| Accounting/Finance Domain Owner | تصمیم Ledger، سند، دوره، توازن، immutability و ارتباط پرداخت/خزانه | تغییر دادهٔ مالی بدون تطبیق و sign-off مجاز نیست |
+| Purchasing/Supplier Domain Owner | تصمیم Supplier identity/ownership و semantics PurchaseInvoice | نمی‌تواند از روی شناسه یا نام مشابه Shop را حدس بزند |
+| Orders/Customer/Shift Domain Owner | تصمیم Customer shared identity، Shift، Branch، guest و detach semantics | nullable legacy را بدون evidence به required تبدیل نمی‌کند |
+| Reservation/Operations Domain Owner | تصمیم Table/Area/resource ownership، overlap و lifecycle رزرو | RES-002 پیش از prerequisite مدل Table/Area جلو نمی‌رود |
+| Payments/Treasury Domain Owner | تصمیم semantics حساب، Payment، Refund، Settlement و parity مالی | CI یا schema source جای reconciliation زنده را نمی‌گیرد |
+| Data Owner | انتخاب snapshot مجاز، provenance، scope و قواعد دسترسی داده | credential یا dump خام/PII را در PR/chat منتشر نمی‌کند |
+| DB/Platform Owner | اجرای queryهای read-only مصوب، catalog و migration capture، بررسی lock/index/migration semantics | هیچ write، backfill یا enforcement در این handoff انجام نمی‌دهد |
+| Security Reviewer | least privilege، redaction، integrity، retention و ریسک افشا | تأیید امنیتی مستقل از approval محصول است |
+| Engineering Implementer | نگهداری query/source manifest، mapping یافته به کد و آماده‌سازی تغییر فقط پس از gateها | اختیار مستقل برای تغییر schema/data یا عبور از blocker ندارد |
+| Independent Reviewer | بازبینی مستقل artifact، query، ADR، test و closure evidence | نباید صرفاً همان تهیه‌کنندهٔ package باشد |
+
+#### 11.70.6 — مسیر امن تحویل از سمت پروژه
+
+- package باید از snapshot ایزوله و مجاز، با دسترسی read-only و scope مشخص تهیه شود؛ production dump خام، credential، token، connection string و PII در گفتگو، commit یا PR قرار نگیرد.
+- خروجی‌ها تا حد امکان aggregate و redacted باشند؛ شناسه‌های حساس با شناسهٔ پایدار مستعارسازی شوند تا join/reconciliation ممکن بماند، بدون افشای دادهٔ شخصی.
+- اگر artifact بزرگ یا حساس است، از مسیر امن سازمانی مورد تأیید Data/Security Owner تحویل شود؛ در PR فقط manifest/checksum و reference غیرحساس قرار گیرد.
+- queryها فقط از registry نسخه‌دار و پس از تأیید scope اجرا شوند؛ هیچ query write یا migration در این checkpoint مجاز نیست.
+- پس از دریافت package، ابتدا اعتبارسنجی 12 artifact و checksum؛ سپس coverage/query status؛ سپس catalog و migration reconciliation؛ سپس triage و ADR review انجام می‌شود.
+- دریافت package یا امضای ADR به‌تنهایی مجوز اجرای کد نیست. اجرای فنی همچنان نیازمند approvalهای Domain/Data/DB/Security، independent review، dry-run/recovery proof و اجازهٔ صریح جداگانهٔ کاربر است.
+
+#### 11.70.7 — وضعیت شش دامنه و تصمیم بعدی
+
+| دامنه / ADR | وضعیت پس از بازاعتبارسنجی | ورودی تعیین‌کنندهٔ گام بعد |
+|---|---|---|
+| Stock / ADR-P0-STK-001 | OPEN / BLOCKED — SOURCE_DESIGN_RISK, LIVE UNKNOWN | STK-001 + CAT-003/004/005 + CMP-001 + Inventory Owner decision |
+| Ledger / ADR-P0-LED-001 | OPEN / BLOCKED — SOURCE_DESIGN_RISK, LIVE UNKNOWN | LED-001 + catalog/migration evidence + Finance decision |
+| PurchaseInvoice / ADR-P0-INV-001 | OPEN / BLOCKED — SOURCE_DESIGN_RISK, LIVE UNKNOWN | INV-001 + Supplier/Warehouse ownership evidence + Purchasing/Finance decision |
+| Orders / ADR-P0-ORD-001 | OPEN / BLOCKED — SOURCE_DESIGN_RISK, LIVE UNKNOWN | ORD-001/002 + Customer/Shift/Branch evidence + Orders Owner decision |
+| Reservation / ADR-P0-RES-001 | OPEN / BLOCKED — SOURCE_DESIGN_RISK, LIVE UNKNOWN | RES-001 + Table/Area prerequisite for RES-002 + catalog/extensions + Operations decision |
+| Payments / ADR-P0-PAY-001 | OPEN / BLOCKED — SOURCE_DESIGN_RISK, LIVE UNKNOWN | PAY-001 + catalog/migration reconciliation + Payments/Finance decision |
+
+- هیچ LIVE_CONFIRMED_DEFECT یا affected_count جدیدی ایجاد نشد.
+- هیچ ADRی approved یا closed نشد؛ هیچ owner identity یا approval جدیدی دریافت نشد.
+- هیچ blockerی صرفاً به‌دلیل موفقیت CI بسته نشد.
+- هیچ کد، schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرد.
+
+**تصمیم انتقال به 11.71:** اگر package واقعی و role/authority معتبر تحویل شود، 11.71 باید به‌عنوان **P0 evidence package integrity, coverage & source/live reconciliation review** اجرا شود. اگر package هنوز تحویل نشده باشد، به‌جای تکرار ممیزی source-level، فقط handoff دریافت‌نشده‌ها و blockerهای باز را به‌روزرسانی می‌کنیم؛ هیچ نتیجهٔ زنده یا plan اجرایی فرضی تولید نمی‌شود.
+
+#### 11.70.8 — Definition of Done
+
+- [x] درخت مخزن روی SHA دقیق بررسی و نبود فایل‌های package دوازده‌گانه در مسیرهای tracked تأیید شد.
+- [x] CI #532 برای همان SHA به‌عنوان نتیجهٔ موفق workflow ثبت شد، با تصریح اینکه evidence دیتابیس نیست.
+- [x] وضعیت NOT_RECEIVED، NOT_RUN، UNKNOWN، QUERY_FAILED و REJECTED_INTEGRITY از هم تفکیک شد.
+- [x] هر 9 blocker با evidence لازم، نقش پاسخ‌گو، شرط رفع و اثر پایین‌دستی بازاعتبارسنجی شد.
+- [x] ماتریس پذیرش هر 12 artifact و status فعلی آن ثبت شد.
+- [x] نقش‌ها و حدود اختیار handoff تعریف شد؛ نام افراد UNASSIGNED باقی ماند.
+- [x] مسیر امن تحویل snapshot و دادهٔ redacted، بدون credential/PII خام، ثبت شد.
+- [x] هر شش ADR در حالت OPEN/BLOCKED و implementation authorization در حالت NOT_AUTHORIZED باقی ماند.
+- [x] هیچ تغییر runtime/schema/migration/data انجام نشد.
+- [ ] package واقعی با provenance و checksum دریافت و پذیرفته شود.
+- [ ] ownerهای رسمی و اختیار تصمیم‌گیری معرفی شوند.
+- [ ] reconciliation زنده و independent review تکمیل شود.
+- [ ] ADRهای دامنه‌ای با evidence و approvalهای لازم تعیین تکلیف شوند.
+- [ ] مجوز اجرای فنی جداگانه صادر شود.
+
+**نتیجهٔ 11.70:** بازاعتبارسنجی blockerها تکمیل شد؛ در مخزن package واقعی evidence و owner decision امضاشده پیدا نشد. هر 9 blocker باز، هر 6 ADR مسدود و اجرای فنی غیرمجاز است. CI #532 موفق است، اما این موفقیت فقط کیفیت workflow همان commit را نشان می‌دهد و هیچ blocker دیتابیس یا مالکیت را نمی‌بندد.
+
+**محدودهٔ تغییر 11.70:** فقط docs/PRODUCT-ROADMAP.md. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
