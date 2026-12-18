@@ -4451,3 +4451,256 @@ FROM "JournalVoucher";
 **نتیجهٔ مرحله:** اکنون تاریخچهٔ migration موجود به‌طور کامل در سطح فایل‌ها بررسی شده و نقاط parity مهم مشخص‌اند؛ اما این به معنی اثبات وضعیت دیتابیس نصب‌شده نیست. خطرهای قطعی در source-level شامل FKهای ID-only در روابط tenant-sensitive، عدم وجود tenant key در LedgerEntry/PurchaseInvoice، و DB-only بودن چند composite FK/trigger/check است. هیچ migration، schema، کد runtime یا داده‌ای تغییر نکرده است.
 
 **گام بعدی 11.58:** طراحی «tenant constraint remediation sequence» با ماتریس preflight → data evidence → expand → backfill/quarantine → enforce → verification برای هر رابطهٔ P0، همراه با تست منفی دو-Shop؛ همچنان فقط مستندات تا زمان تصویب صریح اجرای کد.
+
+
+## 11.58 — Tenant constraint remediation sequence
+
+**مبنای بررسی:** شاخه `docs/accounting-phase-1-audit`، snapshot منتهی به `d10aa57d81eb3c5c7545bd8e10ae866185b2eb9c`. تعریف‌های فعلی مدل‌ها از `packages/database/prisma/schema.prisma` و قیود اولیه از migrationهای موجود بازبینی شدند. این بخش «طرح اجرایی و قرارداد تصمیم‌گیری» است، نه گزارش اجرای diagnostic یا مشاهده داده واقعی. هیچ اتصال به دیتابیس زنده، شمارش رکورد، backfill، DDL یا تغییر Schema انجام نشده است.
+
+### 11.58.1 — اصول غیرقابل‌مذاکره
+
+1. **Fail closed:** هیچ رابطه tenant-sensitive صرفاً به‌دلیل وجود ID معتبر، نام مشابه، شماره تلفن، ترتیب ایجاد یا اولین Shop کاربر معتبر تلقی نمی‌شود.
+2. **No-guess backfill:** فقط منبع قطعی و قابل ممیزی مانند parentهای مستقلِ هم‌مالک، رویداد immutable دارای tenant، سند مهاجرت رسمی یا تأیید دستی ثبت‌شده با actor/time/reason/evidence مجاز است.
+3. **Quarantine به‌جای اصلاح حدسی:** رکورد orphan، cross-Shop، مبهم، یا دارای tenant NULL بدون مدرک در گزارش قرنطینه می‌ماند؛ هیچ رکورد مالی/انبارداری حذف یا بی‌صدا بازنویسی نمی‌شود.
+4. **Expand قبل از Enforce:** ستون/ایندکس/قید جدید ابتدا با سازگاری نسخه قبلی برنامه اضافه می‌شود؛ backfill و اعتبارسنجی جداگانه‌اند؛ NOT NULL یا حذف FK قدیمی فقط پس از اثبات معیار پذیرش و تصویب مالک انجام می‌شود.
+5. **DB و Prisma باید هم‌معنا باشند:** قید مرکب SQL باید در Prisma relation نیز منعکس شود؛ صرف service-level validation جای FK دیتابیس را نمی‌گیرد.
+6. **حفظ تاریخچه:** روابط مالی و اسناد ثبت‌شده به‌صورت پیش‌فرض حذف یا Set Null نمی‌شوند. سیاست اصلاح/ابطال باید صریح و audit-friendly باشد.
+7. **بدون اجرای خودکار در این مرحله:** تمام مراحل زیر فقط برنامه‌اند. تغییر schema، migration، router، service، worker، seed و test نیازمند تأیید جداگانه اجرای کد است.
+
+### 11.58.2 — وضعیت واقعی ستون‌ها و target keyها در snapshot
+
+| رابطه | ستون‌های فعلی و nullability | وضعیت کلید مقصد / قید فعلی | نتیجه طراحی |
+|---|---|---|---|
+| Stock → Ingredient | Stock.shopId NOT NULL, ingredientId NOT NULL؛ Ingredient.shopId NOT NULL | هر دو مدل id PK دارند؛ Ingredient(shopId,id) unique مرکب ندارد؛ FK فعلی فقط ingredientId→id | افزودن target unique مرکب و FK مرکب لازم است. |
+| Stock → Warehouse | Stock.shopId NOT NULL, warehouseId NOT NULL؛ Warehouse.shopId NOT NULL | Warehouse(shopId,id) unique مرکب ندارد؛ FK فعلی فقط warehouseId→id؛ Warehouse→Branch قید مرکب جداگانه دارد | افزودن target unique مرکب و FK مرکب لازم است. |
+| LedgerEntry → JournalVoucher | LedgerEntry فاقد shopId؛ voucherId NOT NULL؛ JournalVoucher.shopId nullable | JournalVoucher(shopId,id) unique مرکب دارد؛ FK فعلی ID-only و ON DELETE CASCADE | برای اثبات tenant در هر خط دفتر، tenant key در LedgerEntry یا طرح جایگزین لازم است؛ CASCADE برای سند مالی نیازمند بازبینی مستقل است. |
+| LedgerEntry → ChartOfAccount | LedgerEntry فاقد shopId؛ accountId NOT NULL؛ ChartOfAccount.shopId nullable (حساب global ممکن است) | ChartOfAccount(shopId,id) unique مرکب دارد؛ FK فعلی ID-only | global/template بودن حساب با account قابل ثبت تفکیک شود؛ هیچ حساب NULL-shop خودکار به tenant نسبت داده نشود. |
+| PurchaseInvoice → Supplier | PurchaseInvoice فاقد shopId؛ supplierId NOT NULL؛ Supplier.shopId nullable | Supplier(shopId,id) unique مرکب ندارد؛ FK فعلی ID-only | تصمیم Supplier global-vs-tenant/profile پیش‌نیاز قید مرکب است. |
+| PurchaseInvoice → Warehouse | PurchaseInvoice فاقد shopId؛ warehouseId NOT NULL؛ Warehouse.shopId NOT NULL | Warehouse(shopId,id) unique مرکب ندارد؛ FK فعلی ID-only | افزودن shopId به فاکتور و target unique مرکب، فقط پس از تصمیم مالکیت و شواهد. |
+| Order → Customer | Order.shopId nullable؛ customerId nullable؛ Customer.shopId nullable | Customer(shopId,id) unique مرکب ندارد؛ FK فعلی ID-only با ON DELETE SET NULL | policy هویت مشترک Customer و رفتار حذف باید تصویب شود؛ SET NULL روی FK مرکب نباید shopId مشترک Order را NULL کند. |
+| Order → Shift | Order.shopId nullable؛ shiftId nullable؛ Shift.shopId nullable | Shift(shopId,id) unique مرکب ندارد؛ FK فعلی ID-only با ON DELETE SET NULL | قید مرکب تنها پس از حل tenantهای NULL؛ برای حفظ shopId، RESTRICT یا workflow حذف کنترل‌شده ترجیح دارد. |
+| Reservation → Customer/Table | Reservation.shopId nullable، customerId NOT NULL، tableId NOT NULL | Customer.shopId nullable؛ مدل DiningTable/Table در Prisma وجود ندارد؛ tableId scalar است؛ FK/مالکیت Table قابل اثبات نیست | قبل از هر قید Table، مدل و مالکیت Table باید طراحی و تصویب شود. |
+| Payment/Settlement/Treasury | همه shopIdها NOT NULL؛ financialAccountId و از/به account nullable؛ SettlementLine.paymentId/refundId nullable و دقیقاً یکی باید مقدار داشته باشد | target tupleهای (shopId,id) برای FinancialAccount/Payment/Settlement/Refund وجود دارند؛ چند FK مرکب SQL در Prisma به‌صورت ID-only مانده‌اند | Prisma relationها با FKهای مرکب موجود هم‌راستا شوند؛ FK تکراری جدید تولید نشود. |
+
+**نکتهٔ nullability:** Order.shopId، Customer.shopId، Shift.shopId، Reservation.shopId، Supplier.shopId، JournalVoucher.shopId و ChartOfAccount.shopId در schema فعلی nullable هستند. هیچ‌کدام را صرفاً برای راحتی migration به‌صورت سراسری NOT NULL نمی‌کنیم. PurchaseInvoice و LedgerEntry در schema فعلی اصلاً shopId ندارند؛ diagnostic نباید ستونی را که وجود ندارد query کند.
+
+### 11.58.3 — P0-A: Stock → Ingredient و Warehouse
+
+**منبع:** مدل‌های `Stock`, `Ingredient`, `Warehouse` و FKهای ID-only در migration اولیه.
+
+- Preflight فقط‌خواندنی: برای هر Stock، Ingredient و Warehouse را با ID فعلی join کند و `Stock.shopId` را با `Ingredient.shopId` و `Warehouse.shopId` مقایسه کند؛ سه دسته orphan، mismatch و match جدا گزارش شوند.
+- Target key: ابتدا یکتایی `Ingredient(shopId,id)` و `Warehouse(shopId,id)` اثبات و unique indexهای متناظر ایجاد شوند. PK فعلی id به‌تنهایی جای target tuple مرکب را برای FK مرکب PostgreSQL نمی‌گیرد.
+- Expand: relationهای Prisma از `[ingredientId]` و `[warehouseId]` به relationهای مرکب با tenant key مشترک تغییر طرح دهند؛ امکان استفاده مشترک `Stock.shopId` در دو relation باید با `prisma validate` و diff کنترل‌شده ثابت شود.
+- Backfill: برای Stock، shopId هم‌اکنون NOT NULL است؛ هیچ backfill tenant مجاز نیست. mismatch موجود با تغییر خودکار Stock یا parent حل نمی‌شود؛ قرنطینه و بررسی سند منبع لازم است.
+- Enforce: FKهای مرکب `(shopId,ingredientId)→Ingredient(shopId,id)` و `(shopId,warehouseId)→Warehouse(shopId,id)` با ON DELETE RESTRICT/ON UPDATE CASCADE اضافه و validate شوند؛ پس از اثبات parity، FKهای ID-only قدیمی در migration مستقل و فقط با تأیید حذف شوند.
+- تست: دو Shop با Ingredient/Warehouse هم‌نام؛ Stock متعلق به Shop A نباید Ingredient یا Warehouse متعلق به Shop B را بپذیرد؛ orphan و mismatch باید fail شوند.
+- پذیرش: صفر orphan و cross-Shop؛ target tuple unique؛ FK مرکب در catalog؛ Prisma relation متناظر؛ هیچ Stock حذف یا جابه‌جا نشده باشد.
+
+### 11.58.4 — P0-B: LedgerEntry → JournalVoucher و ChartOfAccount
+
+- وضع فعلی: LedgerEntry دارای voucherId و accountId اجباری است اما shopId ندارد. JournalVoucher.shopId و ChartOfAccount.shopId nullable هستند؛ ChartOfAccount می‌تواند template/global باشد.
+- Preflight: LedgerEntry را به Voucher و Account join کند و `voucher.shopId` و `account.shopId` را جدا گزارش کند. دسته‌ها: هر دو non-NULL و برابر؛ هر دو non-NULL و متفاوت؛ Voucher NULL؛ Account NULL؛ orphan در هر parent.
+- Evidence: فقط اگر هر دو parent موجود، tenant key آن‌ها non-NULL و برابر باشد، این دو parent می‌توانند candidate انتساب LedgerEntry باشند. حتی این قاعده باید با تصمیم مالک درباره مجازبودن global chart account در posting تصویب شود. اختلاف یا NULL به‌معنی قرنطینه است، نه انتخاب یکی از دو parent.
+- Expand پیشنهادی: افزودن `LedgerEntry.shopId` به‌صورت nullable، فقط پس از ADR درباره الزام tenant key در ledger و سیاست حساب‌های global. target tupleهای Voucher و Account در schema فعلی موجودند؛ LedgerEntry نیز به unique target خودش نیاز دارد.
+- Backfill: فقط از دو parent قطعی و برابر؛ خطوط دارای Voucher/Account متعارض یا NULL بدون مدرک مستقل، backfill نمی‌شوند.
+- Enforce: پس از backfill و quarantine، دو FK مرکب `(shopId,voucherId)` و `(shopId,accountId)` اضافه شوند. سیاست ON DELETE باید immutable بودن سوابق مالی را حفظ کند؛ رفتار فعلی CASCADE از LedgerEntry به Voucher برای اسناد posted نیازمند تصمیم صریح است و در این مرحله تأییدشده تلقی نمی‌شود.
+- تست: voucher Shop A همراه account Shop B رد شود؛ account global/null تا تعیین policy نتواند به‌طور ضمنی به سند tenant متصل شود؛ خطوط posted با حذف parent پاک نشوند.
+- پذیرش: همه خطوط posted tenant attribution قطعی یا quarantine مستند دارند؛ zero cross-Shop؛ هیچ مبلغ/سند مالی تغییر نکرده است.
+
+### 11.58.5 — P0-C: PurchaseInvoice → Supplier و Warehouse
+
+- وضع فعلی: PurchaseInvoice نه shopId دارد و نه tenant key جایگزین؛ supplierId و warehouseId اجباری‌اند. Warehouse.shopId اجباری، Supplier.shopId nullable است. `invoiceNumber` دارای unique سراسری است و scope آن در این remediation تغییر نمی‌کند.
+- Preflight: PurchaseInvoice را فقط از طریق supplierId و warehouseId به Supplier و Warehouse متصل کند؛ shopId فرضی از PurchaseInvoice خوانده نشود. گزارش باید supplier missing، warehouse missing، supplier.shopId NULL، و supplier.shopId مخالف warehouse.shopId را جدا کند.
+- Evidence مجاز برای candidate shop: Supplier.shopId و Warehouse.shopId هر دو non-NULL و برابر باشند؛ یا مدرک immutable مستقل/تأیید دستی auditشده موجود باشد. Supplier.shopId NULL، حتی اگر Warehouse مشخص باشد، برای انتساب خودکار کافی نیست.
+- تصمیم لازم: Supplier یک رکورد tenant-owned است یا global identity با SupplierShop profile/link؟ تا تصویب، رابطهٔ Supplier قابل enforce شدن به‌صورت tenant composite نیست.
+- Expand پیشنهادی: پس از ADR، افزودن PurchaseInvoice.shopId nullable و unique targetهای لازم برای Supplier/Warehouse؛ اگر Supplier global identity است، مدل واسط tenant profile باید طراحی شود، نه اینکه Supplier.shopId global به‌زور تغییر کند.
+- Backfill: فقط invoiceهایی که دو parent و مدرک مالکیت‌شان با هم سازگارند؛ اختلاف/NULL/ orphan قرنطینه.
+- Enforce: FKهای مرکب به Supplier و Warehouse با RESTRICT؛ سپس حذف FKهای ساده فقط پس از تطبیق migration diff و آزمون. invoiceNumber global unique دست‌نخورده بماند.
+- تست: فاکتور Shop A با Warehouse یا Supplier متعلق به Shop B رد شود؛ Supplier global/null بدون رابطهٔ profile مصوب پذیرفته نشود.
+- پذیرش: تمام فاکتورهای فعال shop attribution قطعی یا quarantine؛ هیچ invoice number، مبلغ یا وضعیت فاکتور بازنویسی نشده است.
+
+### 11.58.6 — P0-D: Order → Customer و Shift
+
+- وضع فعلی: Order.shopId nullable؛ customerId و shiftId نیز nullable. Customer.shopId و Shift.shopId هر دو nullable. FKهای فعلی ID-only و ON DELETE SET NULL هستند.
+- Preflight: برای هر relation، Order.shopId، parent.shopId و relation ID گزارش شود؛ parent missing، parent tenant NULL، Order tenant NULL، match و mismatch جدا باشند. Customer و Shift را مستقل بررسی کنید؛ نبود یکی، مالکیت دیگری را ثابت نمی‌کند.
+- Evidence: برای Order دارای shopId، هر parent دارای shopId non-NULL باید با آن برابر باشد. برای Order.shopId NULL، تنها یک منبع immutable از ایجاد سفارش یا چند parent مستقلِ non-NULL و هم‌مالک می‌تواند candidate بسازد؛ اولین Shop کاربر یا صرفاً Shift/Customer ID کافی نیست.
+- Customer: اگر هویت مشترک بین فروشگاه‌ها مجاز است، Customer global identity بماند و رابطه سفارش به CustomerShop profile یا الگوی معادل طراحی شود. تا تصویب این تصمیم، composite FK مستقیم برای تمام Customerها قابل اعمال نیست.
+- Shift: برای Shift.shopId NULL، داده فقط با سند قابل اتکا قابل backfill است. Shift.shopId برای داده‌های تاریخی به‌طور سراسری NOT NULL نمی‌شود مگر policy و شواهد تأیید شوند.
+- Expand: target uniqueهای `Customer(shopId,id)` و `Shift(shopId,id)` و relationهای مرکب فقط برای tenant-owned records؛ nullable بودن customerId/shiftId حفظ شود.
+- Delete policy: افزودن FK مرکب با ON DELETE SET NULL معمولی می‌تواند هر دو ستون source، از جمله Order.shopId مشترک، را NULL کند. بنابراین SET NULL روی composite relation بدون طراحی دقیق مجاز نیست. RESTRICT و workflow حذف/جداکردن کنترل‌شده که فقط FK مربوط را NULL کند، گزینه پیشنهادی است.
+- تست: Order A به Customer/Shift B متصل نشود؛ حذف Customer/Shift تاریخی tenant key سفارش را پاک نکند؛ رابطه اختیاری NULL همچنان مجاز بماند.
+- پذیرش: صفر cross-Shop؛ تمام NULLها طبق policy دسته‌بندی شده؛ حذف FKهای قدیمی فقط پس از اثبات behavior جایگزین.
+
+### 11.58.7 — P0-E: Reservation و Table ownership / overlap
+
+- وضع فعلی: Reservation.shopId nullable، customerId و tableId اجباری‌اند؛ Customer.shopId nullable است؛ مدل DiningTable/Table در Prisma موجود نیست و tableId فقط scalar است. بنابراین owner واقعی Table از schema فعلی قابل اثبات نیست.
+- Preflight: فقط Reservation و Customer را join کن و Reservation.shopId/Customer.shopId را گزارش بده؛ از tableId به‌عنوان Shop یا مالکیت استفاده نکن و join به جدول ناموجود نساز.
+- تصمیم معماری لازم: مدل رسمی Table (و در صورت نیاز Area/Branch) با shopId، unique target `(shopId,id)` و FK مرکب Reservation به Table؛ همچنین تصمیم درباره Customer مشترک یا CustomerShop profile.
+- Backfill: Reservation.shopId فقط از booking event معتبر یا جدول Table مصوب با shopId قطعی؛ customerId یا tableId به‌تنهایی evidence کافی نیست. رکوردهای فاقد منبع قطعی quarantine می‌شوند.
+- Exclusion فعلی: `reservation_overlap_exclude` بر `tableId` و `tsrange(startTime,endTime)` برای PENDING/CONFIRMED است و shopId در key نیست. این می‌تواند شناسهٔ همسان در دو tenant را به‌صورت global مقایسه کند؛ از طرف دیگر NULL shopId در key مرکب می‌تواند از برخورد جلوگیری کند. پس صرف افزودن shopId به exclusion key بدون تعیین تکلیف رزروهای legacy کافی نیست.
+- طرح پیشنهادی بعد از Table ownership: exclusion روی `(shopId,tableId,tsrange(...))` و فقط برای رکوردهای tenant-owned معتبر؛ قبل از فعال‌سازی باید همه رزروهای active دارای tenant/Table معتبر باشند یا به‌صورت صریح quarantine/تعلیق شوند. سیاست رزروهای legacy NULL و overlapهای موجود باید جداگانه تصویب شود.
+- تست: دو Table هم‌نام/دارای شناسهٔ مشابه در دو Shop نباید روی هم اثر بگذارند؛ دو رزرو متداخل برای یک Table در یک Shop باید رد شوند؛ وضعیت‌های خارج از predicate مستثنا باقی بمانند.
+- پذیرش: Table ownership واقعی، zero ambiguous active reservations، exclusion scope تأییدشده و deploy path واحد.
+
+### 11.58.8 — P0-F: Payment / Settlement / Treasury — Prisma parity با SQL
+
+**اصل:** migration پرداخت در حال حاضر علاوه بر FKهای ساده، چند FK مرکب tenant را نیز ایجاد کرده است. هدف این بخش افزودن constraint تکراری نیست؛ هدف این است که Prisma همان رابطهٔ مرکب SQL را مدل کند و migrate diff آن را حذف/تضعیف نکند.
+
+| مدل/رابطه | Prisma فعلی | SQL موجود در payments foundation | اقدام پیشنهادی |
+|---|---|---|---|
+| FinancialAccount → ChartOfAccount | ID-only | composite `(shopId,chartOfAccountId)→ChartOfAccount(shopId,id)` به‌علاوه FK ساده | relation مرکب و بررسی حذف FK ساده فقط در migration کنترل‌شده |
+| Payment → FinancialAccount | ID-only، account اختیاری | composite shop/account به‌علاوه FK ساده | relation مرکب؛ حفظ nullable بودن financialAccountId |
+| PaymentAllocation → Order | ID-only | composite shop/order به‌علاوه FK ساده | relation مرکب؛ Order.shopId nullable در داده‌های legacy باید پیش از پذیرش بررسی شود |
+| Settlement → FinancialAccount | ID-only، account اختیاری | composite shop/account به‌علاوه FK ساده | relation مرکب |
+| SettlementLine → Settlement | ID-only، اجباری | composite shop/settlement به‌علاوه FK ساده | relation مرکب |
+| SettlementLine → Payment / Refund | ID-only، اختیاری | composite shop/payment و shop/refund به‌علاوه FK ساده | relationهای مرکب؛ one-source CHECK موجود حفظ شود |
+| TreasuryMovement → from/to FinancialAccount | ID-only، هر دو اختیاری | composite shop/from و shop/to به‌علاوه FK ساده | دو relation مرکب با نام relation فعلی حفظ شوند |
+
+- target uniqueهای (shopId,id) برای FinancialAccount، Payment، PaymentAllocation، Settlement، SettlementLine، TreasuryMovement، Refund و Order در schema/migrationهای فعلی وجود دارند؛ قبل از هر تغییر با schema و catalog مقصد دوباره verify شوند.
+- PaymentAttempt→Payment، Refund→Payment و RefundAllocation→Refund/PaymentAllocation هم‌اکنون relation مرکب Prisma دارند و باید regression-test شوند، نه اینکه دوباره ساخته شوند.
+- همه shopIdهای این مجموعه NOT NULL هستند. account IDها nullable هستند؛ SettlementLine source IDها nullable و دقیقاً یکی از Payment/Refund باید پر باشد.
+- Prisma می‌تواند از یک shopId در چند relation مرکب استفاده کند؛ پذیرش این طراحی منوط به `prisma validate`, generate و بررسی migrate diff است. اگر Prisma برای relationهای چندگانه روی scalar مشترک محدودیت نشان داد، طراحی را متوقف و ADR ثبت کنید؛ FK SQL را با relation ساده جایگزین نکنید.
+- هیچ FK موجودی تا زمانی که diff، catalog و تست نشان نداده‌اند قید مرکب حفظ می‌شود، حذف نشود. حذف FK ساده redundant یک cleanup مستقل است، نه پیش‌نیاز parity.
+- تست‌های منفی برای Payment/FinancialAccount، PaymentAllocation/Order، Settlement/FinancialAccount، SettlementLine/Payment/Refund و TreasuryMovement from/to با دو Shop مستقل اجرا شوند.
+- پذیرش: Prisma relation مرکب با SQL definition تطبیق کامل؛ migrate diff هیچ DROP/ADD ناخواسته یا FK تکراری تولید نکند؛ CI از دیتابیس خالی migrationها را replay کند.
+
+### 11.58.9 — P0-G: مالکیت و deploy مسیر constraint.sql
+
+- فایل root `constraint.sql` با migration شماره `20260914035955_reservation_overlap_constraint` محتوای exclusion یکسان دارد.
+- Workflow فعلی `.github/workflows/ci.yml` دستور `prisma migrate deploy --schema=packages/database/prisma/schema.prisma` را روی PostgreSQL 16 تمیز اجرا می‌کند؛ این دستور migrationهای پوشه `packages/database/prisma/migrations` را اعمال می‌کند.
+- در snapshot tree و workflow بررسی‌شده، فراخوانی مستقلی برای فایل root `constraint.sql` پیدا نشد. بنابراین CI موفق، اجرای فایل root را ثابت نمی‌کند؛ اما اجرای migration شماره 02 در مسیر Prisma را روی دیتابیس تمیز بررسی می‌کند.
+- سیاست پیشنهادی: پوشه Prisma migrations تنها source of truth برای deploy باشد؛ root constraint.sql تا تصمیم مالک به‌عنوان artifact تکراری/legacy علامت‌گذاری شود. حذف یا انتقال آن در این مرحله انجام نمی‌شود.
+- پذیرش: deploy pipeline محیط‌های واقعی بررسی شود؛ تنها یک مسیر canonical برای exclusion وجود داشته باشد؛ migration history و catalog پس از deploy با تعریف قید برابر باشند؛ اجرای دوباره migration idempotent و drift-free باشد.
+
+### 11.58.10 — قرارداد عمومی اجرای هر remediation
+
+| فاز | کار الزامی | Gate عبور |
+|---|---|---|
+| 0. Freeze & baseline | ثبت SHA schema، migration history، row counts، backup/snapshot و version query | snapshot قابل بازتولید و مجوز read-only |
+| 1. Preflight | SELECT-only برای orphan، cross-Shop، NULL، duplicate target tuple و delete semantics | گزارش دارای query_id/version/time/count/checksum |
+| 2. Ownership decision | تصویب Tenant/Global/Profile، null legacy، delete behavior و actor مسئول | ADR امضاشده؛ هیچ policy ضمنی |
+| 3. Expand | افزودن nullable column/target unique/index و سازگاری نسخه قدیمی برنامه | migration روی clone و بررسی lock/plan |
+| 4. Backfill | batch کوچک، resumable، idempotent، evidence-linked؛ بدون حدس | هر ردیف backfill دارای منبع مدرک و شمارش reconciliation |
+| 5. Quarantine | جداسازی موارد مبهم با علت، شناسه، checksum و امکان بازبینی | هیچ مورد نامشخص به داده معتبر تبدیل نشده |
+| 6. Enforce | افزودن FK به‌صورت NOT VALID در PostgreSQL و سپس VALIDATE؛ unique index در مسیر مناسب | zero violation؛ lock و مدت validate اندازه‌گیری شده |
+| 7. Prisma parity | relation مرکب، generate/validate، migrate diff و catalog comparison | بدون DROP ناخواسته، duplicate FK یا drift |
+| 8. App rollout | نسخه سازگار، tenant validation و logging؛ سپس منع نوشتن داده نامعتبر | تست دو-Shop و observability سبز |
+| 9. Cleanup | حذف FK ساده/ستون موقت فقط با اثبات مصرف‌نشدن و approval | migration مستقل، rollback/forward-fix مصوب |
+
+**ملاحظات PostgreSQL و عملیات:**
+- `ADD CONSTRAINT ... NOT VALID` برای FK/CHECK قابل بررسی است؛ سپس `VALIDATE CONSTRAINT` جداگانه اجرا شود. برای UNIQUE، `NOT VALID` وجود ندارد؛ index باید پس از preflight duplicateها ساخته شود.
+- `CREATE INDEX CONCURRENTLY` در transaction block اجرا نمی‌شود؛ اگر انتخاب شد، migration runner و شکست/تکرارپذیری آن باید جداگانه طراحی شود.
+- lock level، مدت ساخت index، حجم جدول، WAL، replica lag و زمان validate پیش از production اندازه‌گیری شوند؛ حدس از روی دیتابیس CI مجاز نیست.
+- rollback قبل از Enforce باید نسخه برنامه قبلی را سازگار نگه دارد. پس از backfill، rollback نباید داده معتبر را حذف کند. پس از Enforce، ترجیح با forward-fix کنترل‌شده است؛ حذف constraint فقط در incident plan مصوب.
+- هیچ DELETE، تغییر owner خودکار، merge دو Customer/Supplier، اصلاح مبلغ یا حذف سند posted در remediation مجاز نیست.
+
+### 11.58.11 — حداقل مجموعه diagnosticهای read-only
+
+نمونه‌های زیر specification برای اجرای آینده روی snapshot با حساب SELECT-only هستند؛ اکنون اجرا نشده‌اند:
+
+```sql
+-- Stock: parent ownership; all referenced columns exist in current schema.
+SELECT s.id, s."shopId" AS stock_shop,
+       i."shopId" AS ingredient_shop, w."shopId" AS warehouse_shop
+FROM "Stock" s
+LEFT JOIN "Ingredient" i ON i.id = s."ingredientId"
+LEFT JOIN "Warehouse" w ON w.id = s."warehouseId"
+WHERE i.id IS NULL OR w.id IS NULL
+   OR s."shopId" IS DISTINCT FROM i."shopId"
+   OR s."shopId" IS DISTINCT FROM w."shopId";
+
+-- LedgerEntry: derive candidates only from its two current parents.
+-- LedgerEntry.shopId does NOT exist and is intentionally not selected.
+SELECT le.id, jv."shopId" AS voucher_shop, coa."shopId" AS account_shop
+FROM "LedgerEntry" le
+LEFT JOIN "JournalVoucher" jv ON jv.id = le."voucherId"
+LEFT JOIN "ChartOfAccount" coa ON coa.id = le."accountId"
+WHERE jv.id IS NULL OR coa.id IS NULL
+   OR jv."shopId" IS NULL OR coa."shopId" IS NULL
+   OR jv."shopId" IS DISTINCT FROM coa."shopId";
+
+-- PurchaseInvoice: no shopId column exists on this model.
+SELECT pi.id, pi."supplierId", s."shopId" AS supplier_shop,
+       pi."warehouseId", w."shopId" AS warehouse_shop
+FROM "PurchaseInvoice" pi
+LEFT JOIN "Supplier" s ON s.id = pi."supplierId"
+LEFT JOIN "Warehouse" w ON w.id = pi."warehouseId"
+WHERE s.id IS NULL OR w.id IS NULL OR s."shopId" IS NULL
+   OR s."shopId" IS DISTINCT FROM w."shopId";
+
+-- Order: keep customer and shift mismatch visible separately.
+SELECT o.id, o."shopId", o."customerId", c."shopId" AS customer_shop,
+       o."shiftId", sh."shopId" AS shift_shop
+FROM "Order" o
+LEFT JOIN "Customer" c ON c.id = o."customerId"
+LEFT JOIN "Shift" sh ON sh.id = o."shiftId"
+WHERE (o."customerId" IS NOT NULL AND
+       (c.id IS NULL OR (o."shopId" IS NOT NULL AND c."shopId" IS NOT NULL
+                         AND o."shopId" IS DISTINCT FROM c."shopId")))
+   OR (o."shiftId" IS NOT NULL AND
+       (sh.id IS NULL OR (o."shopId" IS NOT NULL AND sh."shopId" IS NOT NULL
+                          AND o."shopId" IS DISTINCT FROM sh."shopId")));
+
+-- Reservation: customer only; no Table model/owner join is assumed.
+SELECT r.id, r."shopId" AS reservation_shop, r."tableId",
+       r."customerId", c."shopId" AS customer_shop,
+       r."startTime", r."endTime", r."status"
+FROM "Reservation" r
+LEFT JOIN "Customer" c ON c.id = r."customerId"
+WHERE c.id IS NULL
+   OR (r."shopId" IS NOT NULL AND c."shopId" IS NOT NULL
+       AND r."shopId" IS DISTINCT FROM c."shopId");
+```
+
+برای payment parity، diagnostic باید تمام composite FKهای فهرست 11.57 را با تعریف catalog و migration source مقایسه کند؛ فقط شمارش cross-Shop از داده کافی نیست، چون FK نصب‌شده ممکن است قبلاً آن داده را غیرممکن کرده باشد. وضعیت نصب قید باید از `pg_constraint` و `pg_indexes` در محیط واقعی خوانده شود.
+
+### 11.58.12 — تست‌ها، observability و rollback gates
+
+- [ ] PostgreSQL clean replay تمام migrationها روی نسخه PostgreSQL پشتیبانی‌شده.
+- [ ] دو Shop مستقل با شناسه‌های مشابه/ساختار یکسان؛ تلاش برای اتصال parent Shop B به child Shop A باید در DB رد شود.
+- [ ] تست orphan و missing parent برای هر FK اجباری.
+- [ ] تست nullable legacy: NULL اختیاری نباید به‌صورت ناخواسته NOT NULL شود؛ NULL در tenant keyهای unresolved باید quarantine شود.
+- [ ] تست delete/update actions؛ به‌خصوص Order.shopId با حذف Customer/Shift و LedgerEntry با حذف Voucher/Account.
+- [ ] تست Reservation overlap درون یک Shop و استقلال بین دو Shop، پس از تصویب مدل Table.
+- [ ] تست Prisma validate/generate و migrate diff؛ هیچ FK مرکب موجود نباید ناخواسته drop یا duplicate شود.
+- [ ] تست idempotent/resumable backfill در clone؛ توقف و اجرای مجدد نباید دوباره‌کاری یا تغییر داده معتبر ایجاد کند.
+- [ ] متریک‌ها: scanned, matched, orphan, cross_tenant, null_legacy, quarantined, backfilled, constraint_validated, elapsed_ms, lock_wait_ms.
+- [ ] هر batch دارای run_id، schema/migration SHA، query version، evidence reference، actor و timestamp باشد.
+- [ ] rollback/forward-fix برای هر migration پیش از production بازبینی شود؛ backup restore آزمایشی نیز اثبات شود.
+
+### 11.58.13 — تصمیم‌های لازم از مالک محصول/معماری
+
+1. آیا Supplier و Customer هویت global با profile مجزای هر Shop هستند یا رکورد tenant-owned؟
+2. آیا ChartOfAccount global template می‌تواند مستقیماً در LedgerEntry posted استفاده شود یا باید ابتدا به حساب tenant-owned clone شود؟
+3. آیا LedgerEntry.shopId افزوده شود تا DB بتواند هر دو parent را با یک tenant key enforce کند؟
+4. آیا PurchaseInvoice.shopId افزوده شود و فاکتورهای متصل به Supplier global از چه profile/linkی استفاده کنند؟
+5. برای Orderهای قدیمی بدون shopId، کدام منبع immutable مرجع مالکیت است؟
+6. سیاست حذف Customer و Shift متصل به Order تاریخی چیست: RESTRICT و detach کنترل‌شده یا رفتار دیگری؟
+7. مدل رسمی DiningTable/Area/Branch و مالکیت Reservation چیست؟ رزروهای legacy با shopId NULL چه می‌شوند؟
+8. آیا invoiceNumber و voucherNo عمداً global unique می‌مانند؟ این بخش آن‌ها را تغییر نمی‌دهد.
+9. آیا root `constraint.sql` پس از تأیید deploy canonical حذف/آرشیو شود یا به‌عنوان reference نگه داشته شود؟
+10. چه کسی quarantine را بازبینی و هر مورد را با evidence و دلیل approve می‌کند؟
+
+### 11.58.14 — چک‌لیست مرحله
+
+- [x] ستون‌ها و nullability واقعی P0ها از Prisma schema فعلی استخراج شد.
+- [x] نبود shopId در LedgerEntry و PurchaseInvoice صریحاً لحاظ شد؛ query فرضی برای این ستون‌ها نوشته نشد.
+- [x] نبود مدل Table و غیرقابل‌اثبات بودن tableId ownership در Reservation ثبت شد.
+- [x] target uniqueهای موجود و مفقود برای FKهای مرکب تفکیک شدند.
+- [x] payment composite FKهای موجود در SQL در برابر relationهای Prisma فهرست شدند؛ از ایجاد FK تکراری جلوگیری شد.
+- [x] محتوای root constraint.sql با migration رزرو مقایسه شد؛ workflow CI مسیر `prisma migrate deploy` را اجرا می‌کند و فایل root به‌طور مستقل در آن فراخوانی نشده است.
+- [x] ترتیب preflight → decision → expand → evidence backfill/quarantine → enforce → Prisma parity → app rollout → cleanup تعریف شد.
+- [x] قاعدهٔ lock، concurrent index، NOT VALID/VALIDATE، rollback و forward-fix ثبت شد.
+- [x] diagnosticهای read-only نمونه با ستون‌های موجود در schema نوشته شدند؛ هیچ‌کدام اجرا نشده‌اند.
+- [ ] تصمیم‌های مالک برای Customer/Supplier/global account/LedgerEntry/PurchaseInvoice/Reservation ثبت شوند.
+- [ ] diagnosticهای read-only روی snapshot واقعی اجرا و checksum/count ثبت شوند.
+- [ ] ADR و migration plan نهایی هر رابطه تصویب شود.
+- [ ] تست‌های دو-Shop و migration replay اجرا شوند.
+- [ ] PostgreSQL catalog زنده با registry تطبیق داده شود.
+- [ ] هیچ remediation P0 تا زمان تصویب صریح و sign-off اجرا نشود.
+
+**نتیجهٔ 11.58:** ترتیب اصلاحات P0 اکنون به برنامه‌ای قابل اجرا و قابل ممیزی تبدیل شده است. این کار هیچ داده‌ای را اصلاح نکرده و هیچ مشکل را رفع‌شده اعلام نمی‌کند. مهم‌ترین موانع قبل از migration عبارت‌اند از تصمیم مدل Customer/Supplier، افزودن tenant key به LedgerEntry و PurchaseInvoice با evidence معتبر، طراحی رسمی Table برای Reservation، و هم‌ترازکردن relationهای مرکب پرداخت در Prisma بدون دست‌زدن ناخواسته به FKهای SQL موجود.
+
+**گام بعدی 11.59:** «P0 diagnostic execution contract & evidence register»؛ تبدیل هر preflight به query ID نسخه‌دار، خروجی شمارشی و طبقه‌بندی evidence/quarantine، سپس اجرای فقط‌خواندنی روی snapshot کنترل‌شده. اگر snapshot یا اتصال read-only واقعی در دسترس نباشد، مرحله به‌عنوان آماده‌سازی مستند باقی می‌ماند و هیچ داده‌ای حدس زده نمی‌شود.
+
+**محدودهٔ تغییر این commit:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
