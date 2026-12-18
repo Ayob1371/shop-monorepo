@@ -14,9 +14,35 @@ env:
 
 jobs:
   verify:
-    name: typecheck + test
+    name: typecheck + test + migration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_DB: shop_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shop_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: public.ecr.aws/docker/library/redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_test?schema=public
+      REDIS_URL: redis://localhost:6379
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,6 +63,9 @@ jobs:
 
       - name: Generate Prisma client
         run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
+
+      - name: Apply migrations to clean PostgreSQL
+        run: pnpm exec prisma migrate deploy --schema=packages/database/prisma/schema.prisma
 
       - name: Typecheck
         run: pnpm exec tsc --noEmit

@@ -29,6 +29,8 @@ export class FinanceMapper {
       date: voucher.date,
       description: voucher.description,
       status: voucher.status,
+      amountUnit: voucher.amountUnit,
+      branchId: voucher.branchId ?? null,
       entries: voucher.entries.map(this.toLedgerEntryDTO),
     };
   }

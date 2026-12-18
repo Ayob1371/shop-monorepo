@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getConfigAudit, getServerShopConfig, getShopConfig, subscribeConfig, updateShopConfig } from '@contracts';
+import { trpcClient } from '@api';
 import { formatNumber, useLang } from '@ui';
 import { getAdminStrings } from '../lib/i18n';
 import styles from './admin.module.css';
@@ -30,6 +31,42 @@ export function SettingsForm() {
     holdGraceMinutes: String(config.holdGraceMinutes),
   });
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [amountUnit, setAmountUnit] = useState<'RIAL' | 'TOMAN' | null>(null);
+  const [amountUnitLoaded, setAmountUnitLoaded] = useState(false);
+  const [amountUnitSaving, setAmountUnitSaving] = useState(false);
+  const [amountUnitError, setAmountUnitError] = useState<string | null>(null);
+  const [amountUnitSaved, setAmountUnitSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    trpcClient.finance.settings.getAmountUnit.query()
+      .then((result) => {
+        if (active) setAmountUnit(result.defaultAmountUnit);
+      })
+      .catch(() => {
+        if (active) setAmountUnitError(lang === 'en' ? 'Could not load the shop amount unit.' : 'دریافت واحد مبلغ فروشگاه ناموفق بود.');
+      })
+      .finally(() => {
+        if (active) setAmountUnitLoaded(true);
+      });
+    return () => { active = false; };
+  }, [lang]);
+
+  async function saveAmountUnit(): Promise<void> {
+    if (amountUnit === null || amountUnitSaving) return;
+    setAmountUnitSaving(true);
+    setAmountUnitError(null);
+    setAmountUnitSaved(false);
+    try {
+      const result = await trpcClient.finance.settings.setAmountUnit.mutate({ amountUnit });
+      setAmountUnit(result.defaultAmountUnit);
+      setAmountUnitSaved(true);
+    } catch (cause) {
+      setAmountUnitError(cause instanceof Error ? cause.message : (lang === 'en' ? 'Could not save the amount unit.' : 'ذخیره واحد مبلغ انجام نشد.'));
+    } finally {
+      setAmountUnitSaving(false);
+    }
+  }
 
   const fields: readonly { key: FieldKey; label: string; unit: string }[] = [
     { key: 'surchargeRate', label: strings.settings.surchargeRate, unit: strings.settings.unitRate },
@@ -60,6 +97,47 @@ export function SettingsForm() {
   }
 
   return (
+    <>
+    <section className={styles.zone}>
+      <h2 className={styles.heading}>{lang === 'en' ? 'Shop amount unit' : 'واحد مبلغ فروشگاه'}</h2>
+      <p className={styles.note}>
+        {lang === 'en'
+          ? 'Choose the default unit used for entering and displaying amounts. Legacy records with an unknown unit are not converted automatically. Invoice display integration is being completed separately.'
+          : 'واحد پیش‌فرض ورود و نمایش مبالغ را انتخاب کنید. اسناد قدیمی با واحد نامشخص خودکار تبدیل نمی‌شوند؛ اتصال نمایش همه فاکتورها در مرحله جداگانه تکمیل می‌شود.'}
+      </p>
+      {!amountUnitLoaded ? (
+        <p className={styles.empty}>{lang === 'en' ? 'Loading amount unit...' : 'در حال دریافت واحد مبلغ...'}</p>
+      ) : (
+        <div className={styles.settingField}>
+          <label className={styles.fieldLabel} htmlFor="shop-default-amount-unit">
+            {lang === 'en' ? 'Default amount unit' : 'واحد پیش‌فرض مبلغ'}
+          </label>
+          <select
+            id="shop-default-amount-unit"
+            className={styles.numberInput}
+            value={amountUnit ?? ''}
+            disabled={amountUnitSaving}
+            onChange={(event) => {
+              const value = event.target.value;
+              setAmountUnit(value === 'RIAL' || value === 'TOMAN' ? value : null);
+              setAmountUnitSaved(false);
+              setAmountUnitError(null);
+            }}
+          >
+            <option value="">{lang === 'en' ? 'Not configured' : 'هنوز انتخاب نشده'}</option>
+            <option value="RIAL">{lang === 'en' ? 'Rial (IRR)' : 'ریال'}</option>
+            <option value="TOMAN">{lang === 'en' ? 'Toman' : 'تومان'}</option>
+          </select>
+        </div>
+      )}
+      {amountUnitError !== null && <p className={styles.failNote} role="alert">{amountUnitError}</p>}
+      <div className={styles.actionsRow}>
+        <button type="button" className={styles.primaryButton} disabled={!amountUnitLoaded || amountUnit === null || amountUnitSaving} onClick={() => void saveAmountUnit()}>
+          {amountUnitSaving ? (lang === 'en' ? 'Saving...' : 'در حال ذخیره...') : (lang === 'en' ? 'Save amount unit' : 'ذخیره واحد مبلغ')}
+        </button>
+        {amountUnitSaved && <span className={styles.savedBadge}>{lang === 'en' ? 'Saved to shop settings' : 'در تنظیمات فروشگاه ذخیره شد'}</span>}
+      </div>
+    </section>
     <section className={styles.zone}>
       <h2 className={styles.heading}>{strings.settings.heading}</h2>
       <div className={styles.settingsGrid}>
@@ -124,5 +202,6 @@ export function SettingsForm() {
         </table>
       )}
     </section>
+    </>
   );
 }

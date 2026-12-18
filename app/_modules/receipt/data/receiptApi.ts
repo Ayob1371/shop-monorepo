@@ -5,6 +5,8 @@
  */
 import { trpcClient } from '@api';
 import { getOrderById } from '@orders';
+import type { AmountUnit } from '../../../../modules/core-finance/domain/amount-unit';
+import { convertAmountDocumentForDisplay } from '../../../../modules/core-finance/domain/amount-document';
 
 export interface ReceiptLine {
   name: string;
@@ -20,6 +22,10 @@ export interface ReceiptData {
   subtotal: number;
   tax: number;
   total: number;
+  /** Unit in which the order snapshot was persisted; null means legacy ambiguity. */
+  amountUnit: AmountUnit | null;
+  /** Current shop-wide display preference, falling back to the explicit source unit. */
+  displayAmountUnit: AmountUnit | null;
   tableLabel: string | null;
   address: string | null;
   paymentMethod: string;
@@ -52,9 +58,11 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
         subtotal: r.subtotal,
         tax: r.tax,
         total: r.total,
+        amountUnit: r.amountUnit,
+        displayAmountUnit: r.displayAmountUnit,
         tableLabel: r.tableId,
         address: r.deliveryAddress,
-        paymentMethod: r.paymentStatus === 'PAID' ? 'CARD' : 'CASH',
+        paymentMethod: r.paymentStatus === 'PAID' ? 'پرداخت‌شده (روش پرداخت ثبت نشده)' : r.paymentStatus === 'PARTIALLY_PAID' ? 'پرداخت جزئی' : r.paymentStatus === 'REFUNDED' ? 'مسترد شده' : 'پرداخت نشده',
         customerName: r.customerName,
         customerPhone: r.customerPhone,
         source: 'LIVE',
@@ -80,6 +88,8 @@ export async function fetchReceipt(orderId: string): Promise<ReceiptData | null>
       subtotal,
       tax,
       total: subtotal + tax,
+      amountUnit: null,
+      displayAmountUnit: null,
       tableLabel: local.channel === 'dine-in' ? local.address.label : null,
       address: local.channel === 'delivery' ? local.address.label : null,
       paymentMethod: local.paymentMethod,
@@ -189,6 +199,7 @@ export function buildEscPosReceipt(receipt: ReceiptData): Uint8Array {
   row('ORDER', receipt.id);
   row('DATE', new Date(receipt.createdAtISO).toISOString().slice(0, 16).replace('T', ' '));
   row('TYPE', receipt.tableLabel ? `TABLE ${receipt.tableLabel}` : 'DELIVERY');
+  row('UNIT', receipt.amountUnit === 'RIAL' ? 'RIAL' : receipt.amountUnit === 'TOMAN' ? 'TOMAN' : 'UNKNOWN');
   line();
 
   for (const item of receipt.lines) {
@@ -200,7 +211,7 @@ export function buildEscPosReceipt(receipt: ReceiptData): Uint8Array {
   row('SUBTOTAL', receipt.subtotal.toLocaleString('en-US'));
   row('TAX 9%', receipt.tax.toLocaleString('en-US'));
   push(0x1b, 0x21, 0x30); // double height+width
-  row('TOTAL', `${receipt.total.toLocaleString('en-US')} T`);
+  row('TOTAL', `${receipt.total.toLocaleString('en-US')} ${receipt.amountUnit === 'RIAL' ? 'IRR' : receipt.amountUnit === 'TOMAN' ? 'TOMAN' : 'UNKNOWN'}`);
   push(0x1b, 0x21, 0x00);
   line();
   text('Track: /orders'); push(10);
@@ -208,4 +219,12 @@ export function buildEscPosReceipt(receipt: ReceiptData): Uint8Array {
   push(0x1d, 0x56, 0x42, 0x00); // GS V B — partial cut
 
   return new Uint8Array(bytes);
+}
+
+/** Build a presentation-only copy for a requested invoice unit. */
+export function toReceiptDisplayUnit(
+  receipt: ReceiptData,
+  targetUnit: AmountUnit,
+): ReceiptData | null {
+  return convertAmountDocumentForDisplay(receipt, targetUnit);
 }

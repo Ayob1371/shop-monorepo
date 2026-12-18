@@ -3,13 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"next dev -H 0.0.0.0\" \"tsx watch modules/inventory/worker.ts\"",
+    "dev": "concurrently \"next dev -H 0.0.0.0\" \"pnpm dev:inventory-worker\"",
+    "dev:inventory-worker": "tsx watch modules/inventory/worker-entry.ts",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dev:web": "next dev -H 0.0.0.0"
+    "dev:web": "next dev -H 0.0.0.0",
+    "dev:local": "concurrently \"next dev -H 127.0.0.1\" \"pnpm dev:inventory-worker\""
   },
   "dependencies": {
     "@node-rs/argon2": "^2.1.0",

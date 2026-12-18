@@ -118,6 +118,7 @@ export function seedDemoSessions(): void {
             code: '#901',
             status: 'PREPARING',
             paymentStatus: 'PAID',
+            amountUnit: 'TOMAN',
             settlement: 'online',
             subtotal: 225_000,
             tax: 20_250,
@@ -133,6 +134,7 @@ export function seedDemoSessions(): void {
             code: '#902',
             status: 'PENDING',
             paymentStatus: 'UNPAID',
+            amountUnit: 'TOMAN',
             subtotal: 95_000,
             tax: 8_550,
             total: 103_550,
@@ -157,6 +159,7 @@ export function seedDemoSessions(): void {
             code: '#903',
             status: 'PENDING',
             paymentStatus: 'UNPAID',
+            amountUnit: 'TOMAN',
             subtotal: 140_000,
             tax: 12_600,
             total: 152_600,
@@ -182,6 +185,7 @@ export function seedDemoSessions(): void {
             code: '#904',
             status: 'COMPLETED',
             paymentStatus: 'PAID',
+            amountUnit: 'TOMAN',
             settlement: 'cash',
             subtotal: 180_000,
             tax: 16_200,
@@ -208,6 +212,7 @@ export function seedDemoSessions(): void {
             code: '#905',
             status: 'COMPLETED',
             paymentStatus: 'PAID',
+            amountUnit: 'TOMAN',
             settlement: 'manual-card',
             rrn: '774512',
             subtotal: 310_000,
@@ -286,6 +291,7 @@ export function spawnSimulatedSessionOrder(sessionId: string): void {
     code: nextCode(),
     status: 'PENDING',
     paymentStatus: 'UNPAID',
+            amountUnit: 'TOMAN',
     subtotal,
     tax,
     total: subtotal + tax,
@@ -375,7 +381,8 @@ export function checkOut(
         timeSurcharge: preview.surcharge,
         orders: session.orders.map((order) =>
           order.paymentStatus !== 'PAID'
-            ? { ...order, paymentStatus: 'PAID', settlement, rrn }
+            ? { ...order, paymentStatus: 'PAID',
+            amountUnit: 'TOMAN', settlement, rrn }
             : order,
         ),
       };

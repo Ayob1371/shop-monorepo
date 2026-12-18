@@ -23,6 +23,7 @@ import { refreshPosOrders, usePosOrdersLive } from '../data/posApi';
 import { getPosStrings } from '../lib/i18n';
 import { CheckInForm } from './CheckInForm';
 import { PosOrderCard } from './PosOrderCard';
+import { RestaurantOrderEntry } from './RestaurantOrderEntry';
 import { SessionCard } from './SessionCard';
 import { SessionModal } from './SessionModal';
 import { TableMap } from './TableMap';
@@ -158,6 +159,8 @@ export function PosView() {
           setCheckinPrefill(refId);
         }}
       />
+
+      <RestaurantOrderEntry />
 
       <section className={styles.zone}>
         <Scanner onScan={handleScan} />

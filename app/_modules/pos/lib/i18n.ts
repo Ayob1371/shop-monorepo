@@ -22,6 +22,7 @@ export interface PosStrings {
     awaiting: string;
     cancelWait: string;
     failed: string;
+    terminalUnavailable: string;
   };
   delivery: string;
   discount: {
@@ -129,6 +130,7 @@ const FA: PosStrings = {
     awaiting: 'در انتظار پاسخ دستگاه…',
     cancelWait: 'لغو انتظار',
     failed: 'تراکنش ناموفق',
+    terminalUnavailable: 'اتصال واقعی کارت‌خوان هنوز راه‌اندازی نشده است؛ پرداخت کارتی را ثبت‌شده فرض نکنید.',
   },
   delivery: 'تحویل شد',
   discount: {
@@ -223,6 +225,7 @@ const EN: PosStrings = {
     awaiting: 'Waiting for the terminal…',
     cancelWait: 'Cancel waiting',
     failed: 'Transaction failed',
+    terminalUnavailable: 'A real card-terminal integration is not configured. Do not record a card payment as paid.',
   },
   delivery: 'Served',
   discount: {

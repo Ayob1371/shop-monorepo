@@ -1,10 +1,17 @@
-import { Shift, ShiftStatus, PaymentStatus } from '../domain/types';
-import { ShiftClosedError, ForbiddenError, ShiftAlreadyOpenError } from '../domain/errors';
+import { Shift, ShiftAmountUnit, ShiftStatus } from '../domain/types';
+import { ShiftClosedError, ForbiddenError, ShiftAlreadyOpenError, DomainError } from '../domain/errors';
+import { toCanonicalRial } from '../../../core-finance/domain/amount-unit';
 import { orderRepository } from '../infrastructure/prisma';
 import { toDomainShift } from '../domain/mappers';
 
 export class ShiftService {
-  public async openShift(shopId: string, cashierId: string, openingFloat: number): Promise<Shift> {
+  public async openShift(shopId: string, cashierId: string, openingFloat: number, amountUnit: ShiftAmountUnit): Promise<Shift> {
+    let openingFloatRial: number;
+    try {
+      openingFloatRial = toCanonicalRial(openingFloat, amountUnit);
+    } catch {
+      throw new DomainError('Opening float must be a non-negative safe integer in the selected unit.', 400, 'INVALID_SHIFT_AMOUNT');
+    }
     return orderRepository.executeAtomicTransaction(async (tx) => {
       // اسکوپ مستأجری: شیفتِ باز فقط در همین فروشگاه چک می‌شود
       const openShift = await tx.shift.findFirst({
@@ -20,7 +27,8 @@ export class ShiftService {
           shopId,
           cashierId,
           status: ShiftStatus.OPEN,
-          openingFloat,
+          amountUnit,
+          openingFloat: openingFloatRial,
           openedAt: new Date(),
         },
       });
@@ -29,49 +37,32 @@ export class ShiftService {
     });
   }
 
-  public async closeShift(shiftId: string, requestingCashierId: string, closingFloat: number): Promise<Shift> {
+  public async closeShift(
+    shopId: string,
+    shiftId: string,
+    requestingCashierId: string,
+    _closingFloat: number,
+    amountUnit: ShiftAmountUnit,
+  ): Promise<Shift> {
     return orderRepository.executeAtomicTransaction(async (tx) => {
-      const shift = await tx.shift.findUnique({ where: { id: shiftId } });
-
-      if (!shift || shift.status === ShiftStatus.CLOSED) {
-        throw new ShiftClosedError(shiftId);
-      }
-
+      const shift = await tx.shift.findFirst({ where: { id: shiftId, shopId } });
+      if (!shift || shift.status === ShiftStatus.CLOSED) throw new ShiftClosedError(shiftId);
       if (shift.cashierId !== requestingCashierId) {
         throw new ForbiddenError('You can only close your own shift.');
       }
-
-      const cashSalesResult = await tx.order.aggregate({
-        where: { shiftId: shiftId, paymentStatus: PaymentStatus.PAID },
-        _sum: { total: true },
-      });
-      
-      const cashSalesTotal = cashSalesResult._sum.total?.toNumber() ?? 0;
-      const expectedCash = shift.openingFloat.toNumber() + cashSalesTotal;
-      const discrepancy = closingFloat - expectedCash;
-
-      const updatedShift = await tx.shift.update({
-        where: { id: shiftId },
-        data: {
-          status: ShiftStatus.CLOSED,
-          closingFloat,
-          closedAt: new Date(),
-        },
-      });
-
-      if (Math.abs(discrepancy) > 0.01) {
-        await tx.auditLog.create({
-          data: {
-            entityType: 'SHIFT',
-            entityId: shiftId,
-            userId: requestingCashierId,
-            reason: `Cash discrepancy detected: Expected ${expectedCash}, Counted ${closingFloat}`,
-            severity: 'WARNING',
-          },
-        });
+      if (shift.amountUnit === null) {
+        throw new DomainError('This legacy shift has no verified amount unit and cannot be closed through the legacy route.', 409, 'SHIFT_UNIT_UNKNOWN');
       }
-
-      return toDomainShift(updatedShift);
+      if (shift.amountUnit !== amountUnit) {
+        throw new DomainError('Closing amount unit must match the unit selected when the shift was opened.', 400, 'SHIFT_AMOUNT_UNIT_MISMATCH');
+      }
+      // PaymentAllocation and Refund still lack an enforced amount-unit contract
+      // across every writer. Never reconcile or close using mixed/unknown units.
+      throw new DomainError(
+        'Shift closing is temporarily disabled on this legacy route until payment allocations and refunds are verified as canonical Rial.',
+        409,
+        'SHIFT_RECONCILIATION_NOT_READY',
+      );
     });
   }
 }

@@ -34,6 +34,7 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/dashboard/:path*',
     '/admin/:path*',
     '/pos/:path*',
     '/kitchen/:path*',

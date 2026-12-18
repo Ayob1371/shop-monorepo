@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { AmountUnit } from '@prisma/client';
 import { z } from 'zod';
 import { router, publicProcedure, authedProcedure } from './trpc';
 import { orderService } from '../services/OrderService';
@@ -67,23 +68,28 @@ export const ordersRouter = router({
 
   openShift: authedProcedure
     .input(z.object({
-      openingFloat: z.number().min(0),
+      openingFloat: z.number().int().nonnegative().safe(),
+      amountUnit: z.nativeEnum(AmountUnit),
     }))
     .mutation(async ({ input, ctx }) => {
       if (!ctx.user.shopId) { throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' }); }
       try {
-        return await shiftService.openShift(ctx.user.shopId, ctx.user.id, input.openingFloat);
+        return await shiftService.openShift(ctx.user.shopId, ctx.user.id, input.openingFloat, input.amountUnit);
       } catch (err) { mapDomainError(err); }
     }),
 
   closeShift: authedProcedure
     .input(z.object({
       shiftId: z.string(),
-      closingFloat: z.number().min(0),
+      closingFloat: z.number().int().nonnegative().safe(),
+      amountUnit: z.nativeEnum(AmountUnit),
     }))
     .mutation(async ({ input, ctx }) => {
       try {
-        return await shiftService.closeShift(input.shiftId, ctx.user.id, input.closingFloat);
+        if (!ctx.user.shopId) {
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+        }
+        return await shiftService.closeShift(ctx.user.shopId, input.shiftId, ctx.user.id, input.closingFloat, input.amountUnit);
       } catch (err) { mapDomainError(err); }
     }),
 

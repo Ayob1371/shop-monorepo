@@ -181,6 +181,9 @@ export interface KitchenTicketLineContract {
 }
 
 export interface KitchenTicketContract {
+  /** Stock gate: preparation is blocked until recipe-based deduction succeeds. */
+  inventoryState?: 'WAITING' | 'READY' | 'FAILED';
+  inventoryFailureReason?: string;
   id: string;
   /** Board display code, e.g. "#042" — mirrors the guest-facing ORD codes. */
   code: string;
@@ -208,7 +211,8 @@ export interface ShiftContract {
    */
   cashierId: string;
   cashierName?: string;
-  /** Drawer float at open (Toman) — server-side truth after the melt. */
+  /** Unit used to enter the shift amounts; stored float values are canonical Rial. NULL means legacy ambiguity. */
+  amountUnit: 'RIAL' | 'TOMAN' | null;
   openingFloat: number;
   closingFloat?: number;
   openedAtISO: string;
@@ -301,9 +305,18 @@ export interface PosOrderContract {
   code: string;
   status: TicketStatus;
   paymentStatus: PaymentStatus;
-  /** Pre-tax amount (Toman) — mirrors Order.subtotal; the discount math needs it. */
+  /** Explicit unit snapshot persisted on the order; null means legacy/unknown. */
+  amountUnit: 'RIAL' | 'TOMAN' | null;
+  /** Current shop display preference; null means keep the source unit/unknown label. */
+  displayAmountUnit?: 'RIAL' | 'TOMAN' | null;
+  /** Presentation-only amounts in displayAmountUnit; source fields below remain authoritative for mutations. */
+  displaySubtotal?: number;
+  displayTax?: number;
+  displayTotal?: number;
+  displayLines?: Array<{ productId: string; unitPrice: number }>; 
+  /** Pre-tax amount in amountUnit — mirrors Order.subtotal; the discount math needs it. */
   subtotal: number;
-  /** 9% VAT (Toman) — mirrors Order.tax. */
+  /** 9% VAT in amountUnit — mirrors Order.tax. */
   tax: number;
   total: number;
   createdAtISO: string;

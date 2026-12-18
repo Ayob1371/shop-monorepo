@@ -7,22 +7,28 @@
  * Prisma runtime dependencies. Values mirror packages/core RBAC roles.
  */
 
+const ALL_STAFF_ROLES = [
+  'ADMIN',
+  'SUPER_ADMIN',
+  'MANAGER',
+  'CASHIER',
+  'WAITER',
+  'KITCHEN',
+  'SUPPORT',
+  'INVENTORY_MANAGER',
+] as const;
+
 export const STAFF_ROUTE_ROLES: Record<string, string[]> = {
+  // The workspace is the staff landing page; individual modules keep their
+  // narrower role rules below.
+  '/dashboard': [...ALL_STAFF_ROLES],
   '/admin': ['ADMIN', 'SUPER_ADMIN', 'MANAGER'],
+  '/accounting': ['ADMIN', 'SUPER_ADMIN', 'MANAGER'],
   '/pos': ['CASHIER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'],
   '/kitchen': ['KITCHEN', 'WAITER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'],
   '/inventory': ['INVENTORY_MANAGER', 'MANAGER', 'ADMIN', 'SUPER_ADMIN'],
   // operational surfaces shared by every staff role
-  '/shifts': [
-    'ADMIN',
-    'SUPER_ADMIN',
-    'MANAGER',
-    'CASHIER',
-    'WAITER',
-    'KITCHEN',
-    'SUPPORT',
-    'INVENTORY_MANAGER',
-  ],
+  '/shifts': [...ALL_STAFF_ROLES],
   '/staff': ['ADMIN', 'SUPER_ADMIN', 'MANAGER'],
 };
 

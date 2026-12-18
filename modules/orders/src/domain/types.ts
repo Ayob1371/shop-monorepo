@@ -28,9 +28,14 @@ export enum ShiftStatus {
   CLOSED = 'CLOSED',
 }
 
+/** Input/display unit retained for audit; shift float columns are canonical Rial. */
+export type ShiftAmountUnit = 'RIAL' | 'TOMAN';
+
 export interface OrderItem {
   id?: string;
   productId: string;
+  menuItemId?: string;
+  productVariantId?: string;
   quantity: number;
   unitPrice: number;
   discount: number;
@@ -66,7 +71,10 @@ export interface Shift {
   id: string;
   cashierId: string;
   status: ShiftStatus;
+  amountUnit: ShiftAmountUnit | null;
+  /** Canonical Rial. */
   openingFloat: number;
+  /** Canonical Rial. */
   closingFloat?: number;
   openedAt: Date;
   closedAt?: Date;

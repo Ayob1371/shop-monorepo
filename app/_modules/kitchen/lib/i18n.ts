@@ -12,6 +12,7 @@ export interface KitchenStrings {
   emptyColumn: string;
   channels: Record<'all' | 'dine-in' | 'delivery' | 'pickup', string>;
   columns: Record<'PENDING' | 'PREPARING' | 'READY', string>;
+  inventory: { waiting: string; failed: string };
   actions: {
     start: string;
     ready: string;
@@ -47,6 +48,7 @@ const FA: KitchenStrings = {
     PREPARING: 'در حال آماده‌سازی',
     READY: 'آماده‌ی تحویل',
   },
+  inventory: { waiting: 'در انتظار تأیید کسر مواد اولیه؛ شروع آماده‌سازی غیرفعال است', failed: 'خطای موجودی؛ بررسی مدیر لازم است' },
   actions: {
     start: 'شروع آماده‌سازی',
     ready: 'آماده شد',
@@ -81,6 +83,7 @@ const EN: KitchenStrings = {
     PREPARING: 'Preparing',
     READY: 'Ready',
   },
+  inventory: { waiting: 'Waiting for stock deduction confirmation; preparation is blocked', failed: 'Inventory error; manager review required' },
   actions: {
     start: 'Start prep',
     ready: 'Mark ready',

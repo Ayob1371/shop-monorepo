@@ -38,17 +38,14 @@ export class AnalyticsService {
     };
   }
 
-  async getShiftPerformance(input: DateRangeInput): Promise<ShiftPerformanceDTO[]> {
+  async getShiftPerformance(input: DateRangeInput, shopId: string): Promise<ShiftPerformanceDTO[]> {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
-    // NOTE (tenancy): مدل Shift هنوز shopId ندارد (فاز اسکیما) — این گزارش
-    // فعلاً شیفت‌های همه‌ی مستأجرها را برمی‌گرداند و تا اسکیمای جدید نباید
-    // برای مستأجرهای واقعی در دسترس باشد. پس از افزودن shopId: where { shopId }.
-    // TODO(schema): Shift.shopId + این متد shopId بگیرد
 
     const shifts = await this.prisma.shift.findMany({
       where: {
+        shopId,
         openedAt: {
           gte: input.startDate,
           lte: input.endDate,

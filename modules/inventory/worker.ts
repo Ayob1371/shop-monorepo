@@ -1,13 +1,11 @@
 import { Worker, Job, UnrecoverableError } from 'bullmq';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@shop/database';
-import { redisConnection } from './queue';
+import { getRedisConnection } from './queue';
 import { StockDeductionService } from './services/StockDeductionService';
 import { InsufficientStockError, RecipeNotFoundError, InvalidOrderQuantityError } from './domain/errors';
 
 interface DeductionJobData {
-  menuItemId: string;
-  quantityOrdered: number;
   kitchenWarehouseId: string;
   referenceId: string;
   shopId: string;
@@ -17,92 +15,89 @@ export const startInventoryWorker = () => {
   const worker = new Worker<DeductionJobData>(
     'inventory-deduction-queue',
     async (job: Job<DeductionJobData>) => {
-      const { menuItemId, quantityOrdered, kitchenWarehouseId, referenceId, shopId } = job.data;
-      console.log(`[Worker] Processing deduction for Order: ${referenceId}`);
+      const { kitchenWarehouseId, referenceId, shopId } = job.data;
+      console.log(`[Worker] Processing inventory for Order: ${referenceId}`);
 
       try {
         await prisma.$transaction(
           async (tx) => {
-            const deductionService = new StockDeductionService(tx);
-            await deductionService.executeDeduction({
-              shopId,
-              menuItemId,
-              orderQuantity: quantityOrdered,
-              warehouseId: kitchenWarehouseId,
-              referenceId,
+            // Read authoritative order lines from the database, never from queue payload.
+            const order = await tx.order.findFirst({
+              where: { id: referenceId, shopId, status: 'PENDING' },
+              include: { items: { orderBy: { id: 'asc' } } },
             });
+            if (!order) return;
+            if (order.items.length === 0) {
+              throw new UnrecoverableError('ORDER_HAS_NO_ITEMS_FOR_INVENTORY_DEDUCTION');
+            }
 
-            // آپدیت وضعیت سفارش دقیقاً داخل تراکنش — با گارد مستأجری؛
-            // count===0 یعنی سفارش یا وجود ندارد یا متعلق به فروشگاه دیگری است
+            const deductionService = new StockDeductionService(tx);
+            for (const item of order.items) {
+              if (!item.menuItemId) {
+                throw new UnrecoverableError('ORDER_ITEM_MENU_ITEM_ID_REQUIRED');
+              }
+              await deductionService.executeDeduction({
+                shopId,
+                menuItemId: item.menuItemId,
+                orderQuantity: item.quantity,
+                warehouseId: kitchenWarehouseId,
+                referenceId: item.id,
+                orderId: order.id,
+                orderItemId: item.id,
+              });
+            }
+
             const updated = await tx.order.updateMany({
-              where: { id: referenceId, shopId },
+              where: { id: referenceId, shopId, status: 'PENDING' },
               data: { status: 'DEDUCTED', failureReason: null },
             });
             if (updated.count === 0) {
-              throw new Error(`Order ${referenceId} not found in shop ${shopId} — possible cross-tenant reference.`);
+              throw new Error(`Order ${referenceId} changed while inventory was being deducted.`);
             }
           },
-          {
-            timeout: 15000,
-            maxWait: 20000,
-          }
+          { timeout: 30000, maxWait: 20000 },
         );
-
-        console.log(`[Worker] ✅ Successfully processed Order: ${referenceId}`);
+        console.log(`[Worker] Inventory deduction completed for Order: ${referenceId}`);
       } catch (err) {
-        // بررسی خطاهای کسب‌وکاری
-        const isBusinessError = 
-          err instanceof InsufficientStockError || 
-          err instanceof RecipeNotFoundError || 
-          err instanceof InvalidOrderQuantityError;
+        const isBusinessError =
+          err instanceof InsufficientStockError ||
+          err instanceof RecipeNotFoundError ||
+          err instanceof InvalidOrderQuantityError ||
+          err instanceof UnrecoverableError;
+        const isOrderNotFoundError =
+          err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025';
 
-        // بررسی خطای P2025 (سفارش پیدا نشد)
-        const isOrderNotFoundError = 
-          err instanceof Prisma.PrismaClientKnownRequestError && 
-          err.code === 'P2025';
-
-        // اگه خطا دائمی بود، بدون Retry شکست بخوره
         if (isBusinessError || isOrderNotFoundError) {
-          throw new UnrecoverableError(err.message);
+          throw new UnrecoverableError(err instanceof Error ? err.message : String(err));
         }
-
+        // P2002 from a concurrent duplicate worker is retryable. After the
+        // winning transaction commits, the retry observes DEDUCTED and exits.
         throw err;
       }
     },
-    { 
-      connection: redisConnection, 
-      concurrency: 5,
-      lockDuration: 60000 // افزایش به 60 ثانیه برای جلوگیری از Stalled Job
-    }
+    { connection: getRedisConnection(), concurrency: 5, lockDuration: 60000 },
   );
 
   worker.on('failed', async (job, err) => {
     if (!job) return;
+    const { referenceId, shopId } = job.data;
+    const terminal = err instanceof UnrecoverableError ||
+      job.attemptsMade >= (job.opts.attempts || 1);
+    if (!terminal) return;
 
-    const referenceId = job.data.referenceId;
+    const reason = err instanceof UnrecoverableError
+      ? err.message
+      : 'System error: ' + err.message;
+    console.error(`[Worker] Inventory deduction failed for Order ${referenceId}:`, reason);
+    await prisma.order.updateMany({
+      where: { id: referenceId, shopId, status: 'PENDING' },
+      data: { status: 'DEDUCTION_FAILED', failureReason: reason },
+    }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
+  });
 
-    if (err instanceof UnrecoverableError) {
-      console.error(`[Worker] 🚫 Business Rule Violation for Job ${job.id}:`, err.message);
-      
-      if (referenceId) {
-        await prisma.order.updateMany({
-          where: { id: referenceId, shopId: job.data.shopId },
-          data: { status: 'DEDUCTION_FAILED', failureReason: err.message },
-        }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
-      }
-    } else {
-      console.error(`[Worker] ⚠️ System Error processing Job ${job.id}:`, err);
-      
-      if (referenceId && job.attemptsMade >= (job.opts.attempts || 1)) {
-        await prisma.order.updateMany({
-          where: { id: referenceId, shopId: job.data.shopId },
-          data: { status: 'DEDUCTION_FAILED', failureReason: 'System error: ' + err.message },
-        }).catch(dbErr => console.error('[Worker] Failed to update order status:', dbErr));
-      }
-    }
+  worker.on('error', (err) => {
+    console.error('[Worker] Redis/worker runtime error:', err);
   });
 
   return worker;
 };
-
-startInventoryWorker();

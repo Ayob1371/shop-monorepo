@@ -79,6 +79,7 @@ export function seedDemoShifts(): void {
       {
         id: 'shift-101',
         status: 'OPEN',
+        amountUnit: 'TOMAN',
         cashierId: 'user-admin',
         cashierName: 'کاوه',
         openingFloat: 500_000,
@@ -87,6 +88,7 @@ export function seedDemoShifts(): void {
       {
         id: 'shift-099',
         status: 'CLOSED',
+        amountUnit: 'TOMAN',
         cashierId: 'user-admin',
         cashierName: 'کاوه',
         openingFloat: 500_000,
@@ -97,6 +99,7 @@ export function seedDemoShifts(): void {
       {
         id: 'shift-098',
         status: 'CLOSED',
+        amountUnit: 'TOMAN',
         cashierId: 'user-admin',
         cashierName: 'کاوه',
         openingFloat: 300_000,
@@ -117,6 +120,7 @@ export function openShift(openingFloat: number): void {
   const shift: ShiftContract = {
     id: `shift-${Date.now()}`,
     status: 'OPEN',
+    amountUnit: 'TOMAN',
     cashierId: 'user-admin',
     cashierName: 'کاوه',
     openingFloat,

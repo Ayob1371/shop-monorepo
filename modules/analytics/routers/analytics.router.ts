@@ -37,13 +37,12 @@ export const analyticsRouter = router({
   getShiftPerformance: scopedProcedure('analytics:read')
     .input(z.object({ startDate: z.date(), endDate: z.date() }))
     .query(async ({ ctx, input }) => {
-      // NOTE: مدل Shift هنوز shopId ندارد (فاز اسکیما) — این گزارش سراسری است
-      // و نباید در دسترس مستأجرهای واقعی قرار گیرد؛ محدودیت Permission در فاز بعد
+      // The service receives the authenticated tenant and applies it in the database query.
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
       try {
-        return await analyticsService.getShiftPerformance(input);
+        return await analyticsService.getShiftPerformance(input, ctx.user.shopId);
       } catch (error) {
         mapAnalyticsError(error);
       }
