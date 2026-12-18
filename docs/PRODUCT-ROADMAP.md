@@ -3215,3 +3215,147 @@ Migrationهای موجود `20261217060000_warehouse_branch_assignment`، `20261
 **ترتیب اجرای پیشنهادی پس از تصویب:** (1) رفع فوری warehouse endpoints بدون Shop filter و حذف fallback `aram-main`؛ (2) تکمیل ShopMembership و capability evaluator؛ (3) افزودن branch/warehouse membership grants و composite constraints؛ (4) سیاست branch برای Order بدون Branch و Warehouse بدون Branch؛ (5) مهاجرت legacy با quarantine؛ (6) آزمون‌های PostgreSQL دوShop و route/service coverage؛ (7) سپس Register/TableArea و اتصال Shift، فقط بعد از مدل‌سازی دامنه.
 
 **محدودهٔ این commit:** فقط همین سند مرکزی roadmap به‌روزرسانی می‌شود. هیچ Prisma schema، migration، router، service، worker، test، seed یا UI تغییر نکرده است. هیچ legacy grant یا دسترسی تولیدی ساخته نشده است. **Phase 00 همچنان باز است.**
+
+
+### 11.51 — Cross-module Branch/Warehouse usage inventory and enforcement gaps
+
+**هدف:** دنبال‌کردن Branch/Warehouse از ورودی API تا service، worker، query و write دیتابیس؛ مشخص‌کردن مسیرهایی که Shop filter دارند اما هنوز resource grant/branch authorization ندارند؛ و ثبت ترتیب بستن شکاف‌ها. این بخش بر snapshot مخزن در commit قبلی متکی است. شمارش tree همان snapshot: 447 فایل tracked. این inventory بر مسیرهای مرتبط و فایل‌های کد یافت‌شده متمرکز است؛ تا اجرای جست‌وجوی ماشینی کامل روی همهٔ Prisma callsiteها و تست منفی، ادعای «تمام queryهای پروژه پوشش داده شده‌اند» نمی‌شود.
+
+#### 11.51.1 — تفکیک چهار لایهٔ کنترل
+
+در ممیزی callsiteها چهار وضعیت جداگانه ثبت می‌شود:
+- **T (Tenant filter):** query با shopId محدود شده است.
+- **B (Branch validation):** branchId از نظر وجود و تعلق به همان Shop بررسی شده است.
+- **R (Resource grant):** کاربر برای Branch/Warehouse مشخص اجازهٔ دسترسی دارد.
+- **C (Capability):** اجازهٔ انجام action مشخص با capability معتبر بررسی شده است.
+
+وجود T به معنی B/R/C نیست. بسیاری از مسیرهای فعلی T دارند اما B/R ندارند؛ بعضی مسیرها حتی T را نیز ندارند. `protectedProcedure` در core طبق 11.49 فقط authentication است و به‌تنهایی C را اثبات نمی‌کند.
+
+#### 11.51.2 — مسیرهای inventory و background worker
+
+| مسیر | شواهد واقعی | شکاف باقی‌مانده |
+|---|---|---|
+| `modules/inventory/router.ts → enqueueOrderDeduction` | سفارش مرجع با `id + shopId` پیدا می‌شود؛ shopId به queue payload اضافه می‌شود؛ protectedProcedure فقط auth است | ورودی `menuItemId` و `quantityOrdered` به payload ارسال می‌شوند ولی Worker آن‌ها را مرجع حقیقت نمی‌داند؛ API هنوز capability و Warehouse grant را بررسی نمی‌کند؛ enqueue فقط وجود Order را چک می‌کند نه مجوز انبار انتخابی |
+| `modules/inventory/worker.ts` | Order با `id + shopId + PENDING` خوانده می‌شود؛ خطوط واقعی DB استفاده می‌شوند؛ کل کسر در transaction انجام می‌شود؛ status با updateMany شرطی تغییر می‌کند؛ failure update نیز Shop-scoped است | Worker هویت actor/membership را در payload ندارد و اجرای مجوز به‌صورت زمان enqueue یا اجرای worker تعریف نشده؛ برای jobهای سیستمی باید system capability محدود و audit actor مشخص شود. warehouse branch policy همچنان به service وابسته است |
+| `StockDeductionService.executeDeduction` | OrderItem با Order.shopId؛ MenuItem با shopId؛ Warehouse با id + shopId؛ Stock update/find و Movement create با shopId؛ اگر Order.branchId موجود باشد Warehouse باید همان branchId را داشته باشد | اگر Order.branchId null باشد شرط Branch حذف می‌شود و هر Warehouse همان Shop از نظر این شرط ممکن است؛ Warehouse بدون Branch و warehouse branch-bound policy کامل نیست. Recipe با menuItemId تنها خوانده می‌شود و recipe ownership/Shop composite relation احراز نشده؛ این شکاف قبلاً در 11.43/11.45 هم ثبت شده است. هیچ MembershipWarehouseGrant بررسی نمی‌شود |
+| `modules/inventory/queue.ts` | BullMQ queue factory؛ payload در router/worker قرارداد دارد | jobId قطعی از Order/Shop در این فایل تعریف نشده؛ authorization مستقل در queue layer وجود ندارد |
+| `worker-entry.ts` / startup | entrypoint مستقل worker در tree موجود است | lifecycle، duplicate startup، graceful shutdown، readiness و deployment ownership باید در ممیزی runtime/operational جداگانه بسته شود؛ از وجود entrypoint به‌تنهایی سلامت production نتیجه نمی‌شود |
+| `stock-deduction-concurrency.integration.test.ts`، `warehouse-branch-assignment.integration.test.ts`، `queue.redis.integration.test.ts` | تست‌های مرتبط در tree وجود دارند | وجود فایل تست اثبات نمی‌کند همهٔ سناریوهای دو Shop، no-branch, grant revoke, cross-tenant FK و runtime startup پوشش داده شده‌اند؛ باید test body و اجرای واقعی PostgreSQL/Redis در گیت پذیرش بررسی شود |
+
+**نتیجهٔ inventory:** مسیر deduction نسبت به مسیرهای legacy ARAM tenant-awareتر است، اما Branch null، Recipe ownership و membership warehouse grants هنوز مانع بستن scope هستند.
+
+#### 11.51.3 — Orders، reservation و shift
+
+| مسیر | کنترل فعلی | شکاف |
+|---|---|---|
+| `OrderService.finalizeOrder` | Order با `id + shopId` خوانده و update می‌شود؛ branchId سفارش در event/accounting payload حفظ می‌شود | branchId از ابتدا باید هنگام create/assignment به Branch همان Shop validate شود؛ membership branch grant و capability نهایی نشده است |
+| `OrderService.applyDiscount` | Order با `id + shopId` خوانده می‌شود | capability مستقل discount، سقف تخفیف، branch scope و audit actor باید از قرارداد 11.49/11.50 اعمال شود |
+| `ReservationService.createReservation` | overlap با `shopId + tableId` بررسی می‌شود و reservation با shopId ساخته می‌شود | schema/route باید table و customer را همان Shop اثبات کند؛ مدل میز tenant-owned و branch-owned هنوز در schema احراز نشده؛ branch grant قابل اعمال نیست |
+| `ReservationService.processNoShowJobs` | jobهای expiry را با status/time می‌خواند | updateها با id تنها انجام می‌شوند؛ باید conditional update با status قبلی و tenant lineage/Shop relation اجرا شود؛ worker/job system identity و audit روشن شود |
+| `ShiftService.openShift/closeShift` | open shift با shopId + cashierId؛ close با shiftId + shopId و cashier ownership | Shift فعلی branchId و Register/CashDrawer ندارد؛ opening shift به معنی branch/register authorization نیست. close route فعلاً به دلیل عدم قطعیت واحد پولی عمداً خطا می‌دهد؛ این محدودیت مالی جدا از branch scope است |
+| `ordersRouter` | Shop ID از context گرفته و به service پاس می‌شود | Shop context هنوز first-Shop fallback دارد و exact ACTIVE ShopMembership ندارد؛ role/capability/resource grant check مستقل لازم است |
+
+#### 11.51.4 — Purchasing و delivery
+
+**Purchasing**
+- `purchasing.router.ts` Shop ID را الزامی می‌کند و آن را به service می‌دهد.
+- `purchasing.service.ts` Warehouse را ابتدا با id می‌خواند و سپس `warehouse.shopId === shopId` را بررسی می‌کند؛ Ingredientها با shopId محدودند؛ Stock و Movement با Shop و Warehouse ثبت می‌شوند.
+- Supplier هنوز Shop ownership قطعی ندارد و با ID تنها resolve می‌شود؛ PurchaseInvoice مدل shopId مستقل ندارد و invoiceNumber یکتایی سراسری دارد (جزئیات 11.45).
+- branchId در ورودی PurchaseInvoice دیده نشد؛ در نتیجه فاکتور خرید به warehouse وصل است، ولی سیاست انتساب شعبه و دسترسی branch-scoped برای ثبت/مشاهدهٔ خرید مشخص نیست.
+- MembershipWarehouseGrant/capability برای Warehouse انتخابی وجود ندارد.
+
+**Delivery**
+- `DeliveryZoneService` config را با shopId می‌خواند و با shopId ایجاد/به‌روزرسانی می‌کند.
+- `DeliveryService` shopId را به zone service می‌دهد.
+- DeliveryConfig فعلی branchId ندارد؛ بنابراین شعاع/زون ارسال per-Shop است نه per-Branch. اگر کسب‌وکار ارسال مستقل هر شعبه می‌خواهد، مدل باید صریحاً تصمیم‌گیری شود؛ نباید از Branch ID بدون schema/UX/business rule استفاده شود.
+- router از scopedProcedure با permission legacy استفاده می‌کند؛ این مجوز global matrix است و هنوز Membership capability evaluator نیست.
+
+#### 11.51.5 — Analytics و Commission
+
+**Analytics**
+- sales analytics و shift performance با shopId query می‌شوند.
+- `getTopProducts` هنوز shopId اختیاری دارد و در نبود آن فیلتر Shop حذف می‌شود؛ router فعلی shopId را الزامی و پاس می‌کند، اما public/service-level contract باید shopId را اجباری کند تا callsite جدید نتواند ناخواسته گزارش global تولید کند.
+- گزارش Branch-aware جداگانه در این service مشاهده نشد؛ branch scope کاربر و branch filter برای خروجی‌های مربوط به شعبه هنوز نیازمند طراحی است.
+
+**Commission**
+- سفارش با ID خوانده و shopId آن بعداً مقایسه می‌شود؛ بهتر است query از ابتدا با `id + shopId` محدود شود تا دادهٔ tenant دیگر حتی موقتاً load نشود.
+- ChartOfAccount با shopId فیلتر می‌شود.
+- duplicate JournalVoucher lookup در این service قبلاً با Shop omission شناسایی شده (11.43/11.45)؛ در بررسی جاری همچنان باید در مسیر commission بماند.
+- Commission و wallet هنوز branch dimension و resource grants ندارند؛ نباید بدون policy کسب‌وکار branch attribution فرض شود.
+
+#### 11.51.6 — Finance و branch filters
+
+- Finance router برای هر درخواست Shop ID را از context معتبر فعلی می‌گیرد و به service می‌دهد؛ در حال حاضر context هنوز membership-safe نیست.
+- Voucher create/reverse/post و fiscal year/period queryها عمدتاً با shopId محدودند.
+- `getBranchSalesComparison` Branchها را با `shopId + id in branchIds` resolve می‌کند و تعداد match را بررسی می‌کند؛ این کنترل تعلق Branch به Shop است (B)، نه grant کاربر (R).
+- `getSalesSummary`، `getAccountLedger` و `getTrialBalance` branchId اختیاری می‌گیرند. در صورت branchId، فیلتر branch اعمال می‌شود؛ اما service باید Branch را صریحاً با shopId resolve کند و MembershipBranchGrant را enforce کند. نبود branchId فعلاً می‌تواند گزارش کل Shop بدهد؛ این رفتار باید فقط با capability صریح shop-wide مجاز باشد.
+- گزارش‌های مالی که چند Branch را دربر می‌گیرند باید بررسی کنند آیا کاربر مجاز به **تمام** Branchهای درخواستی است؛ مجاز بودن یکی از آن‌ها کافی نیست.
+- Branch attribution روی JournalVoucher nullable است؛ گزارش بدون Branch باید اسناد unassigned/legacy را با policy شفاف مدیریت کند، نه اینکه ناخواسته آن‌ها را به همهٔ شعبه‌ها نسبت دهد.
+- FinancialAccountها Shop-scoped هستند اما Branch-scoped نیستند؛ این ممکن است عمداً منبع مالی سطح Shop باشد. تفکیک حساب بانکی Shop-wide از صندوق/Register شعبه‌ای نیازمند تصمیم دامنه است.
+
+#### 11.51.7 — ARAM legacy و public/operational surface
+
+در `server/aram/aramRouter.ts` موارد زیر به‌طور مشخص دیده شدند:
+
+1. `warehouse.overview`: Stock، StockMovementLog و Warehouse بدون where.shopId خوانده می‌شوند.
+2. `warehouse.move`: Stock با ingredientId + warehouseId بدون shopId پیدا می‌شود؛ update با id تنها انجام می‌شود؛ ایجاد Stock و Movement از `ctx.user.shopId ?? 'aram-main'` استفاده می‌کند؛ TRANSFER در arithmetic فعلی صرفاً sign منفی دارد و انتقال دوطرفهٔ مبدأ/مقصد نیست.
+3. `warehouse.ingredients`: Ingredient و Warehouse بدون Shop filter خوانده می‌شوند.
+4. `sectionGate/hasSection`: global User.sections و role defaults؛ نه ShopMembershipSectionGrant.
+5. سایر order/shift paths زیادی در همین فایل shopId را صریحاً می‌گیرند و queryهای Order/Shift را با Shop محدود می‌کنند؛ این به معنی Branch grant یا capability enforcement نیست.
+6. مسیرهای عمومی menu/receipt/loyalty/support/ratings که در 11.31–11.47 ثبت شده‌اند خارج از inventory شعبه/انبار هستند، اما تا زمانی که router monolithic است باید در route inventory نهایی باقی بمانند.
+
+**اولویت امنیتی:** سه endpoint انبار ARAM یک مسیر P0 هستند؛ تا زمان اصلاح و تست، نباید در محیط multi-tenant واقعی فعال/قابل اتکا فرض شوند.
+
+#### 11.51.8 — Cross-cutting policy gaps
+
+- **Context:** shopId از Host یا first-Shop fallback می‌آید؛ هیچ callsite downstream نمی‌تواند این را با query filter جبران کند. Exact ACTIVE membership اولین گیت است.
+- **Authorization:** core protectedProcedure auth-only؛ legacy scopedProcedure از global role؛ Manager bypass؛ بخش‌ها global. هیچکدام جای Membership capability + resource grant را نمی‌گیرند.
+- **Database:** Branch/Warehouse مالکیت Shop دارند و Warehouse→Branch composite FK موجود است؛ اما Membership→Branch/Warehouse grant table هنوز وجود ندارد. بسیاری از روابط domain (Recipe, Supplier, Reservation table/customer, PurchaseInvoice) هنوز composite tenant integrity ندارند.
+- **Workers:** worker payload دارای shopId است اما actor/membership/capability context ندارد. برای job کاربرمحور باید actor و authorization decision snapshot/audit تعریف شود؛ برای job سیستمی باید service identity با capability محدود تعریف شود.
+- **Branchless records:** Order/JV می‌توانند branchId null داشته باشند؛ policy fallback به «تمام شعب» ممنوع است. گزارش shop-wide و عملیات branch-sensitive باید دو capability جدا داشته باشند.
+- **Resource lifecycle:** Branch دارای isActive است، Warehouse در schema فعلی active/status ندارد؛ هیچ API نباید status غیروجود را فرض کند.
+- **Caching:** grantها در JWT قرار نگیرند؛ نسخهٔ authorization و invalidation پس از تغییر عضویت/branch/warehouse grants لازم است.
+- **UI:** انتخاب شعبه یا مخفی‌کردن Warehouse در فرم صرفاً UX است؛ API/service/worker باید همان policy را enforce کنند.
+
+#### 11.51.9 — ترتیب اصلاح اجرایی و acceptance gates
+
+**P0 — قبل از هر rollout چندمستاجری**
+1. اصلاح ARAM warehouse.overview/ingredients به Shop-scoped queries.
+2. اصلاح warehouse.move: require exact Shop, validate Ingredient + Warehouse + Stock same Shop, atomic transaction, conditional stock update, no `aram-main` fallback.
+3. حذف semantics جعلی TRANSFER تا طراحی transfer واقعی دو انبار، دو movement و transaction واحد.
+4. رفع exact ACTIVE ShopMembership و حذف first-Shop fallback در core context.
+5. بستن recipe ownership و branch-null warehouse policy در StockDeductionService.
+6. تست PostgreSQL دوShop برای تمام موارد فوق.
+
+**P1 — authorization و scope**
+1. MembershipBranchGrant/MembershipWarehouseGrant + capability evaluator.
+2. enforce grant در inventory, purchasing, ARAM, finance branch reports و هر API دارای resource ID.
+3. اجباری کردن shopId در AnalyticsService.getTopProducts.
+4. conditional tenant-safe Reservation expiry jobs.
+5. تصمیم و enforce Branch assignment در Order create/finalize و خرید.
+6. worker system identity/actor audit و revocation semantics.
+
+**P2 — مدل عملیاتی**
+1. تصمیم per-Branch بودن DeliveryConfig.
+2. Branch/Register/CashDrawer relation برای Shift/POS.
+3. tenant/branch-owned Table/Area و reservation constraints.
+4. Commission/financial-account branch attribution در صورت نیاز محصول.
+5. UI branch/resource selector فقط پس از تکمیل server enforcement.
+
+**Acceptance matrix**
+- هر query/write حساس به Warehouse باید حداقل shopId را در همان query predicate داشته باشد؛ بررسی مالکیت پس از fetch به‌تنهایی کافی نیست.
+- هر ورودی Branch/Warehouse ID باید same-Shop validation و membership grant داشته باشد.
+- دو Shop با IDهای منابع مستقل: cross-Shop read/write و job payload tampering باید بدون side effect رد شوند.
+- Branch-scoped membership با grant شعبه A نباید گزارش شعبه B یا Warehouse B را ببیند.
+- کاربر دارای فقط direct Warehouse grant نباید به warehouseهای هم‌Branch دیگر دسترسی بگیرد.
+- jobهای Worker با shopId دستکاری‌شده یا resource خارج از scope رد شوند؛ system jobs نیز identity و capability محدود داشته باشند.
+- گزارش shop-wide بدون branchId فقط با capability صریح shop-wide اجرا شود.
+- null branchId هیچ‌وقت به معنی دسترسی به همهٔ شعبه‌ها نباشد.
+- grant revoke در عملیات مالی/انبار و cache بعدی فوراً مؤثر باشد.
+- هیچ test mock-only جایگزین اثبات composite FK و query isolation روی PostgreSQL نیست.
+
+#### 11.51.10 — وضعیت و محدودیت ممیزی
+
+این بخش inventory مسیرهای کلیدی branch/warehouse را از router تا service/worker مستند کرد. هنوز مواردی برای فاز بعدی لازم است: جست‌وجوی کامل تمام Prisma callsiteها در کل 447 فایل، بازخوانی کامل body تمام تست‌های موجود، اجرای تست‌های واقعی PostgreSQL/Redis، بررسی deploy/runtime worker و بازبینی route registration در server root. بنابراین این بخش به‌تنهایی گواهی امنیت یا آمادگی production نیست.
+
+**محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، API، service، worker، test، seed یا UI اجرا/ویرایش نشده است. Phase 00 باز می‌ماند؛ هیچ endpoint یا PR merge نشده است.
