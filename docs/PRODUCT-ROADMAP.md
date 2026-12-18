@@ -3359,3 +3359,159 @@ Migrationهای موجود `20261217060000_warehouse_branch_assignment`، `20261
 این بخش inventory مسیرهای کلیدی branch/warehouse را از router تا service/worker مستند کرد. هنوز مواردی برای فاز بعدی لازم است: جست‌وجوی کامل تمام Prisma callsiteها در کل 447 فایل، بازخوانی کامل body تمام تست‌های موجود، اجرای تست‌های واقعی PostgreSQL/Redis، بررسی deploy/runtime worker و بازبینی route registration در server root. بنابراین این بخش به‌تنهایی گواهی امنیت یا آمادگی production نیست.
 
 **محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، API، service، worker، test، seed یا UI اجرا/ویرایش نشده است. Phase 00 باز می‌ماند؛ هیچ endpoint یا PR merge نشده است.
+
+
+### 11.52 — Prisma Query inventory and database Tenant Isolation audit
+
+**هدف:** ممیزی الگوی دسترسی دیتابیس از Prisma client مرکزی تا Router/Service/Worker؛ تفکیک فیلتر Tenant از بررسی مالکیت پس از fetch، کنترل روابط تو‌در‌تو، عملیات نوشتن، aggregateها، jobها و SQL خام. این بخش بر snapshot شاخه `docs/accounting-phase-1-audit` در commit `a8ead96d3f01d218ab0c1bbdb968c25a6e8c2601` و فایل‌های tracked موجود در tree همان snapshot متکی است. بررسی حاضر روی فایل‌های زیرساخت و مسیرهای اصلی ماژول‌ها و ARAM متمرکز است؛ تا اسکن ماشینی تمام callsiteها و تست منفی روی PostgreSQL، ادعای پوشش صددرصدی تمام Queryهای پروژه مطرح نمی‌شود.
+
+#### 11.52.1 — قرارداد تشخیص Tenant Isolation
+
+هر عملیات دیتابیس باید در یکی از این وضعیت‌ها طبقه‌بندی شود:
+
+- **T0 — Tenant predicate:** خود Query شامل شناسه Shop معتبر در `where` است؛ برای write نیز شرط در همان update/delete اعمال می‌شود.
+- **T1 — Post-fetch ownership check:** ابتدا با ID تنها fetch و سپس مالکیت بررسی می‌شود. این روش ممکن است جلوی خروج داده را بگیرد، اما بارگذاری دادهٔ Tenant دیگر، race بین check و write، و خطای فراموش‌شدن guard را باقی می‌گذارد.
+- **T2 — Parent-derived scope:** شناسهٔ فرزند از Parent معتبر و Tenant-scoped به دست آمده، ولی رابطهٔ دیتابیس با composite FK تضمین نشده است.
+- **G — Global/shared:** داده واقعاً سراسری یا کاتالوگ مشترک است؛ باید دلیل دامنه‌ای و مجوز platform-level روشن داشته باشد. «نداشتن shopId» به‌تنهایی مجوز global بودن نیست.
+- **U — Unscoped/unknown:** هیچ کنترل کافی یا مالکیت مستند مشاهده نشده است.
+
+T0 نیز به‌تنهایی اثبات عضویت فعال کاربر، Branch grant، Warehouse grant یا Capability نیست؛ آن چهار لایه در 11.49 تا 11.51 تعریف شده‌اند. فیلتر Tenant فقط مرز داده است، نه مجوز کامل عملیات.
+
+#### 11.52.2 — زیرساخت Prisma و مرزهای سراسری
+
+| فایل/مورد | شواهد snapshot | نتیجه |
+|---|---|---|
+| `packages/database/src/client.ts` | یک PrismaClient مشترک و cache در global برای محیط غیر production ساخته می‌شود؛ هیچ query extension، middleware، tenant context یا RLS enforcement در این فایل دیده نشد | تمام کنترل Tenant به قرارداد Router/Service واگذار شده است؛ یک callsite بدون فیلتر می‌تواند دادهٔ چند Shop را بخواند یا تغییر دهد |
+| `packages/database/src/client.ts` | Prisma log با `log: ['query']` فعال است | P1 عملیاتی: در محیط‌های حساس باید محتوای query/پارامترها و مسیر نگهداری log از نظر دادهٔ شخصی، توکن/اطلاعات مالی و دسترسی اپراتور بررسی و سیاست log صریح شود |
+| `packages/core/src/context.ts` | Host با domain به Shop resolve می‌شود؛ User با ID تنها fetch می‌شود؛ رابطه `shops` با `take: 1` خوانده می‌شود و `shopId: shop?.id ?? user.shops[0]?.id` ساخته می‌شود | شکاف ریشه‌ای P0 که در 11.36/11.48/11.51 ثبت شده: Host Shop بدون اثبات ACTIVE membership پذیرفته می‌شود و first-Shop fallback وجود دارد |
+| `packages/core/src/trpc.ts` | `protectedProcedure = authedProcedure`؛ `scopedProcedure` ماتریس global role را بررسی می‌کند | هیچ‌کدام Tenant membership یا Resource grant را به‌صورت خودکار enforce نمی‌کنند؛ callsite باید Shop و مجوز را جداگانه اعمال کند |
+| `modules/orders/src/infrastructure/prisma.ts` | `OrderRepository.updateOrder(id, data)` از `order.update({ where: { id } })` استفاده می‌کند؛ متد عمومی `createOrder(data)` نیز دادهٔ ورودی را بدون ساخت Tenant context می‌پذیرد | P1 طراحی: این repository abstraction ذاتاً tenant-safe نیست؛ فقط callsiteهای دارای قرارداد معتبر باید از آن استفاده کنند یا API آن به shopId و write predicate اجباری تغییر کند |
+| SQL خام | در `server/aram/aramRouter.ts` یک `$queryRaw` با template literal برای شمارش Stock مشاهده شد؛ در فایل‌های نمونه‌برداری‌شده `$executeRaw` دیگری تأیید نشد | Query پارامتری است و interpolation خام کاربر دیده نشد، اما Tenant predicate ندارد؛ ممیزی تمام tracked sourceها برای raw SQL هنوز کامل نیست |
+
+**اصل هدف:** افزودن Prisma extension یا RLS می‌تواند defense-in-depth باشد، اما تا زمانی که قرارداد تراکنش، worker، platform operations و public endpoints روشن نشده، هیچ‌کدام را جایگزین کنترل صریح سرویس‌ها فرض نمی‌کنیم. RLS در صورت انتخاب باید با connection pooling، transaction-local tenant context، background jobs و platform support به‌صورت واقعی طراحی و تست شود.
+
+#### 11.52.3 — ARAM: مسیرهای بدون Tenant predicate و aggregateهای بین‌فروشگاهی
+
+| مسیر | شواهد واقعی | شدت/اقدام |
+|---|---|---|
+| `server/aram/aramRouter.ts → warehouse.overview` | `stock.findMany`، `stockMovementLog.findMany` و `warehouse.findMany` بدون `shopId` اجرا می‌شوند | **P0**: نشت موجودی، هزینه میانگین، گردش و فهرست انبارهای چند Shop |
+| `warehouse.ingredients` | `ingredient.findMany` و `warehouse.findMany` بدون Tenant filter | **P0**: فهرست مواد و انبار سایر Shopها قابل مشاهده است |
+| `warehouse.move` | Stock با `ingredientId + warehouseId` پیدا می‌شود؛ update فقط با `id` است؛ در create و Movement از `ctx.user.shopId ?? 'aram-main'` استفاده می‌شود؛ عملیات در transaction واحد نیست | **P0**: امکان دست‌کاری موجودی Tenant دیگر، race در read-modify-write، و ثبت Stock/Movement با Tenant fallback ناسازگار |
+| `pulse` | شمارش SupportTicket و Order بدون Shop filter؛ شمارش Stock با SQL خام و بدون شرط Shop | **P0**: aggregate بین Tenantها در داشبورد کارمند |
+| `receipt.byOrder` | public endpoint، Order را با ID تنها می‌خواند و اطلاعات سفارش/مشتری/اقلام را بازمی‌گرداند | **P0 برای افشای داده**: شناسهٔ سفارش به‌تنهایی باید مجوز دسترسی نباشد؛ receipt token غیرقابل حدس/محدود و کمینه‌سازی داده یا احراز هویت Tenant لازم است |
+| `dineIn` public order creation | بعضی MenuItemها ابتدا با `id in ids` خوانده می‌شوند؛ مسیر باید با Shop عمومی مشخص‌شده و مالکیت تمام آیتم‌ها در همان Query/transaction اثبات شود | **P1**: public context باید دقیقاً به یک Shop محدود باشد و هیچ ID از منوی Shop دیگر پذیرفته نشود |
+| `media.hero` و `siteSetting` | تنظیمات با key سراسری خوانده/نوشته می‌شوند و MANAGE_USERS global role gate است | **P1 / تصمیم دامنه**: اگر hero واقعاً global platform setting است، دسترسی platform-admin لازم است؛ اگر هر رستوران بنر خود را دارد، کلید باید Tenant-scoped باشد |
+| `spaces` / `courtyardSpace` | فهرست و تغییرات فضاها با ID یا بدون Shop filter انجام می‌شود؛ schema فعلی در مدل این مسیر Shop ownership روشن ندارد | **P1 / تصمیم دامنه**: مشخص شود این فضاها دادهٔ ثابت یک Demo/Platform هستند یا منابع رزروپذیر هر Shop؛ در حالت دوم schema و query باید Tenant-owned شوند |
+| `loginAudit` | فهرست LoginAudit با فیلتر اختیاری فقط بر اساس ok و بدون Tenant scope | **P1**: اگر گزارش پلتفرمی است، platform permission؛ اگر گزارش کارکنان یک Shop است، رابطه و فیلتر Shop لازم است |
+
+در مقابل، مسیرهای بورد آشپزخانه، سفارش‌های POS، تغییر وضعیت سفارش، لغو و پرداخت دستی در همان فایل در چند مورد `shopId` را در Query یا `updateMany` شرطی دارند؛ این مسیرها از نظر T بهترند، اما هنوز به membership/capability و کنترل منابع Branch/Warehouse نیاز دارند.
+
+#### 11.52.4 — Catalog، Recipe و روابط تو‌در‌تو
+
+| فایل/متد | وضعیت فعلی | شکاف |
+|---|---|---|
+| `CatalogService.createProduct` | Category با ID تنها خوانده می‌شود؛ Product و Variant با shopId ورودی ساخته می‌شوند | اگر Category قرار است Tenant-owned باشد، Category ID باید همان Shop را اثبات کند؛ اگر shared catalog است، policy آن باید G و صریح باشد |
+| `CatalogService.getProductById` | `shopId` nullable است و در نبود آن `where: { id, shopId: undefined }` عملاً ID-only می‌شود | **P1**: سرویس حساس نباید قرارداد Tenant اختیاری داشته باشد؛ public catalog باید Shop را از host/slug معتبر resolve کند |
+| `RecipeService.getRecipeDetails` | Recipe با ID تنها خوانده می‌شود | **P1**: فقط برای مسیر داخلی trusted یا با resource ownership check مجاز؛ API عمومی باید shopId/parent ownership داشته باشد |
+| `RecipeService.getRecipeForVariant` | ProductVariant با ID تنها خوانده و سپس در صورت وجود shopId، مالکیت post-fetch بررسی می‌شود؛ shopId نیز nullable است | **P1**: query باید با `id + shopId` انجام شود؛ نبود Shop نباید فیلتر را حذف کند |
+| `RecipeService.updateRecipe` | Variant با ID تنها خوانده می‌شود و سپس shopId بررسی می‌شود؛ Recipe با menuItem.shopId resolve و Ingredientها با shopId محدود می‌شوند؛ revision در transaction ساخته و active revision با compare-and-swap تغییر می‌کند | الگوی write و CAS خوب است؛ lookup اول Variant باید tenant-scoped شود. روابط Recipe→MenuItem و RecipeRevision→Ingredient باید با composite FK هم از cross-Shop relation در سطح DB جلوگیری کنند |
+| `StockDeductionService` | OrderItem، MenuItem، Warehouse، Stock و Movement در queryهای اصلی با Shop محدود شده‌اند؛ recipe با menuItemId تنها خوانده می‌شود | بخش عمده T درست است؛ Recipe و تمام relationهای revision باید همان Shop را در سطح relation و DB تضمین کنند؛ Branch null و Warehouse grant طبق 11.51 باز است |
+
+Nested create/update فقط وقتی امن است که Parent قبلاً Tenant-scoped باشد و **تمام شناسه‌های ارسالی فرزند** قبل از write اعتبارسنجی شوند. اتکا به relation scalar ID یا nested connect بدون اثبات تعلق فرزند به همان Shop کافی نیست.
+
+#### 11.52.5 — Orders، Reservations و Worker
+
+- `OrderService.finalizeOrder` و `applyDiscount`، Order را با `id + shopId` می‌خوانند و update را نیز با همان scope انجام می‌دهند؛ این الگوی مثبت T0 است. با این حال، nested item updates در تخفیف باید تضمین کند OrderItemها دقیقاً متعلق به همان Order هستند؛ بهتر است composite unique `(orderId,id)` و nested relation semantics در schema/test اثبات شود.
+- `OrderRepository.updateOrder(id)` یک مسیر عمومی ID-only است و نباید برای writeهای tenant-facing استفاده شود.
+- `ReservationService.createReservation` overlap را با `shopId + tableId` بررسی می‌کند، اما تعلق Table و Customer به همان Shop قبل از create اثبات نشده است؛ مدل/رابطهٔ فعلی نیز composite tenant FK کافی را نشان نمی‌دهد.
+- `ReservationService.processNoShowJobs` تمام رزروهای منطبق با status/time را می‌خواند و هرکدام را با `where: { id }` update می‌کند؛ این یک job cross-tenant و race-prone است. باید status شرطی و lineage/Shop مشخص داشته باشد و transition فقط یک‌بار موفق شود.
+- `modules/inventory/worker.ts` سفارش را با `id + shopId + PENDING` می‌خواند، خطوط DB را مرجع می‌گیرد و update نهایی را با Shop و status شرطی می‌کند؛ این بخش T0 و idempotency مناسبی دارد. Worker هنوز actor/membership یا system identity با capability محدود را در قرارداد job حمل نمی‌کند (11.51).
+- در worker failure handler نیز update با `id + shopId + PENDING` محدود شده است؛ این یک الگوی صحیح conditional write است.
+
+#### 11.52.6 — Purchasing و موجودی
+
+- `PurchasingService.createPurchaseInvoice` Supplier را با ID تنها می‌خواند؛ در schema/قرارداد فعلی Supplier فاقد shopId است. این موضوع باید به تصمیم روشن Global Supplier یا Tenant Supplier تبدیل شود؛ اگر Tenant Supplier انتخاب شود، supplierId باید همان Shop را اثبات کند.
+- Warehouse با ID تنها خوانده و سپس `warehouse.shopId === shopId` بررسی می‌شود (T1)؛ بهتر است query از ابتدا `id + shopId` داشته باشد.
+- Ingredientها با `id in ids + shopId` resolve می‌شوند (T0)، و Stock lookup نیز `ingredientId + warehouseId + shopId` دارد.
+- Stock update بعد از lookup با ID تنها انجام می‌شود؛ بهتر است update شرطی با `id + shopId + warehouseId + ingredientId` باشد. Transaction با Serializable یک حفاظت concurrency مفید است، ولی predicate write همچنان باید مالکیت را در همان statement حفظ کند.
+- PurchaseInvoice در schema فعلی shopId مستقل ندارد و invoiceNumber یکتایی سراسری دارد؛ این موضوع در 11.45 ثبت شده و باید قبل از پذیرش چند Tenant اصلاح یا با policy global روشن توجیه شود.
+- روابط Stock→Ingredient و Stock→Warehouse و برخی روابط مالی/کاتالوگ با شناسه‌های منفرد تعریف شده‌اند؛ ستون shopId در child به‌تنهایی جلوی اتصال child یک Shop به parent Shop دیگر را در سطح دیتابیس نمی‌گیرد. composite FKهای هم‌Tenant برای روابط حساس لازم‌اند.
+
+#### 11.52.7 — Finance، Payments و Analytics
+
+**Finance**
+- در نمونه‌برداری `FinanceService`، lookupهای Voucher، FiscalYear، FiscalPeriod، ChartOfAccount و mapping عمدتاً shopId را در where دارند؛ این بخش‌ها T0 مثبت هستند.
+- `setFiscalYearStatus` و برخی updateهای FiscalYear/FiscalPeriod پس از lookup scoped با ID تنها update می‌کنند؛ باید transaction + predicate tenant/status در write یا composite unique/compound relation برای جلوگیری از TOCTOU به‌کار رود.
+- branch comparison، Branchها را با `shopId + id in branchIds` resolve می‌کند؛ تعلق Shop اثبات می‌شود، اما Branch grant کاربر هنوز وجود ندارد.
+- ledger/report queryها باید branch filter و Shop filter را در تمام مسیرهای nested relation حفظ کنند؛ گزارش چندشعبه‌ای باید grant همه Branchهای درخواستی را بررسی کند، نه فقط Shop.
+- در create Voucher، ChartOfAccountها با Shop filter خوانده می‌شوند؛ اما `branchId` ورودی باید همان Shop را validate کند و branch grant/capability قبل از ثبت سند اعمال شود.
+
+**Payments و Financial Accounts**
+- `PaymentsService.createIntent` برای idempotency، FinancialAccount، Order، PaymentAllocation aggregate و payment lookup از shopId استفاده می‌کند؛ create Payment/Allocation/Attempt نیز shopId را ثبت می‌کند. این الگوی مثبت T0 است.
+- `captureManual`، refund و getById باید در بازبینی کامل method-by-method همین قرارداد را برای تمام Payment/Refund/Allocation/TreasuryMovement IDها حفظ کنند؛ صرف scoped بودن Payment اصلی برای هر child ID کافی نیست.
+- `FinancialAccountsService.list/create/deactivate` عمدتاً shopId-scoped است؛ ChartOfAccount link نیز با `id + shopId` اعتبارسنجی می‌شود. update نهایی حساب در deactivate پس از lookup scoped با ID تنها است و بهتر است شرط `id + shopId + isActive` در همان write باشد.
+- Transaction Serializable و idempotency keyهای tenant-scoped در این ماژول نقاط مثبت‌اند؛ تست race و nested-ID tampering همچنان لازم است.
+
+**Analytics**
+- Sales analytics و Shift performance در query اصلی `shopId` دارند.
+- `getTopProducts` در service هنوز shopId اختیاری تعریف شده است؛ router فعلی shopId را می‌فرستد، اما service contract با حذف فیلتر در callsite جدید می‌تواند global شود. shopId باید اجباری شود.
+- بعد از استخراج OrderItemهای Shop، Product name با IDهای استخراج‌شده خوانده می‌شود؛ Parent-derived scope (T2) است، ولی composite FK OrderItem→Product/Variant باید تضمین کند OrderItem یک Shop به Product متعلق به Shop دیگر اشاره نکند.
+- aggregate/count/groupBy و relation filters نیز باید همان Shop predicate را در سطح query اعمال کنند؛ فیلترکردن خروجی در حافظه جایگزین فیلتر دیتابیس نیست.
+
+#### 11.52.8 — Commission و CRM
+
+- `CommissionService.processOrderPayment` سفارش را با ID تنها می‌خواند و بعد shopId را مقایسه می‌کند (T1)؛ query باید از ابتدا `id + shopId` باشد.
+- duplicate JournalVoucher lookup با `reference + status` فاقد shopId است؛ امکان برخورد/اثر متقابل بین Tenantها دارد. lookup باید Shop-scoped و قید idempotency نیز compound و tenant-aware باشد.
+- update کیف پول User با ID تنها انجام می‌شود؛ چون owner از Shop resolve شده، Parent-derived scope محسوب می‌شود، ولی باید invariant مالکیت Shop و atomic/idempotent بودن تسویه حفظ شود. Wallet یک User global است و مدل انتساب آن به Shop/Settlement باید روشن باشد.
+- `CrmService.submitReview` Product را با ID تنها می‌خواند؛ shopId اختیاری و شرط post-fetch دارد و Customer ID ورودی را برای همان Shop resolve نمی‌کند. Review create نیز customerId/productId را در یک write می‌پذیرد؛ هر دو باید پیش از ثبت به همان Shop و Order/Customer معتبر متصل شوند.
+- `CrmService.earnPoints` Customer را با ID تنها می‌خواند و orderId ورودی را از نظر مالکیت و تعلق به همان Customer/Shop بررسی نمی‌کند؛ LoyaltyTransaction و افزایش balance باید فقط پس از اعتبارسنجی رابطهٔ Customer↔Order در transaction مجاز باشد.
+- در ARAM helperهای `awardPoints(phone,...,orderId)` و `clubStatus(phone)` نیز Customer با phone تنها resolve می‌شود؛ اگر شماره در سطح پلتفرم global است، Shop/customer identity باید روشن باشد؛ اگر چند Shop می‌توانند مشتری مشابه داشته باشند، query و unique key باید Tenant-aware شود.
+
+#### 11.52.9 — طبقه‌بندی اصلاحات
+
+**P0 — جلوگیری از نشت/تغییر بین Tenantها**
+1. ARAM warehouse.overview، warehouse.ingredients و warehouse.move: الزام shopId، اعتبارسنجی هم‌زمان Ingredient/Warehouse/Stock، transaction واحد، conditional update و حذف fallback `aram-main`.
+2. ARAM pulse: Shop-scoped counts و raw SQL؛ هیچ aggregate عملیاتی نباید همهٔ Shopها را در endpoint کارمند جمع کند.
+3. ARAM receipt.byOrder: افزودن مجوز امن دسترسی مشتری/کاربر یا receipt token امن؛ ID سفارش به‌تنهایی کافی نیست.
+4. Context: حذف first-Shop fallback و الزام exact ACTIVE ShopMembership قبل از ساخت ctx.user.shopId.
+5. Reservation no-show job: scope و status conditional و idempotency.
+6. بررسی تمام endpointهای public برای الزام Shop resolution و جلوگیری از cross-Shop IDs.
+
+**P1 — حذف الگوهای شکننده و یکپارچه‌سازی روابط**
+1. حذف یا محدودسازی repository methodهای ID-only مانند `OrderRepository.updateOrder`.
+2. اجباری کردن shopId در CatalogService و AnalyticsService؛ nullable Shop نباید فیلتر را حذف کند.
+3. تبدیل post-fetch ownership checks در Recipe، Purchasing، Commission و FinancialAccounts به query/write predicate tenant-scoped.
+4. اعتبارسنجی same-Shop تمام Customer/Product/Order/Reservation/Supplier/Branch/Warehouse/ChartOfAccount IDهای nested قبل از write.
+5. افزودن composite unique/FKهای `(shopId,id)` و FKهای هم‌Tenant برای روابط حساس؛ ابتدا dependency graph و migration compatibility بررسی شود.
+6. تعیین policy Global vs Tenant برای Supplier، Category، UnitOfMeasure، Product catalog، SiteSetting، CourtyardSpace، LoginAudit و User wallet.
+7. الزام Shop filter در تمام aggregate/count/groupBy و relation queries؛ هیچ optional tenant predicate در service حساس باقی نماند.
+8. بازبینی Prisma query logging و حذف داده حساس از logهای production.
+
+**P2 — Defense in depth و کیفیت عملیاتی**
+1. بررسی RLS یا Prisma query extensions فقط پس از تثبیت tenant context و transaction contract.
+2. ثبت actorId، tenantId، resourceId و authorization decision در audit برای writes حساس و worker jobs.
+3. استانداردکردن helperهای transaction، conditional update و retry برای P2034/P2002؛ از retry کور روی عملیات غیر idempotent اجتناب شود.
+4. اضافه‌کردن static scan/CI rule برای queryهای بدون shopId، raw SQL و writeهای ID-only؛ allow-list برای global/platform operations مستند باشد.
+5. تست migration و composite FK روی PostgreSQL واقعی؛ تست mock-only برای اثبات constraint کافی نیست.
+
+#### 11.52.10 — Acceptance tests الزامی
+
+- ساخت دو Shop با داده‌های مشابه و اثبات اینکه read، update، delete، aggregate، count و groupBy هیچ‌کدام داده Shop دیگر را شامل نمی‌شوند.
+- ID متعلق به Shop B در endpoint کاربر Shop A برای هر مدل حساس: 404/deny بدون side effect.
+- nested connect/create/update با Customer/Product/Ingredient/Warehouse/ChartOfAccount متعلق به Shop دیگر باید rollback شود.
+- تلاش برای اتصال Stock از Shop A به Ingredient یا Warehouse از Shop B باید توسط composite FK رد شود.
+- update/delete شرطی باید Shop ID و وضعیت مورد انتظار را در همان write predicate داشته باشد؛ race بین lookup و write نباید cross-tenant effect ایجاد کند.
+- endpointهای public menu/receipt باید Shop را از context معتبر تعیین کنند و ID سفارش/منو متعلق به Shop دیگر را افشا نکنند.
+- raw SQL و aggregateها باید با دادهٔ دو Shop تست شوند؛ پارامترها bind شده باشند و tenant predicate حذف‌پذیر نباشد.
+- worker payload با shopId یا resource ID دستکاری‌شده باید بدون تغییر موجودی/وضعیت رد شود؛ system job نیز identity/capability محدود داشته باشد.
+- revoke membership/grant در درخواست بعدی مؤثر باشد؛ cache یا JWT قدیمی نباید دسترسی را زنده نگه دارد.
+- برای عملیات مالی و انبار concurrent، آزمون idempotency، Serializable retry، conditional update و عدم ثبت دوبارهٔ سند/Movement اجرا شود.
+- تست‌های واقعی PostgreSQL برای FK، uniqueness، isolation و rollback؛ تست Redis برای worker queue؛ mock صرفاً مکمل باشد.
+
+#### 11.52.11 — محدودیت پوشش و وضعیت
+
+**موارد تأییدشده در snapshot:** Prisma client مرکزی فاقد tenant extension/RLS است؛ context هنوز membership-safe نیست؛ در ARAM warehouse و pulse مسیرهای بدون Tenant filter و در receipt مسیر public با ID تنها مشاهده شد؛ Catalog/Recipe/Commission/CRM چند الگوی ID-only یا optional tenant دارند؛ Finance و Payments در بسیاری از مسیرهای اصلی Shop filter صریح دارند؛ Analytics.getTopProducts هنوز Shop ID اختیاری دارد؛ repository عمومی Order update ID-only است.
+
+**مواردی که هنوز ممیزی کامل نشده‌اند:** تمام callsiteهای Prisma در تمام 447 مسیر tracked، تمام nested writes در هر ماژول، تمام raw SQL در کل مخزن، بدنهٔ همه تست‌ها، routeهای public در تمام ماژول‌ها، seed/scripts/ops، و آزمون زندهٔ PostgreSQL/Redis. این بخش inventory مبتنی بر فایل‌های اصلی و مسیرهای پرریسک است، نه گواهی امنیت کامل.
+
+**محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` به‌روزرسانی می‌شود. هیچ Prisma schema، migration، router، service، worker، test، seed یا UI تغییر نمی‌کند. هیچ دادهٔ production بررسی یا دست‌کاری نشده است. Phase 00 باز می‌ماند؛ PR همچنان Draft است و بدون اجازهٔ صریح کاربر merge نمی‌شود.
