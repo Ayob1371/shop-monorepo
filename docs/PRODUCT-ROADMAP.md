@@ -3515,3 +3515,99 @@ Nested create/update فقط وقتی امن است که Parent قبلاً Tenant
 **مواردی که هنوز ممیزی کامل نشده‌اند:** تمام callsiteهای Prisma در تمام 447 مسیر tracked، تمام nested writes در هر ماژول، تمام raw SQL در کل مخزن، بدنهٔ همه تست‌ها، routeهای public در تمام ماژول‌ها، seed/scripts/ops، و آزمون زندهٔ PostgreSQL/Redis. این بخش inventory مبتنی بر فایل‌های اصلی و مسیرهای پرریسک است، نه گواهی امنیت کامل.
 
 **محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` به‌روزرسانی می‌شود. هیچ Prisma schema، migration، router، service، worker، test، seed یا UI تغییر نمی‌کند. هیچ دادهٔ production بررسی یا دست‌کاری نشده است. Phase 00 باز می‌ماند؛ PR همچنان Draft است و بدون اجازهٔ صریح کاربر merge نمی‌شود.
+
+
+### 11.53 — Repository-wide database callsite inventory
+
+**هدف:** تبدیل ممیزی موردی 11.52 به inventory مبتنی بر فایل‌های واقعی شاخه و تفکیک callsiteهای production از تست، migration، seed و client transport. این مرحله فقط مستندات را تغییر می‌دهد.
+
+#### 11.53.1 — دامنه و روش اسکن
+
+- Git tree دقیق commit `b3fdfd061563b9c58547c863be633ec48b8315c9` بازخوانی شد؛ tree کامل و `truncated=false` بود.
+- Snapshot شامل **447 فایل tracked** و **336 فایل با پسوندهای کدنویسی/SQL/Prisma** است.
+- از این مجموعه، **163 مسیر backend/database** در محدوده `modules/`, `packages/`, `server/`, `scripts/`, seedها و `constraint.sql` استخراج و محتوای فایل‌ها خوانده شد؛ شامل Service، Router، worker، infrastructure، test، schema و migration.
+- جست‌وجوی pattern-based برای Prisma CRUD، aggregate/count/groupBy، transaction و raw SQL انجام شد؛ الگوهای مستقیم و رایج استخراج شدند. این اسکن AST نیست و متدهای غیرمستقیم، aliasهای دلخواه، فراخوانی‌های چندخطی غیرمعمول یا dynamic delegate ممکن است از الگو عبور کنند.
+- علاوه بر محدودهٔ backend، مسیرهای API transport، health، receipt و چند client data adapter در UI به‌صورت انتخابی بازبینی شدند؛ تمام 173 فایل باقی‌ماندهٔ UI هنوز خط‌به‌خط اسکن نشده‌اند.
+- بنابراین این inventory **پوشش کامل مسیرهای اصلی backend/database در snapshot** است، اما گواهی exhaustive تمام کد یا تضمین امنیتی نیست.
+
+#### 11.53.2 — نقشهٔ فایل‌های دارای الگوی دسترسی دیتابیس
+
+| حوزه | فایل‌های تأییدشده با callsite یا adapter دیتابیس | جمع‌بندی |
+|---|---|---|
+| Core / Database | `packages/core/src/context.ts`, `packages/database/src/client.ts`, `packages/database/src/index.ts`, `packages/core/src/rbac.ts`, `packages/core/src/trpc.ts` | Prisma client مشترک بدون tenant extension؛ Context و RBAC همچنان مرزهای اصلی authorization هستند |
+| Auth | `modules/auth/src/routers/authRouter.ts`, `modules/auth/src/services/AuthService.ts` | User/Session/Audit عملیات هویت‌محور و عمدتاً global هستند؛ عملیات target-user و session باید به permission مدیریتی و session ownership محدود بمانند |
+| Catalog | `modules/catalog/src/services/CatalogService.ts`, `modules/catalog/src/services/RecipeService.ts`, `modules/catalog/src/routers/catalogRouter.ts` | Category/ProductVariant/Recipe و Ingredient IDها؛ optional Shop و ID-only lookup در 11.52 ثبت شد |
+| Inventory | `modules/inventory/router.ts`, `modules/inventory/services/StockDeductionService.ts`, `modules/inventory/worker.ts`, `modules/inventory/queue.ts`, `modules/inventory/worker-entry.ts` | worker و stock deduction دارای transaction/conditional writeهای مفیدند؛ Recipe و Branch/warehouse grant و actor identity هنوز gap دارند |
+| Orders | `modules/orders/src/infrastructure/prisma.ts`, `modules/orders/src/routers/ordersRouter.ts`, `modules/orders/src/services/OrderService.ts`, `ReservationService.ts`, `ShiftService.ts`, `FraudAuditService.ts` | repository عمومی ID-only؛ سفارش‌های اصلی scoped؛ رزرو no-show و تعلق Table/Customer نیازمند اصلاح |
+| Finance | `modules/core-finance/services/finance.service.ts`, `financial-accounts.service.ts`, `order-sale-accounting.service.ts`, `payment-settlement-accounting.service.ts`, `refund-settlement-accounting.service.ts`, `sales-return-request.service.ts`, `shop-accounting-account-mapping.service.ts`, `shop-accounting-settings.service.ts` | اکثر مسیرهای مالی shop-scoped و transaction-based هستند؛ بعضی event/child lookups و writeهای پس از fetch باید method-by-method بررسی شوند |
+| Payments | `modules/payments/services/payments.service.ts`, `modules/payments/routers/payments.router.ts` | سرویس‌های اصلی ورودی shopId اجباری می‌گیرند و transaction/idempotency دارند؛ تمام child allocation/refund/movement IDها باید same-Shop validate شوند |
+| Purchasing | `modules/purchasing/services/purchasing.service.ts`, `modules/purchasing/routers/purchasing.router.ts` | Supplier global/بدون shopId؛ Warehouse post-fetch check؛ Stock update ID-only؛ PurchaseInvoice tenant key ندارد |
+| CRM / Commission | `modules/crm/services/crm.service.ts`, `modules/commission/services/commission.service.ts` | Review/Loyalty/Wallet و JournalVoucher idempotency نیازمند ownership scoping و قرارداد مشتری/کیف پول چندفروشگاهی |
+| Analytics | `modules/analytics/services/analytics.service.ts`, `modules/analytics/routers/analytics.router.ts` | گزارش‌های اصلی Shop-scoped؛ shopId در service مربوط به Top Products اختیاری است و باید اجباری شود |
+| Delivery | `modules/delivery/src/services/DeliveryZoneService.ts`, `DeliveryService.ts` | DeliveryConfig بر اساس Shop resolve می‌شود؛ Branch dimension در تنظیمات هنوز موجود نیست |
+| ARAM / API | `server/aram/aramRouter.ts`, `server/router.ts`, `app/api/trpc/[trpc]/route.ts`, `app/api/health/route.ts` | ARAM بزرگ‌ترین سطح تماس مستقیم با Prisma و endpointهای public/legacy را دارد؛ root router همهٔ ماژول‌ها را به یک API متصل می‌کند؛ health فقط probe بدون دادهٔ tenant است |
+| UI transport | `app/_modules/receipt/data/receiptApi.ts`, `warehouseApi.ts`, `posApi.ts`, `authApi.ts` | UI مستقیماً Prisma اجرا نمی‌کند؛ اما receipt و warehouse adapterها به endpointهای حساس ARAM متصل‌اند؛ UI authorization boundary نیست |
+| Operations / seed | `scripts/mobile/aram-migrate-mobile.mjs`, `seed-admin.ts`, `seed.ts`, `constraint.sql` | عملیات maintenance و seed خارج از request context هستند؛ باید platform/bootstrap identity، dry-run، backup و محدودیت محیط اجرا داشته باشند |
+
+#### 11.53.3 — یافته‌های افزوده از inventory سراسری
+
+**P0 — سطح حملهٔ tenant/public**
+1. `server/aram/aramRouter.ts` بزرگ‌ترین تجمع callsiteهای مستقیم Prisma را دارد. تمام مسیرهای بدون shopId، به‌ویژه `warehouse.overview`, `warehouse.ingredients`, `warehouse.move`, `pulse` و `receipt.byOrder`، در یک epic اصلاحی مشترک با 11.52 ثبت شوند؛ این‌ها نباید به‌صورت patchهای جدا و ناسازگار اصلاح شوند.
+2. `app/_modules/receipt/data/receiptApi.ts` مستقیماً `aram.receipt.byOrder` را صدا می‌زند و fallback محلی guest دارد. صفحهٔ `app/receipt/[orderId]/page.tsx` فقط orderId را از URL می‌گیرد؛ هیچ token اضافی در transport دیده نشد. بنابراین مجوز endpoint سرور باید مستقل از مخفی‌بودن لینک و UI enforce شود.
+3. `app/_modules/warehouse/data/warehouseApi.ts` دو endpoint ARAM بدون ورودی Tenant را فراخوانی می‌کند؛ اصلاح UI به‌تنهایی کافی نیست و scope باید در Context/Router/Service سرور اعمال شود.
+
+**P1 — مرزهای Router و Service**
+1. `server/router.ts` ماژول‌ها را در یک root router جمع می‌کند؛ نام‌گذاری `protectedProcedure` و `scopedProcedure` در ماژول‌ها یکنواخت نیست. Purchasing از `protectedProcedure` صرفاً auth استفاده می‌کند و `createSupplier` را بدون tenant key در مدل Supplier می‌سازد. تا زمانی که Supplier global بودنش به‌عنوان تصمیم محصول/داده تصویب نشده، این مسیر نباید به‌عنوان tenant-safe تلقی شود.
+2. `modules/orders/src/infrastructure/prisma.ts`، متد `updateOrder(id,data)` را با `where: { id }` اجرا می‌کند. قرارداد repository باید یا به `shopId` اجباری و write predicate tenant-scoped تغییر کند یا فقط در مسیرهای system-trusted قابل دسترسی باشد.
+3. `modules/catalog/src/routers/catalogRouter.ts` `ctx.user.shopId` را به Service می‌فرستد؛ اما service nullable بودن آن را می‌پذیرد. مرز Router خوب است ولی contract داخلی همچنان fail-open بالقوه دارد.
+4. `modules/analytics/routers/analytics.router.ts` در هر سه endpoint وجود shopId را assert و به Service ارسال می‌کند؛ این یک guard مثبت است، ولی optional بودن ورودی Service امکان regression در callsiteهای بعدی را ایجاد می‌کند.
+5. `modules/purchasing/routers/purchasing.router.ts` برای ایجاد Supplier از `protectedProcedure` و `prisma.supplier.create` استفاده می‌کند؛ مدل فعلی Supplier فاقد shopId است. مسیر خرید نیز supplierId را در Service با ID تنها resolve می‌کند. تصمیم Global Supplier یا Tenant Supplier باید قبل از گسترش خرید قطعی شود.
+
+**P1 — Auth و maintenance**
+1. `modules/auth/src/routers/authRouter.ts` عملیات User/Session را با شناسه‌های هویتی انجام می‌دهد؛ عملیات مدیرمحور مانند target user lookup و ایجاد session برای کاربر دیگر باید با capability پلتفرمی/مدیریتی محدود و audit شوند، نه صرفاً protected بودن endpoint.
+2. `scripts/mobile/aram-migrate-mobile.mjs` چند User را می‌خواند و mobile را به‌روزرسانی می‌کند؛ این اسکریپت tenant-facing نیست اما عملیات bulk روی identity است. پیش از اجرا باید backup، dry-run، گزارش تغییرات و قابلیت rollback داشته باشد.
+3. `seed-admin.ts` و `seed.ts` عملیات bootstrap با upsert انجام می‌دهند؛ اجرای آن‌ها باید به محیط و Shop seed موردنظر محدود و از production ناخواسته محافظت شود.
+4. `app/api/health/route.ts` از `$queryRaw` ثابت `SELECT 1` برای health probe استفاده می‌کند؛ این Query tenant data نمی‌خواند و پارامتر ورودی ندارد، بنابراین exception مستند از الزام shopId است.
+
+#### 11.53.4 — موارد مثبت و الگوهای قابل حفظ
+
+- `modules/inventory/worker.ts`: Order با `id + shopId + PENDING` خوانده و update نهایی با `updateMany` و شرط Shop/status انجام می‌شود.
+- `modules/inventory/services/StockDeductionService.ts`: OrderItem، MenuItem، Warehouse، Stock و Movement در چندین query با shopId محدود شده‌اند؛ recipe lookup و grantها باید تکمیل شوند.
+- `modules/payments/services/payments.service.ts`: create intent، capture، refund و allocationها در transaction اجرا می‌شوند؛ idempotency و Shop filter در مسیرهای اصلی وجود دارد.
+- `modules/core-finance/services/sales-return-request.service.ts`: request/approve/receive از transaction، Shop-scoped lookups، conditional updateMany و idempotency استفاده می‌کند؛ باید nested OrderItem ownership و روابط composite نیز تست شود.
+- `modules/core-finance/services/shop-accounting-account-mapping.service.ts`: mappingها با shopId خوانده/ساخته/حذف می‌شوند.
+- `modules/delivery/src/services/DeliveryZoneService.ts`: config با shopId resolve می‌شود.
+- `modules/analytics/routers/analytics.router.ts`: Shop context پیش از ورود به service اجباری است.
+- `app/api/health/route.ts`: raw SQL ثابت و صرفاً health probe است؛ در allow-list raw SQL قرار می‌گیرد، نه یک استثنای مبهم.
+
+#### 11.53.5 — تست‌ها و Migrationها
+
+- در inventory فایل‌ها، تست‌های اختصاصی Finance، Payments، Orders و Inventory وجود دارند؛ چند تست Inventory به PostgreSQL واقعی و raw SQL متکی‌اند و تست‌های concurrency/branch assignment نقاط شروع مناسبی‌اند.
+- تست‌های Finance/Payments زیادی transaction را با mock callback شبیه‌سازی می‌کنند؛ این‌ها رفتار service را می‌سنجند اما جایگزین آزمون واقعی PostgreSQL برای FK، uniqueness، isolation، nested relation و race نیستند.
+- Migrationهای جدید accounting، payments، amount unit، sales return، recipe revision، inventory deduction و Branch assignment در tree موجودند. اسکن نام/متن migrationها به‌تنهایی اثبات نمی‌کند تمام رابطه‌ها composite same-Shop FK دارند؛ schema و SQL هر constraint باید جداگانه reconcile شود.
+- `constraint.sql` نیز باید با Prisma schema و migration history تطبیق داده شود تا constraint دستیِ خارج از migration drift ایجاد نکند.
+- تعداد فایل‌های تست و migration، دلیل بر پوشش tenant isolation نیست؛ باید هر test case به یک invariant مشخص و دو-Shop fixture متصل شود.
+
+#### 11.53.6 — چک‌لیست تکمیل ممیزی
+
+- [x] Snapshot tree کامل و 447 tracked blob تأیید شد.
+- [x] 163 مسیر backend/database استخراج و خوانده شد؛ شامل source، tests، scripts، seeds، schema و migrations.
+- [x] CRUD/transaction/raw SQL patterns رایج در محدودهٔ بالا جست‌وجو شدند.
+- [x] Root router، API transport، health endpoint و client adapterهای حساس نمونه‌برداری شدند.
+- [ ] تمام 173 فایل app/UI به‌صورت کامل scan شوند تا هیچ server-side DB import یا hidden endpoint مصرف‌کننده از قلم نیفتد.
+- [ ] AST-based scan با TypeScript compiler/ts-morph یا ابزار هم‌ارز برای تمام callsiteهای Prisma اجرا شود؛ نتیجهٔ regex فعلی فقط inventory اولیه است.
+- [ ] هر Prisma callsite با مدل، عملیات، فایل/خط، ورودی tenant، predicate، authorization layer، transaction و classification در جدول machine-readable ثبت شود.
+- [ ] تمام relation scalarها و composite FKها بین مدل‌های Tenant-owned با Prisma schema و SQL migration تطبیق داده شوند.
+- [ ] تمام raw SQL، dynamic SQL، scripts و seedها با allow-list مستند شوند.
+- [ ] تست واقعی PostgreSQL دو-Shop و حمله با شناسه‌های cross-tenant برای هر مدل حساس اجرا شود.
+- [ ] نتیجهٔ نهایی با 11.49 (RBAC)، 11.50 (Branch/Warehouse)، 11.51 (cross-module) و 11.52 (query audit) reconcile شود.
+
+#### 11.53.7 — تصمیم‌ها و گام بعدی
+
+- تصمیم Global vs Tenant برای Supplier، Customer identity، SiteSetting، Category، shared catalog، User wallet و audit records باید به‌صورت صریح ثبت شود.
+- هیچ service حساس نباید با `shopId: string | null` به حالتی برسد که null شرط tenant را حذف کند؛ ورودی Tenant برای serviceهای tenant-facing باید non-null و اجباری باشد.
+- تمام update/deleteهای tenant-facing باید همان Shop predicate را در write statement داشته باشند یا از compound unique تضمین‌شده استفاده کنند.
+- تمام public endpointها باید Shop را از host/route context معتبر resolve کنند؛ شناسهٔ resource به‌تنهایی مجوز نیست.
+- گام بعدی پیشنهادی **11.54 — Prisma schema relational integrity & same-tenant foreign-key audit** است: تطبیق تمام relationهای Tenant-owned، composite unique/FK، nullable tenant keys و migration drift. پیش از هر اصلاح اجرایی، inventory و تصمیم‌های مالک محصول باید تأیید شوند.
+
+**محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، router، service، worker، test، seed یا UI تغییر نکرده است. Phase 00 باز می‌ماند و PR بدون اجازهٔ صریح کاربر merge نمی‌شود.
