@@ -4981,3 +4981,321 @@ WHERE c.id IS NULL
 **گام بعدی 11.61:** «P0 live catalog capture & migration-history reconciliation runbook»؛ تعریف خروجی دقیق queryهای read-only برای catalog و `_prisma_migrations`، قالب مقایسه با این ماتریس و گزارش drift. تا وقتی snapshot/دسترسی فقط‌خواندنی فراهم نشده، هیچ مقدار catalog یا validated state پر نخواهد شد.
 
 **محدودهٔ تغییر این مرحله:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
+
+
+## 11.61 — P0 live catalog capture & migration-history reconciliation runbook
+
+**هدف:** فراهم‌کردن روش استاندارد و قابل تکرار برای گرفتن evidence از PostgreSQL snapshot و تطبیق آن با source-level matrix مرحله 11.60. این مرحله فقط runbook و query contract را تعریف می‌کند؛ در این نشست هیچ اتصال به دیتابیس، snapshot، production، staging یا اجرای query catalog انجام نشده است.
+
+### 11.61.1 — وضعیت و مرز اجرا
+
+- وضعیت: `RUNBOOK READY / EXECUTION BLOCKED — NO DATABASE SNAPSHOT OR READ-ONLY ACCESS PROVIDED`.
+- آخرین commit source بررسی‌شده پیش از این سند: `bf609783c7727ee911bdc9136a6e1180c3922a8d`.
+- CI Run #523 برای همین SHA با نتیجه `success` ثبت شده است؛ این نتیجه فقط pipeline تعریف‌شده در workflow را اثبات می‌کند، نه catalog محیط‌های مستقر.
+- Workflow فعلی سرویس PostgreSQL 16 و Redis 7 را فراهم می‌کند و دستور `prisma migrate deploy --schema=packages/database/prisma/schema.prisma` را روی دیتابیس آزمایشی clean اجرا می‌کند. این clean replay با catalog production یا تاریخچه migration محیط‌های واقعی یکی نیست.
+- هیچ connection string، credential، host، IP، نام کاربری یا داده عملیاتی نباید در Git، issue، PR یا خروجی عمومی ثبت شود.
+- خروجی‌های catalog باید از snapshot ایزوله و role فقط‌خواندنی گرفته شوند. اتصال به production primary برای این کار مجاز نیست.
+
+### 11.61.2 — پیش‌شرط و هویت snapshot
+
+پیش از اجرای queryها، مالک داده/زیرساخت باید این موارد را در Run Manifest تأیید کند:
+
+| فیلد | الزام |
+|---|---|
+| snapshot_id | شناسه غیرمحرمانه و یکتا |
+| snapshot_created_at | زمان ایجاد snapshot با timezone |
+| restored_at | زمان restore در محیط ایزوله |
+| source_environment | نام طبقه‌بندی‌شده مثل staging/prod؛ بدون host یا secret |
+| database_name | نام منطقی دیتابیس؛ در گزارش عمومی در صورت حساسیت redact شود |
+| postgres_version | خروجی `version()` و `server_version_num` |
+| schema_scope | schemaهای بررسی‌شده، حداقل `public` در صورت استفاده پروژه |
+| readonly_role | نام role محدودشده و مرجع تأیید دسترسی |
+| transaction_mode | `REPEATABLE READ READ ONLY` |
+| repo_commit / schema_blob_sha | نسخه دقیق source مورد مقایسه |
+| migration_set_hash | hash manifest مرتب‌شده migrationها |
+| operator / approval_ref | اجراکننده و مجوز |
+| limitations | snapshot lag، redaction، schemaهای خارج از scope و queryهای ناموفق |
+
+**کنترل دسترسی:** role باید فقط SELECT روی catalogهای لازم و جدول `_prisma_migrations` داشته باشد؛ دسترسی CREATE/ALTER/DROP/INSERT/UPDATE/DELETE، اجرای functionهای ناشناخته و دسترسی به secretها لازم نیست. مالک snapshot باید قبل از اجرا restore را از نظر کامل‌بودن و زمان مبنا تأیید کند.
+
+### 11.61.3 — پروتکل ثابت اجرای session
+
+1. snapshot را در محیط جداگانه restore و شناسه/زمان آن را ثبت کنید.
+2. با role فقط‌خواندنی متصل شوید؛ connection string در manifest یا log قرار نگیرد.
+3. PostgreSQL version، database identity و schema scope را ثبت کنید.
+4. یک transaction با isolation سطح `REPEATABLE READ` و حالت `READ ONLY` باز کنید.
+5. statement timeout و lock timeout محدود و مقادیرشان ثبت شوند؛ timeout نباید به نتیجه صفر تعبیر شود.
+6. queryها فقط به ترتیب registry زیر اجرا شوند؛ هر خطا با status `FAILED`، SQLSTATE و query ID ثبت شود، بدون آنکه متن حساس یا داده شخصی به گزارش عمومی راه یابد.
+7. queryهای metadata و aggregate بر query نمونه‌ای اولویت دارند؛ هیچ ردیف مالی/شخصی خام export نشود.
+8. پس از اجرای موفق یا ثبت خطاها، transaction بسته و artifactهای manifest و خروجی immutable ذخیره شوند.
+9. hash خروجی canonical‌شده محاسبه و با run manifest پیوند داده شود.
+10. هر اجرای بعدی روی snapshot تازه run_id مستقل دارد؛ نتیجه snapshot قدیمی به‌عنوان وضعیت فعلی production بازنویسی نشود.
+
+الگوی شروع session:
+
+```sql
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout = '30s';
+SET LOCAL lock_timeout = '3s';
+
+SELECT
+  current_database() AS database_name,
+  current_setting('server_version_num') AS server_version_num,
+  version() AS postgres_version,
+  current_setting('search_path') AS search_path,
+  transaction_timestamp() AS captured_at;
+```
+
+این قطعه فقط الگوی مستندشده است و در این مرحله اجرا نشده است. پس از اتمام، `ROLLBACK` برای بستن transaction فقط‌خواندنی قابل استفاده است.
+
+### 11.61.4 — Query registry برای Catalog
+
+| Query ID | هدف | داده خروجی | وضعیت |
+|---|---|---|---|
+| TEN-P0-CAT-001 | هویت snapshot و version | database، version، زمان transaction، search_path | READY / NOT RUN |
+| TEN-P0-CAT-002 | کشف schema و جدول‌های هدف | schema، relation name، relation kind، وجود جدول migration | READY / NOT RUN |
+| TEN-P0-CAT-003 | کشف constraintها | نام، نوع، validated، deferrable، جدول child/parent، تعریف SQL | READY / NOT RUN |
+| TEN-P0-CAT-004 | تطبیق ترتیب ستون‌های FK | child columns و parent columns با ordinal position | READY / NOT RUN |
+| TEN-P0-CAT-005 | کشف indexها و unique tupleها | index name، unique، valid، ready، definition | READY / NOT RUN |
+| TEN-P0-CAT-006 | extension و exclusion prerequisites | extension name/version و constraint definition | READY / NOT RUN |
+| TEN-P0-MIG-001 | وجود و ساختار migration history | وجود `_prisma_migrations` و ستون‌های آن | READY / NOT RUN |
+| TEN-P0-MIG-002 | خلاصه migration history | migration name، checksum، start/finish، rolled back، applied steps | READY / NOT RUN |
+| TEN-P0-MIG-003 | اختلاف source و installed history | missing source migration، installed-only، checksum mismatch، incomplete/rolled-back | READY / NOT RUN |
+| TEN-P0-CMP-001 | مقایسه با ماتریس 11.60 | ALIGNED، MISSING، DEFINITION_MISMATCH، NOT_VALIDATED، SOURCE_ONLY، LIVE_ONLY | READY / NOT RUN |
+
+### 11.61.5 — SQL مرجع برای استخراج constraintها
+
+**TEN-P0-CAT-003 — تعریف و وضعیت constraintها**
+
+```sql
+SELECT
+  child_ns.nspname AS child_schema,
+  child.relname AS child_table,
+  con.conname AS constraint_name,
+  con.contype AS constraint_type,
+  con.convalidated AS is_validated,
+  con.condeferrable AS is_deferrable,
+  con.condeferred AS is_initially_deferred,
+  parent_ns.nspname AS parent_schema,
+  parent.relname AS parent_table,
+  pg_get_constraintdef(con.oid, true) AS definition,
+  con.confupdtype AS update_action_code,
+  con.confdeltype AS delete_action_code,
+  con.confmatchtype AS match_type_code
+FROM pg_constraint con
+JOIN pg_class child ON child.oid = con.conrelid
+JOIN pg_namespace child_ns ON child_ns.oid = child.relnamespace
+LEFT JOIN pg_class parent ON parent.oid = con.confrelid
+LEFT JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+WHERE child_ns.nspname = 'public'
+  AND child.relname IN (
+    'Stock', 'Ingredient', 'Warehouse', 'JournalVoucher',
+    'LedgerEntry', 'ChartOfAccount', 'PurchaseInvoice', 'Supplier',
+    'Order', 'Customer', 'Shift', 'Reservation',
+    'FinancialAccount', 'Payment', 'PaymentAttempt',
+    'PaymentAllocation', 'Refund', 'Settlement',
+    'SettlementLine', 'TreasuryMovement', 'Branch'
+  )
+ORDER BY child_ns.nspname, child.relname, con.conname;
+```
+
+**TEN-P0-CAT-004 — ستون‌های FK با حفظ ترتیب tuple**
+
+```sql
+SELECT
+  child_ns.nspname AS child_schema,
+  child.relname AS child_table,
+  con.conname AS constraint_name,
+  child_key.ordinality AS key_position,
+  child_attr.attname AS child_column,
+  parent_ns.nspname AS parent_schema,
+  parent.relname AS parent_table,
+  parent_attr.attname AS parent_column
+FROM pg_constraint con
+JOIN pg_class child ON child.oid = con.conrelid
+JOIN pg_namespace child_ns ON child_ns.oid = child.relnamespace
+JOIN pg_class parent ON parent.oid = con.confrelid
+JOIN pg_namespace parent_ns ON parent_ns.oid = parent.relnamespace
+JOIN LATERAL unnest(con.conkey) WITH ORDINALITY
+  AS child_key(attnum, ordinality) ON true
+JOIN LATERAL unnest(con.confkey) WITH ORDINALITY
+  AS parent_key(attnum, ordinality)
+  ON parent_key.ordinality = child_key.ordinality
+JOIN pg_attribute child_attr
+  ON child_attr.attrelid = child.oid
+ AND child_attr.attnum = child_key.attnum
+JOIN pg_attribute parent_attr
+  ON parent_attr.attrelid = parent.oid
+ AND parent_attr.attnum = parent_key.attnum
+WHERE con.contype = 'f'
+  AND child_ns.nspname = 'public'
+ORDER BY child.relname, con.conname, child_key.ordinality;
+```
+
+**TEN-P0-CAT-005 — indexها و unique target tupleها**
+
+```sql
+SELECT
+  schemaname,
+  tablename,
+  indexname,
+  indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+  AND tablename IN (
+    'Ingredient', 'Warehouse', 'JournalVoucher', 'ChartOfAccount',
+    'Supplier', 'Customer', 'Shift', 'Order',
+    'FinancialAccount', 'Payment', 'Settlement', 'Refund'
+  )
+ORDER BY tablename, indexname;
+```
+
+برای وضعیت فنی indexها (valid/ready و unique بودن)، خروجی تکمیلی زیر با `pg_index` و `pg_class` گرفته شود:
+
+```sql
+SELECT
+  ns.nspname AS schema_name,
+  tbl.relname AS table_name,
+  idx.relname AS index_name,
+  i.indisunique AS is_unique,
+  i.indisvalid AS is_valid,
+  i.indisready AS is_ready,
+  pg_get_indexdef(i.indexrelid) AS definition
+FROM pg_index i
+JOIN pg_class tbl ON tbl.oid = i.indrelid
+JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
+JOIN pg_class idx ON idx.oid = i.indexrelid
+WHERE ns.nspname = 'public'
+ORDER BY tbl.relname, idx.relname;
+```
+
+**TEN-P0-CAT-006 — extensionها**
+
+```sql
+SELECT extname, extversion
+FROM pg_extension
+ORDER BY extname;
+```
+
+کدهای action در خروجی خام catalog باید با mapping مستند PostgreSQL تفسیر شوند؛ برای مثال delete action شامل NO ACTION، RESTRICT، CASCADE، SET NULL و SET DEFAULT است. گزارش باید هم code خام و هم متن normalize‌شده را نگه دارد. برای exclusion constraint، `pg_get_constraintdef` مرجع تعریف operator و predicate است؛ وجود extension به‌تنهایی اثبات اجرای موفق exclusion روی داده‌های فعلی نیست.
+
+### 11.61.6 — کشف امن و استخراج Prisma migration history
+
+ابتدا وجود جدول و ستون‌ها بررسی شود؛ از فرض اینکه هر دیتابیس حتماً جدول Prisma history دارد خودداری شود.
+
+**TEN-P0-MIG-001 — کشف جدول و ستون‌ها**
+
+```sql
+SELECT
+  table_schema,
+  table_name,
+  column_name,
+  data_type,
+  is_nullable
+FROM information_schema.columns
+WHERE table_schema = 'public'
+  AND table_name = '_prisma_migrations'
+ORDER BY ordinal_position;
+```
+
+اگر جدول وجود داشت و ستون‌های مورد انتظار تأیید شدند، **TEN-P0-MIG-002** اجرا شود:
+
+```sql
+SELECT
+  migration_name,
+  checksum,
+  started_at,
+  finished_at,
+  rolled_back_at,
+  applied_steps_count,
+  CASE
+    WHEN rolled_back_at IS NOT NULL THEN 'ROLLED_BACK'
+    WHEN finished_at IS NULL THEN 'INCOMPLETE'
+    ELSE 'FINISHED'
+  END AS migration_state
+FROM public._prisma_migrations
+ORDER BY started_at, migration_name;
+```
+
+- `logs` و `applied_steps_count` در خروجی عمومی لازم نیستند؛ logs ممکن است جزئیات حساس داشته باشند. در صورت نیاز، فقط در محیط محدود و پس از redaction بررسی شوند.
+- `finished_at IS NULL` بدون بررسی `rolled_back_at` نباید به‌تنهایی failed تلقی شود؛ stateها جداگانه طبقه‌بندی شوند.
+- اگر جدول وجود ندارد، query اجرا نشود و status برابر `HISTORY_TABLE_MISSING` ثبت شود؛ این وضعیت به‌تنهایی ثابت نمی‌کند migrationها اجرا نشده‌اند، زیرا محیط ممکن است از سازوکار دیگری استفاده کرده باشد.
+- checksum فقط با migration file متناظر و الگوریتم/encoding مورد استفاده ابزار migration مقایسه شود؛ hash دلخواه از فایل جایگزین checksum Prisma نیست.
+
+### 11.61.7 — تطبیق source manifest با installed history
+
+1. از Git tree همان commit، تمام directoryهای زیر `packages/database/prisma/migrations/` به‌جز `migration_lock.toml` استخراج شوند.
+2. نام directoryها مرتب و به‌عنوان expected source migration set ثبت شوند؛ در snapshot بررسی‌شده 24 migration directory وجود دارد.
+3. نام‌های `migration_name` در `_prisma_migrations` با source set مقایسه شوند.
+4. موارد source موجود و installed غایب، installed-only، duplicate، incomplete، rolled-back و checksum mismatch جداگانه گزارش شوند.
+5. اختلاف نام یا checksum به‌صورت خودکار repair یا resolve نشود؛ علت ممکن است deploy ناقص، baseline متفاوت یا محیطی با source متفاوت باشد.
+6. `applied_steps_count` و زمان‌ها evidence هستند، نه اثبات schema parity.
+7. پس از reconcile نام و checksum، catalog constraint/index جداگانه با migration DDL مقایسه شود؛ migration history موفق لزوماً ثابت نمی‌کند هیچ drift دستی بعدی رخ نداده است.
+
+قالب نتیجه:
+
+| relation / migration | source expectation | live observation | classification | evidence_ref | reviewer |
+|---|---|---|---|---|---|
+| FK name | name + ordered child/parent tuple + action | catalog definition + convalidated | ALIGNED / MISSING / MISMATCH / NOT_VALIDATED | run/query hash | pending |
+| Unique target | expected tuple | valid unique index / constraint | PRESENT / MISSING / INVALID | run/query hash | pending |
+| Migration | directory + source checksum reference | history row + checksum | FINISHED / INCOMPLETE / ROLLED_BACK / ABSENT / MISMATCH | run/query hash | pending |
+
+### 11.61.8 — Classification و fail-closed rules
+
+| Classification | شرط |
+|---|---|
+| `ALIGNED_VALIDATED` | نام/tuple/action/definition با source منطبق و `convalidated=true` |
+| `PRESENT_NOT_VALIDATED` | constraint موجود است ولی `convalidated=false` |
+| `MISSING` | constraint مورد انتظار پس از بررسی کامل schema scope در catalog پیدا نشده است |
+| `DEFINITION_MISMATCH` | constraint با نام مشابه یا tuple/action/definition متفاوت است |
+| `DUPLICATE_SEMANTIC_FK` | بیش از یک FK با اثر ارجاعی هم‌معنا شناسایی شده؛ نیازمند review، نه حذف خودکار |
+| `SOURCE_ONLY` | source migration تعریف دارد اما در catalog scope مشاهده نشده |
+| `LIVE_ONLY` | catalog دارای قید بدون source متناظر در commit بررسی‌شده است |
+| `INDEX_MISSING_OR_INVALID` | unique target لازم وجود ندارد یا index معتبر/ready نیست |
+| `HISTORY_UNKNOWN` | جدول history یا مجوز/اطلاعات لازم برای reconcile موجود نیست |
+| `QUERY_FAILED` | permission، timeout، restore یا SQL error؛ هیچ نتیجه صفر تولید نمی‌شود |
+
+**قواعد مهم:**
+- نبودن constraint در نتیجه query با scope ناقص یا permission denied برابر `MISSING` نیست؛ باید `QUERY_FAILED` یا `HISTORY_UNKNOWN` بماند.
+- `convalidated=false` به معنی constraint نصب‌شده اما هنوز validate نشده است؛ آن را به `ALIGNED_VALIDATED` تبدیل نکنید.
+- FK با نام متفاوت ولی تعریف یکسان ابتدا `DEFINITION_MATCH_NAME_DIFFERENT` ثبت و برای review ارجاع شود؛ name-only matching کافی نیست.
+- ترتیب ستون‌های composite مهم است؛ tuple `(shopId,id)` با `(id,shopId)` در تطبیق کورکورانه برابر فرض نشود.
+- وجود index مشابه روی ستون‌ها بدون unique بودن، ترتیب صحیح یا predicate سازگار، target unique مورد نیاز را تأمین نمی‌کند.
+- catalog مشاهده‌شده فقط وضعیت snapshot زمان‌دار را نشان می‌دهد، نه تضمین وضعیت لحظه‌ای production.
+
+### 11.61.9 — خروجی‌های مورد انتظار و حفاظت داده
+
+هر run باید این artifactها را در مخزن evidence محدودشده تولید کند:
+
+1. `run-manifest.json` بدون secret و connection string.
+2. `catalog-constraints.json` شامل definition و validated status.
+3. `catalog-fk-columns.json` با ordered tupleهای child/parent.
+4. `catalog-indexes.json` شامل unique/valid/ready و definition.
+5. `migration-history-redacted.json` بدون logs حساس.
+6. `source-migration-manifest.json` از commit مشخص.
+7. `reconciliation-report.json` با classification، evidence refs و unresolved items.
+8. checksum canonical هر artifact و نتیجه نهایی sign-off.
+
+شناسه‌های عملیاتی رکوردها، مشتریان، شماره فاکتور، جزئیات پرداخت، connection string و logs خام در گزارش GitHub/PR قرار نمی‌گیرند. نمونه‌های رکوردی، اگر واقعاً لازم باشند، باید با دسترسی محدود، حداقل‌سازی و pseudonymization جداگانه مدیریت شوند.
+
+### 11.61.10 — چک‌لیست و معیار پذیرش
+
+- [x] Runbook و ترتیب queryهای Catalog/Migration ثبت شدند.
+- [x] SQL برای constraint definition، ordered FK columns، indexes و extensionها آماده شد.
+- [x] کشف جدول `_prisma_migrations` قبل از query تاریخچه الزامی شد.
+- [x] اختلاف source migration set و installed history تعریف شد.
+- [x] classificationهای missing/not-validated/mismatch/query-failed از هم جدا شدند.
+- [x] قواعد عدم افشای secrets و داده‌های عملیاتی ثبت شدند.
+- [x] CI #523 برای SHA مبنا `bf609783c7727ee911bdc9136a6e1180c3922a8d` موفق بود؛ فقط workflow test environment را پوشش می‌دهد.
+- [ ] snapshot ایزوله و مجوز کتبی فقط‌خواندنی فراهم شود.
+- [ ] Query IDهای TEN-P0-CAT-001 تا 006 اجرا و hash شوند.
+- [ ] Query IDهای TEN-P0-MIG-001 تا 003 اجرا و reconcile شوند.
+- [ ] TEN-P0-CMP-001 با matrix مرحله 11.60 تکمیل شود.
+- [ ] owner فنی/داده و مسئول زیرساخت اختلاف‌ها را بازبینی و sign-off کنند.
+- [ ] هر اختلاف نیازمند remediation به ADR مستقل ارجاع شود؛ هیچ اصلاح خودکاری انجام نشود.
+
+**نتیجهٔ 11.61:** روش capture و reconciliation آماده است، اما اجرای واقعی به snapshot و دسترسی کنترل‌شده وابسته است. تمام وضعیت‌های live catalog، validated state و migration history محیط‌های مستقر همچنان **UNKNOWN / NOT RUN** باقی می‌مانند.
+
+**گام بعدی 11.62:** «P0 evidence review & remediation decision gate»؛ پس از دریافت evidence واقعی، یافته‌ها را به تصمیم‌های جداگانه برای Stock، LedgerEntry، PurchaseInvoice، Order، Reservation و Payments تبدیل می‌کنیم. تا پیش از آن، remediation یا migration اجرایی شروع نمی‌شود.
+
+**محدودهٔ تغییر این مرحله:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
