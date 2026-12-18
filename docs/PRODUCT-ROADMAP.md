@@ -2341,3 +2341,87 @@ The following rows extend 11.40; they are not a complete all-source register:
 
 - Documentation only: no runtime, schema, migration, API, seed or test files were changed in this section. Findings and remediations remain audit items, not implemented fixes.
 - **Phase 00 remains open.**
+
+
+## 11.45 — Cross-module relation integrity, service entry points and schema-backed tenant review
+
+### 11.45.1 — Scope and evidence
+
+- Inspected the current Prisma schema, selected CRM/Purchasing/Catalog/Recipe/Commission/Analytics/Delivery/Payments/finance services and routers, ReservationService, OrderSaleAccountingService, the analytics service test, and the relevant reservation/recipe/inventory migrations.
+- Reviewed service implementations directly, but GitHub code-search did not return usable caller matches for the selected method names. Consequently, caller reachability is confirmed only where a router visibly wires the method; other callers and scheduler registration remain unresolved.
+- This is a targeted source-backed review, not a complete scan of all 308 source files or all database relations.
+
+### 11.45.2 — Corrections to earlier schema notes
+
+- Correction to 11.40/11.42/11.43 wording: the current Supplier model DOES have nullable shopId and a Shop relation. The PurchasingService comment saying Supplier has no shopId is stale. The actual gap is that supplier creation does not assign ctx.user.shopId, and invoice creation fetches Supplier by ID without checking Supplier.shopId.
+- Correction to the 11.43 CRM note: Customer.phone is not globally @unique in the current schema. The schema declares @@unique([shopId, phone]); however shopId is nullable, so PostgreSQL's ordinary NULL uniqueness semantics still permit duplicate phone values among unscoped/null-Shop customers. Customer.referralCode remains globally unique.
+- Review also has nullable shopId and a Shop relation in the current schema. The problem is not absence of that column; it is missing same-Shop validation of the referenced Customer and Product before creating the Review, plus the absence of composite tenant foreign keys tying those references to Review.shopId.
+- These corrections supersede the corresponding earlier shorthand notes; they do not remove the service-level findings below.
+
+### 11.45.3 — CRM identity, review and loyalty integrity
+
+- crm.router.ts visibly wires createCustomer and submitReview through auth-only protectedProcedure and passes ctx.user.shopId. No earnPoints route was found in the inspected CRM router; this does not prove that no other internal caller exists.
+- createCustomer writes the authenticated Shop ID. The compound unique (shopId, phone) supports tenant-local phone uniqueness for non-null Shop IDs; null-Shop legacy/unscoped rows need an explicit policy and migration/test coverage.
+- submitReview loads Product by ID only. Its condition rejects a different non-null Shop only when both the caller Shop and product.shopId are truthy; a Product with null shopId is accepted. It then writes the caller Shop ID but does not load/validate customerId against that same Shop. Prisma's current Review relations are ordinary single-column Customer/Product foreign keys, not composite (shopId, customerId/productId) constraints.
+- earnPoints(customerId, points, orderId) validates only that points are a positive integer and Customer exists by ID. It does not validate customer Shop, order existence, order Shop, paid/completed status, customer-order relationship, amount-derived reward, or duplicate order reward. The transaction protects the two writes from partial failure, but not business eligibility or replay. It is not exposed by the inspected crm.router.ts.
+- assertValidPoints currently throws InvalidRatingError as a placeholder for invalid points; introduce a dedicated domain error before exposing/reusing this path.
+- P0: make Review creation require a Shop-owned Product and Shop-owned Customer (or an explicit guest-review identity policy); make Product/Recipe/catalog reads fail closed for null Shop; do not expose earnPoints until authoritative order/customer/Shop eligibility and idempotency are enforced.
+
+### 11.45.4 — Purchasing and supplier tenant integrity
+
+- purchasing.router.ts creates Supplier with prisma.supplier.create({ data: input }) after checking only that ctx.user.shopId exists; it does not inject the authenticated Shop ID. Since Supplier.shopId is nullable, new suppliers can be unscoped/global depending on input schema.
+- PurchasingService.createPurchaseInvoice validates Warehouse by ID then compares warehouse.shopId, and validates every Ingredient with an explicit shopId filter. It loads Supplier by ID only and does not require supplier.shopId to equal the authenticated Shop (nor explicitly define a shared/global Supplier policy).
+- PurchaseInvoice has no shopId column in the current schema; its supplier and warehouse relations are single-column foreign keys. PurchaseInvoiceItem also relates to Ingredient and Warehouse by single IDs. Shop attribution is inferred from the validated Warehouse and copied into item/stock/movement rows, but the schema does not enforce that Supplier, invoice, ingredient and warehouse all belong to one Shop.
+- PurchaseInvoice.invoiceNumber is globally unique, not unique per Shop. This can create cross-tenant namespace collisions and should be a conscious policy decision rather than an accidental global constraint.
+- P0: decide tenant-local vs shared Supplier semantics; assign shopId on tenant supplier creation; reject foreign-Shop Supplier on invoice; validate supplier, warehouse, ingredients and invoice number under one tenant contract; consider composite Shop-aware foreign keys and per-Shop invoice-number uniqueness.
+
+### 11.45.5 — Catalog, Recipe and revision relation integrity
+
+- CatalogService.createProduct loads Category by ID only. Category currently has no shopId, so it is a shared/global taxonomy by schema design unless a future tenant-owned category model is introduced. Document this as a deliberate global reference, not as tenant ownership.
+- CatalogService.getProductById uses shopId ?? undefined; null Shop removes the tenant predicate. This is fail-open for callers without Shop context. RecipeService.getRecipeDetails loads Recipe by ID only; getRecipeForVariant checks variant Shop only when shopId is truthy. Both need tenant-required contracts or explicitly privileged internal-only entry points.
+- Recipe is linked to MenuItem by menuItemId and the field is unique, but Recipe, RecipeRevision and RecipeRevisionIngredient do not carry a Shop key. Their ingredient relations are ordinary ID-only foreign keys. updateRecipe validates the Variant/MenuItem Shop and ingredient IDs before writing, but the database does not independently enforce that every revision ingredient belongs to the Recipe's Shop.
+- The immutable-recipe migration adds revision tables and ordinary foreign keys, not composite tenant foreign keys. Thus application validation is currently the primary tenant boundary for recipe ingredient history and deduction snapshots.
+- P0: make read methods require Shop and fail closed; validate all nested recipe/variant/menu-item/ingredient relations at service boundaries; add two-Shop database tests and evaluate composite constraints for recipe revision ingredients and inventory deduction evidence.
+
+### 11.45.6 — Commission, analytics and accounting-event review
+
+- CommissionService.processOrderPayment validates Order Shop and COMPLETED state and loads chart accounts by Shop. However its duplicate-settlement lookup searches JournalVoucher by { reference: orderId, status: POSTED } without shopId, while the created voucher is Shop-attributed. Add shopId to the duplicate lookup and enforce database-backed idempotency for the settlement source.
+- The same service increments User.walletBalance for shop.ownerId. This is a global User-level wallet, not a Shop-scoped payable ledger. Confirm whether it is intentionally platform-level; otherwise replace it with a Shop-attributed liability/settlement balance and concurrency-safe posting. Voucher and wallet writes share a transaction, but concurrent duplicate calls still require a unique idempotency invariant.
+- AnalyticsService.getTopProducts accepts optional shopId and conditionally omits the Order Shop predicate when absent. The router currently supplies Shop context, but the service contract itself is unsafe for other callers. Make shopId required or split out a clearly privileged platform report.
+- The only inspected AnalyticsService test asserts Shop scoping for getShiftPerformance. No corresponding service test was found in the inspected test file for getTopProducts with missing Shop, cross-Shop orders, or product metadata.
+- OrderSaleAccountingService loads DomainEvent by event ID and validates payload.shopId against the supplied Shop. The inspected method does not also compare a persisted event.shopId column, if populated; confirm the DomainEvent schema and enforce equality between persisted event attribution and immutable payload attribution.
+- Positive controls: Payment and settlement-accounting services inspected here generally scope Payment, Refund, Order, FinancialAccount and mapped ChartOfAccount lookups by Shop and validate nested relation Shop IDs. Keep this explicit nested validation pattern consistent across older modules.
+
+### 11.45.7 — Reservation schema and database constraint
+
+- ReservationService.createReservation checks overlap with { shopId, tableId } but does not load Table/customer and does not validate that either belongs to the supplied Shop before create. Reservation.shopId is nullable; tableId/customerId are plain scalar fields in the current model, with no Table relation and no Customer relation visible on Reservation.
+- The migration reservation_overlap_constraint creates a PostgreSQL exclusion constraint over tableId + time range, filtered by PENDING/CONFIRMED, but does not include shopId. If table identifiers are not globally unique, two tenants using the same tableId can block one another. Confirm the table ID namespace; either enforce globally unique table IDs or include Shop identity in the exclusion key using an appropriate composite/expression design.
+- processNoShowJobs globally selects expired rows and updates each by ID only. The updates are not compare-and-set transitions; a concurrent confirmation/cancellation can be overwritten after selection. Use updateMany with id + expected status + expiry predicate and verify count, or a single atomic database transition.
+- P0: validate table/customer ownership; decide whether reservation table identifiers are global or tenant-local; make expiry/no-show state transitions conditional and test races.
+
+### 11.45.8 — Prioritized acceptance checklist
+
+**P0**
+1. Review/customer/product same-Shop integrity and fail-closed catalog/recipe reads.
+2. Supplier Shop attribution and same-Shop purchase invoice references; decide invoice-number namespace.
+3. Reservation table/customer ownership and compare-and-set expiry transitions.
+4. Commission duplicate settlement scoped by Shop with unique idempotency and an explicit global-wallet policy.
+5. Required Shop ID for tenant analytics and authoritative CRM loyalty reward eligibility.
+6. Database-backed tests for nested cross-Shop relations, including RecipeRevisionIngredient and PurchaseInvoiceItem.
+
+**P1**
+- Clarify Category global taxonomy policy and Customer null-Shop identity policy.
+- Verify DomainEvent persisted Shop attribution against event payload.
+- Expand analytics, purchasing, CRM, commission and reservation tests to include negative two-Shop cases and concurrency.
+- Establish actual caller/scheduler inventory for all reviewed service methods; do not infer reachability from filename or class existence.
+- Evaluate composite foreign keys for tenant-owned relations instead of relying exclusively on application-level checks.
+
+**Acceptance**
+- No tenant can create a Review, Reservation, PurchaseInvoice or Recipe revision that references another tenant's customer/product/table/supplier/ingredient/warehouse.
+- Tenant-scoped services cannot silently drop Shop filtering when Shop context is null or omitted.
+- A loyalty reward or commission settlement can be applied once only, based on a verified eligible order, and all monetary effects reconcile to a tenant-attributed ledger.
+- Concurrent reservation expiry cannot overwrite a newer state.
+- Every global/shared entity (Category, Supplier if global, owner wallet if platform-level) has an explicit documented policy and tests.
+
+- Documentation only: no runtime, schema, migration, API, seed or test files were changed in this section.
+- **Phase 00 remains open.**
