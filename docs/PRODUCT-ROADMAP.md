@@ -1,18 +1,3 @@
-function content(value) {
-    const iterate =
-      typeof value === "string" ? undefined : value?.[iteratorKey];
-    if (typeof iterate !== "function") {
-      return emitBlock(value);
-    }
-
-    // Reuse the method from a potentially stateful getter, with its original
-    // receiver. The for-of loop closes the iterator if the host rejects a block.
-    const blocks = { [iteratorKey]: () => apply(iterate, value, []) };
-    for (const block of blocks) {
-      emitBlock(block);
-    }
-  }
-
 ### 11.15 Financial services and ledger tenant-safety audit
 
 Scope inspected on branch `docs/accounting-phase-1-audit` at the audit baseline immediately after commit `0df5b129c0fb0039218ec07af411dc114c69c465`:
@@ -5772,3 +5757,227 @@ Approval شفاهی یا عبارت کلی «موافقم» بدون ADR ID، sc
 **گام بعدی 11.64:** P0 evidence review matrix & closure criteria — تعریف ماتریس نهایی برای اینکه هر artifact دریافتی به finding، severity، owner، ADR و gate متصل شود و مشخص شود چه شواهدی برای بستن هر blocker لازم است؛ بدون تکرار اجرای queryهای 11.61.
 
 **محدودهٔ تغییر 11.63:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+### 11.64 — P0 evidence review matrix & closure criteria
+
+**هدف:** تبدیل خروجی‌های intake مرحلهٔ 11.63 به ماتریس تصمیم‌پذیر و قابل ردیابی؛ هر artifact و query باید به finding، classification، severity، owner، ADR، gate و معیار بسته‌شدن متصل شود. این بخش خروجی‌های 11.59 تا 11.63 را مصرف می‌کند و query، snapshot یا نتیجهٔ live جدیدی جعل یا اجرا نمی‌کند.
+
+**وضعیت فعلی:** REVIEW MATRIX READY / LIVE EVIDENCE NOT RECEIVED / ALL SIX DOMAIN GATES BLOCKED
+
+- هیچ بستهٔ evidence واقعی، snapshot، catalog export، migration history زنده یا owner sign-off در اختیار پروژه قرار نگرفته است.
+- CI شمارهٔ 526 برای commit 0319f84c22fea7472b512215a0fb5a21888a4143 موفق شده است؛ این فقط صحت workflow همان SHA را نشان می‌دهد و نه سلامت دیتابیس زنده یا بسته‌شدن findingهای tenant.
+- هیچ موردی در این ماتریس به‌عنوان LIVE_CONFIRMED، CLOSED یا APPROVED_FOR_IMPLEMENTATION ثبت نمی‌شود. همهٔ وضعیت‌های live همچنان UNKNOWN/BLOCKED هستند.
+
+#### 11.64.1 — مدل طبقه‌بندی finding
+
+هر finding باید دقیقاً یک classification اصلی داشته باشد:
+
+| Classification | معنی | شرط استفاده |
+|---|---|---|
+| SOURCE_DESIGN_RISK | ریسک قابل مشاهده در schema، migration، query یا کد منبع | با ارجاع دقیق به commit و source file؛ بدون ادعای وقوع در live |
+| LIVE_CONFIRMED_DEFECT | نقص واقعاً مشاهده‌شده در catalog یا دادهٔ محیط هدف | فقط با snapshot پذیرفته‌شده، query موفق و کامل، provenance معتبر و review مستقل |
+| UNKNOWN | evidence کافی وجود ندارد یا نتیجه قابل تعیین نیست | از جمله نبود snapshot، scope نامعلوم یا تناقض حل‌نشده |
+| NOT_APPLICABLE | موضوع با دلیل مستند خارج از دامنه است | باید دلیل، scope و reviewer ثبت شود؛ صرفاً برای حذف blocker استفاده نشود |
+| QUERY_FAILED | query اجرا نشده یا اجرای آن با خطا/timeout/permission متوقف شده است | row count باید null بماند؛ هرگز معادل صفر نیست |
+
+**قواعد تعیین classification:**
+- مشاهدهٔ نقص در source، به‌تنهایی فقط SOURCE_DESIGN_RISK است؛ تبدیل آن به live defect نیازمند evidence زندهٔ پذیرفته‌شده است.
+- LIVE_CONFIRMED_DEFECT فقط وقتی مجاز است که snapshot identity، scope completeness، query status، checksum و catalog/data semantics همگی پذیرفته شده باشند.
+- query موفق با zero rows تنها در scope کامل و query معتبر می‌تواند نتیجهٔ «صفر مورد در این scope» بدهد؛ این نتیجه به scope دیگر یا کل production تعمیم داده نمی‌شود.
+- query failed، permission denied، timeout، prerequisite ناموجود و scope ناقص باید QUERY_FAILED یا UNKNOWN باقی بمانند؛ هیچ‌کدام به NOT_APPLICABLE یا zero تبدیل نمی‌شوند.
+- یک finding می‌تواند source risk و live unknown را هم‌زمان در دو فیلد جدا ثبت کند؛ classification اصلی باید روشن کند کدام ادعا اثبات شده است.
+
+#### 11.64.2 — Severity و اولویت رسیدگی
+
+Severity اثر بالقوه یا تأییدشدهٔ finding را توصیف می‌کند؛ classification وقوع را. این دو نباید با هم اشتباه شوند.
+
+| Severity | تعریف و معیار نمونه | اقدام |
+|---|---|---|
+| CRITICAL / P0 | امکان نقض مرز tenant یا افشای/تغییر دادهٔ Shop دیگر، فساد یا از دست‌رفتن تاریخچهٔ مالی، دورزدن authorization، یا اختلال گسترده در عملیات مالی/سفارش | توقف rollout مرتبط، escalation فوری، owner و Security/DB review؛ تا رفع و آزمون، gate بسته نمی‌شود |
+| HIGH / P1 | ناسازگاری مهم داده یا کنترل که دامنه/شرط وقوع محدودتر دارد، اما می‌تواند به گزارش مالی نادرست، رزرو/موجودی اشتباه یا دسترسی نامجاز منجر شود | برنامهٔ remediation اولویت‌دار، کنترل موقت مستند و acceptance test مستقل |
+| MEDIUM / P2 | ضعف محدود در قابلیت اطمینان، سازگاری schema/client، عملیات یا قابلیت مشاهده که مسیر بهره‌برداری مستقیم و گسترده ندارد | برنامهٔ اصلاح زمان‌بندی‌شده و آزمون regression |
+| INFO | مشاهدهٔ مستند، تفاوت بی‌اثر در scope فعلی یا بهبود مستندسازی/قابلیت مشاهده | ثبت و بازبینی؛ به‌تنهایی blocker نیست |
+
+**روش ارزیابی:** impact، exploitability، data-integrity consequence، blast radius و reversibility بررسی شوند. بالاترین اثر معتبر، severity را تعیین می‌کند؛ میانگین‌گیری برای پایین‌آوردن ریسک ممنوع است.
+
+**محدودیت مهم:** تا پیش از دریافت evidence، severity فقط با برچسب POTENTIAL و بر مبنای source risk ثبت می‌شود؛ وجود و تعداد رخداد live قطعی نیست. مثلاً ریسک tenant isolation در source می‌تواند POTENTIAL CRITICAL/P0 باشد، اما این به معنی اثبات cross-Shop row در production نیست. پس از evidence، severity وقوع تأییدشده جداگانه ثبت می‌شود و سابقهٔ ارزیابی قبلی حفظ خواهد شد.
+
+#### 11.64.3 — ماتریس سراسری Artifact / Query / Finding
+
+هر ردیف زیر یک قرارداد اتصال است؛ تا زمان دریافت artifact، ستون نتیجهٔ live برابر UNKNOWN است.
+
+| Evidence / Query | Finding family | Classification فعلی | Severity بالقوه | Owner / Reviewer | ADR / Gate |
+|---|---|---|---|---|---|
+| TEN-P0-STK-001 + CAT-003/004/005 + CMP-001 | duplicate، orphan، cross-Shop و composite FKهای Stock | SOURCE_DESIGN_RISK / live UNKNOWN | POTENTIAL P0 | Inventory Owner؛ DB Reviewer | STK-001 |
+| TEN-P0-LED-001 + CAT-003/004/005 + MIG-001/002/003 | مالکیت Voucher/Account، null/conflict و migration coverage دفترکل | SOURCE_DESIGN_RISK / live UNKNOWN | POTENTIAL P0 | Accounting Owner؛ Finance + DB Reviewer | LED-001 |
+| TEN-P0-INV-001 + CAT-003/004/005 + MIG-001/002/003 | مالکیت Supplier/Warehouse، tenant key و invoice number collision | SOURCE_DESIGN_RISK / live UNKNOWN | POTENTIAL P0/P1 | Purchasing + Finance Owner؛ DB Reviewer | INV-001 |
+| TEN-P0-ORD-001/002 + CAT-003/004/005 + MIG-003 | nullable Shop/Customer/Shift، cross-Shop relation و delete action | SOURCE_DESIGN_RISK / live UNKNOWN | POTENTIAL P0 | Orders/Product Owner؛ Security + DB Reviewer | ORD-001 |
+| TEN-P0-RES-001 + prerequisite RES-002 + CAT-003/004/005/006 | table ownership، overlap scope، extension/operator class و concurrency | SOURCE_DESIGN_RISK / live UNKNOWN | POTENTIAL P0/P1 | Reservation Owner؛ DB Reviewer | RES-001 |
+| TEN-P0-PAY-001 + CAT-003/004/005 + MIG-001/002/003 | SQL/Prisma/live FK parity، optional relation و duplicate semantic FK | SOURCE_DESIGN_RISK / live UNKNOWN | POTENTIAL P0 | Finance + Payments Owner؛ DB + Security Reviewer | PAY-001 |
+| CAT-001/002 و manifest | هویت snapshot، نسخه PostgreSQL، schema scope و coverage | UNKNOWN تا پذیرش manifest | P0 gate prerequisite | Data Owner؛ Evidence Reviewer | همهٔ ADRها |
+| CAT-003/004/005/006 | constraint definition، ordered tuple، validated state، index valid/ready و extension | UNKNOWN تا پذیرش catalog | P0/P1 برحسب رابطه | DB/Platform Owner | ADR مربوط |
+| MIG-001/002/003 و source manifest | اختلاف source/live migration، checksum، failed/rolled-back/incomplete | UNKNOWN تا تطبیق کامل | P0/P1 برحسب اثر | DB/Platform Owner؛ Release Reviewer | همهٔ ADRهای متأثر |
+| CMP-001 و reconciliation report | اختلاف source design با live catalog و داده | UNKNOWN تا reconciliation | برابر بالاترین اثر معتبر | DB Reviewer + Domain Owner | ADR مربوط |
+| CI exact SHA و commit metadata | قابلیت تکرار build/migration/test برای همان commit | CI #526 موفق برای SHA ثبت‌شده؛ live DB نامعلوم | INFO برای CI؛ جایگزین P0 evidence نیست | Engineering Owner | همهٔ ADRها |
+
+**تفسیر ماتریس:** CI موفق، source migration replay یا Prisma validation می‌تواند evidence کیفیت تغییرات مخزن باشد، اما جایگزین catalog و data evidence محیط هدف نیست. همچنین CI سبز finding داده‌ای را نمی‌بندد.
+
+#### 11.64.4 — معیارهای اختصاصی بسته‌شدن هر حوزه
+
+**A. Stock — ADR-P0-STK-001**
+- evidence کامل از duplicateهای کلید منطقی Stock، orphanها و cross-Shop mismatchها؛ grain موجودی و ابعاد احتمالی batch/lot باید توسط Inventory Owner تأیید شود.
+- وجود unique tupleهای لازم در Ingredient و Warehouse و تطابق دقیق ترتیب ستون‌های composite FK در child/parent بررسی شود.
+- FKها باید در catalog واقعی موجود، validated و متکی به indexهای valid/ready باشند؛ صرف وجود نام constraint کافی نیست.
+- هیچ mismatch با انتخاب اولین Shop، نام مشابه یا مقدار پیش‌فرض backfill نشود؛ تمام موارد unresolved دارای quarantine reason و owner decision باشند.
+- آزمون PostgreSQL دو Shop: relation صحیح همان Shop پذیرفته، Ingredient/Warehouse متعلق به Shop دیگر رد، و عملیات هم‌زمان/rollback بدون تغییر موجودی نامرتبط.
+- **Closure:** evidence پذیرفته‌شده + conflict count تعیین تکلیف‌شده + تصمیم grain/ownership + composite constraints و index تأییدشده + تست مثبت/منفی دو Shop + migration diff/replay و rollback یا forward-fix مصوب.
+
+**B. LedgerEntry — ADR-P0-LED-001**
+- برای هر candidate، Shop مربوط به Voucher و Account باید مستقل استخراج و با هم مقایسه شود؛ فقط pair هم‌Shop می‌تواند candidate انتساب باشد.
+- Voucher/Account با Shop null، mismatch یا نبود lineage قطعی باید quarantine بماند؛ هیچ‌کدام با first Shop یا حدس از کاربر/سند تخصیص نیابد.
+- تصمیم نهایی دربارهٔ افزودن tenant key به LedgerEntry و relationهای مرکب باید با Accounting Owner ثبت شود؛ دفترکل immutable باقی بماند.
+- تطبیق تعداد و جمع‌های کنترلی debit/credit و trial balance پیش و پس از remediation، به تفکیک scope مصوب، لازم است؛ اختلاف حتی اگر تعداد رکورد صفر باشد باید توضیح داده شود.
+- آزمون‌های cross-Shop، null/conflict quarantine، posting idempotency و عدم UPDATE/DELETE تاریخچهٔ ثبت‌شده اجرا شوند.
+- **Closure:** lineage کامل و قابل ممیزی، همهٔ null/conflictها تعیین تکلیف‌شده یا exception مصوب، تراز مالی reconcile شده، owner sign-off و DB/Security review، migration و آزمون immutable history پذیرفته‌شده.
+
+**C. PurchaseInvoice — ADR-P0-INV-001**
+- وضعیت Supplierهای tenant-owned/global/null و profile احتمالی باید صریحاً توسط Purchasing و Finance Owner تصمیم‌گیری شود.
+- Warehouse و Supplier فقط در صورت توافق Shop و lineage قطعی می‌توانند مبنای candidate tenant assignment باشند؛ اختلاف یا null به quarantine می‌رود.
+- invoiceNumber با unique سراسری فعلی حفظ می‌شود؛ تغییر به unique در سطح Shop یا backfill شماره‌ها نیازمند تصمیم جداگانه و evidence collision است.
+- هیچ Supplier یا Warehouse از روی نام، شماره تماس، ترتیب ID یا Shop پیش‌فرض انتخاب نشود.
+- آزمون دو Shop برای Supplier/Warehouse مجاز و غیرمجاز، invoice number collision، legacy null و عدم حذف/بازنویسی سند مالی لازم است.
+- **Closure:** owner decision برای Supplier ownership/profile، Warehouse agreement، همهٔ collisionها و موارد unresolved تعیین تکلیف‌شده، سیاست invoiceNumber مستند، حفظ اسناد و تست migration/replay پذیرفته‌شده.
+
+**D. Order — ADR-P0-ORD-001**
+- null بودن Order.shopId، customerId و shiftId جداگانه اندازه‌گیری و تفسیر شود؛ این سه null معنای یکسان ندارند.
+- Customer shared/global identity و Shift tenant ownership باید تصمیم رسمی داشته باشند؛ branchless Order نیز سیاست مستقل دارد.
+- هر composite FK و delete action باید بررسی شود تا ON DELETE SET NULL ناخواسته Order.shopId را همراه customerId/shiftId تهی نکند.
+- آزمون‌ها شامل guest/null Customer، Shift null، Customer/Shift همان Shop، cross-Shop rejection، branchless Order، delete/detach و worker/POS/report regression هستند.
+- **Closure:** owner decisions برای Customer و Shift و branchless policy، relation/delete semantics تأییدشده، تمام cross-Shopها و nullها تعیین تکلیف، Shop ID تاریخی حفظ‌شده، تست PostgreSQL و migration diff بدون null کردن tenant key.
+
+**E. Reservation — ADR-P0-RES-001**
+- RES-002 تا زمان تصویب مدل Table/Area و منبع ownership همچنان prerequisite مسدود است؛ هیچ tableId تاریخی به Shop یا Branch حدس زده نمی‌شود.
+- definition واقعی exclusion، operator class، extension، predicate status و index validity از catalog خوانده و با source تطبیق داده شود.
+- دو Shop با tableId یکسان نباید روی هم اثر بگذارند؛ دو رزرو هم‌پوشان برای همان میز/Shop باید طبق policy رد شوند و بازه‌های غیرهم‌پوشان پذیرفته شوند.
+- race/concurrency test روی PostgreSQL واقعی و semantics timezone، start/end و statusهای مشمول constraint بررسی شود.
+- **Closure:** Table/Area ownership و branch policy تصویب‌شده، RES-002 رفع‌شده، mapping تاریخی معتبر یا quarantine کامل، exclusion/index/extension تأییدشده، concurrency test موفق و rollout/maintenance plan پذیرفته‌شده.
+
+**F. Payments — ADR-P0-PAY-001**
+- هر FK در سه لایهٔ Prisma، migration SQL و live catalog با ordered child/parent tuple و delete/update action مقایسه شود.
+- SQL composite FKs قوی‌تر از Prisma باید بدون تولید migration مخرب به parity برسند؛ FK ساده و مرکب هم‌نام فقط پس از اثبات semantic duplication قابل حذف است.
+- nullable بودن accountId/paymentId/refundId و optional relationها باید با semantics واقعی SQL و Prisma حفظ شود؛ NULL معتبر به‌عنوان orphan طبقه‌بندی نشود.
+- migration diff نباید FK معتبر را ناخواسته drop/recreate کند؛ index/constraint validity و اثر روی Payment، Settlement و Treasury بررسی شود.
+- آزمون دو Shop برای شش گروه relation SQL-stronger، nullable optional relations، عدم duplicate constraint، Prisma validate/generate، clean replay و عدم تغییر مبلغ/currency/immutable history لازم است.
+- **Closure:** parity matrix کامل و پذیرفته‌شده، هر duplicate با evidence و approval تعیین تکلیف، nullable semantics مصوب، diff غیرمخرب، migration/replay و تست‌های DB-level موفق، Finance/Payments و DB/Security sign-off.
+
+#### 11.64.5 — معیارهای بسته‌شدن Cross-cutting
+
+| موضوع | شواهد لازم | شرط بسته‌شدن |
+|---|---|---|
+| Snapshot identity و provenance | manifest، snapshot ID، زمان، PostgreSQL version، scope و source commit | identity معتبر، source SHA و schema/migration hash دقیق، scope کامل و تأیید Data Owner |
+| Query coverage | registry و status تمام queryها و prerequisiteها | تمام queryهای لازم SUCCESS و scope_complete؛ FAILED/TIMED_OUT/PERMISSION_DENIED/NOT_RUN/BLOCKED حل یا به‌عنوان blocker باز نگه داشته شوند |
+| Constraint catalog | تعریف و ordered columns، referenced tuple، actions، convalidated | تطبیق دقیق source/live؛ هر missing/mismatch/unvalidated دارای finding و تصمیم مشخص |
+| Indexes/extensions | definition، unique/predicate، valid/ready، extension/version/operator class | تمام indexها و extensionهای موردنیاز معتبر؛ استثناها با دلیل و owner approval |
+| Migration history | 24 source migrations، _prisma_migrations، checksum و finished/rolled-back/failed state | تمام اختلاف‌ها توضیح و تعیین تکلیف؛ checksum mismatch یا migration نامشخص مانع closure است |
+| Source integrity | blob SHA فایل‌های منبع، migration-set hash و commit دقیق | manifest قابل تکرار و hashها تأییدشده |
+| Security/access | read-only role، privilege scope، redaction، artifact access log | نبود write/DDL privilege، PII/secret غیرضروری و تأیید Security/Data Owner |
+| CI/release | run موفق روی exact commit و PR head، migration replay و تست‌های لازم | CI همان SHA موفق؛ CI قدیمی‌تر قابل تعمیم نیست؛ CI هرگز جایگزین live evidence نیست |
+
+**قاعدهٔ migration history:** وجود 24 migration در source به‌تنهایی ثابت نمی‌کند همه روی محیط هدف اجرا شده‌اند. هر migration باید با نام، checksum و state واقعی تطبیق یابد؛ failed، rolled-back، incomplete یا checksum mismatch تا توضیح و تصمیم رسمی blocker باقی می‌ماند.
+
+#### 11.64.6 — قالب استاندارد Finding
+
+هر finding در reconciliation report با ساختار زیر ثبت شود؛ مقدار ناشناخته null/UNKNOWN باشد و هرگز حدس زده نشود:
+
+```json
+{
+  "finding_id": "P0-<DOMAIN>-<SEQUENCE>",
+  "domain": "Stock|LedgerEntry|PurchaseInvoice|Order|Reservation|Payments|CrossCutting",
+  "source_refs": [],
+  "query_ids": [],
+  "artifact_refs": [],
+  "run_id": null,
+  "classification": "SOURCE_DESIGN_RISK|LIVE_CONFIRMED_DEFECT|UNKNOWN|NOT_APPLICABLE|QUERY_FAILED",
+  "severity": "CRITICAL_P0|HIGH_P1|MEDIUM_P2|INFO",
+  "severity_basis": "POTENTIAL|CONFIRMED",
+  "affected_count": null,
+  "scope_complete": false,
+  "sample_hash": null,
+  "owner_role": "UNASSIGNED",
+  "reviewer_role": "UNASSIGNED",
+  "adr_id": null,
+  "gate_status": "BLOCKED",
+  "required_closure_evidence": [],
+  "closure_evidence_refs": [],
+  "known_exceptions": [],
+  "opened_at_utc": null,
+  "reviewed_at_utc": null,
+  "closed_at_utc": null
+}
+```
+
+قواعد ثبت:
+- affected_count فقط از query موفق و scope کامل مقدار می‌گیرد؛ در غیر این صورت null است.
+- sample_hash باید hash نمونهٔ redacted/pseudonymous باشد؛ raw row یا شناسهٔ شخصی در PR قرار نمی‌گیرد.
+- severity basis برابر POTENTIAL تا زمان تأیید live است؛ ارتقا به CONFIRMED باید دلیل و reviewer داشته باشد.
+- بستن finding نیازمند closure evidence refs است؛ تغییر status بدون artifact یا approval معتبر ممنوع است.
+- یک artifact می‌تواند چند finding ایجاد کند؛ یک finding نیز ممکن است به چند query و artifact وابسته باشد.
+
+#### 11.64.7 — State machine و قواعد Gate
+
+چرخهٔ اصلی هر حوزه/ADR:
+
+OPEN → EVIDENCE_PENDING → EVIDENCE_ACCEPTED → OWNER_DECISION_PENDING → DESIGN_REVIEW → APPROVED_FOR_IMPLEMENTATION → IMPLEMENTED → VERIFIED → CLOSED
+
+وضعیت‌های جانبی:
+- BLOCKED: prerequisite، evidence، owner یا approval لازم موجود نیست.
+- REJECTED: evidence یا طرح با reason code رد شده و نیازمند اصلاح/ارائهٔ مجدد است.
+- DEFERRED: owner با دلیل و تاریخ بازبینی، تصمیم را به تعویق انداخته؛ این وضعیت معادل CLOSED نیست.
+- NEEDS_RERUN: query یا artifact باید با run_id جدید دوباره تولید شود.
+
+**قواعد انتقال:**
+1. EVIDENCE_PENDING → EVIDENCE_ACCEPTED فقط پس از identity، access، integrity، coverage و semantic review.
+2. OWNER_DECISION_PENDING → DESIGN_REVIEW فقط با owner و approver واقعی، انتخاب گزینه، دلیل، exceptionها و scope امضاشده.
+3. DESIGN_REVIEW → APPROVED_FOR_IMPLEMENTATION فقط با DB/platform، Security و test/rollout review متناسب با ریسک.
+4. APPROVED_FOR_IMPLEMENTATION به‌تنهایی اجازهٔ تغییر مخزن نیست؛ اجرای تغییر همچنان نیازمند مجوز صریح کاربر است.
+5. IMPLEMENTED → VERIFIED نیازمند commit دقیق، migration result، acceptance tests و CI موفق روی همان SHA است.
+6. VERIFIED → CLOSED نیازمند پذیرش owner، reviewer مستقل، evidence نهایی و تعیین تکلیف همهٔ exceptionهاست.
+7. هر تغییر در schema، migration set، source commit، query bundle یا snapshot که نتیجه را تحت تأثیر قرار دهد، نیازمند re-review findingهای متأثر است.
+
+**عدم auto-close:** هیچ finding یا ADR صرفاً به‌دلیل query با zero rows، clean CI، Prisma validate، clean database replay، گذشت زمان یا نبود گزارش خطا بسته نمی‌شود. scope کامل، provenance، owner decision و closure evidence باید همگی وجود داشته باشند.
+
+#### 11.64.8 — Gate ownership و تفکیک مسئولیت
+
+| مسئولیت | نقش پاسخ‌گو | اختیار / محدودیت |
+|---|---|---|
+| صحت snapshot و مجوز دسترسی | Data Owner | تأیید محیط، scope، redaction و retention؛ تصمیم معماری به‌جای Domain Owner نمی‌گیرد |
+| مالکیت معنایی داده | Domain Owner مربوط | تعیین سیاست Shop/Branch/Global و exceptionهای کسب‌وکار |
+| صحت catalog و migration | DB/Platform Owner | تأیید DDL، index، lock، migration و recovery |
+| مرز tenant و مجوزها | Security Reviewer | بازبینی cross-Shop، access و threat impact؛ حق چشم‌پوشی از دادهٔ ناشناخته ندارد |
+| پذیرش طراحی و آزمون | Engineering/Implementation Reviewer | بازبینی diff، tests، rollout و observability |
+| اجازهٔ شروع تغییرات در مخزن | کاربر/صاحب پروژه | approval صریح برای اجرای implementation؛ تأیید ADR به‌تنهایی جای آن را نمی‌گیرد |
+
+در صورت هم‌پوشانی نقش‌ها، حداقل یک reviewer مستقل برای تصمیم‌های P0 لازم است. نام اشخاص تا زمان تأیید رسمی UNASSIGNED می‌ماند.
+
+#### 11.64.9 — Definition of Done و وضعیت واقعی
+
+**Review Matrix Ready:**
+- [x] classification بین source risk و live confirmed تفکیک شد.
+- [x] severity و قاعدهٔ potential/confirmed تعریف شد.
+- [x] artifact/query به شش حوزه، owner، ADR و gate متصل شد.
+- [x] معیارهای closure اختصاصی Stock، LedgerEntry، PurchaseInvoice، Order، Reservation و Payments ثبت شد.
+- [x] معیارهای cross-cutting برای snapshot، query coverage، catalog، index/extension، migration history، source integrity، security و exact-SHA CI تعریف شد.
+- [x] finding schema و state machine با وضعیت‌های جانبی تعریف شدند.
+- [x] ممنوعیت auto-close و محدودیت CI به‌عنوان جایگزین live evidence صریح شد.
+- [ ] evidence واقعی و manifest معتبر دریافت و پذیرفته شود.
+- [ ] queryهای لازم با scope کامل اجرا و تمام findingها ثبت شوند.
+- [ ] ownerها و reviewerهای واقعی تعیین و شش ADR امضا شوند.
+- [ ] هر حوزه closure criteria خود را تکمیل و مستقل تأیید کند.
+
+**وضعیت فعلی حوزه‌ها:** Stock، LedgerEntry، PurchaseInvoice، Order، Reservation و Payments همگی BLOCKED — LIVE EVIDENCE NOT RECEIVED هستند. این وضعیت نشان‌دهندهٔ نبود evidence است، نه اثبات وجود یا عدم وجود defect در production.
+
+**نتیجهٔ 11.64:** ماتریس review، taxonomy، severity، finding contract، closure criteria و gate state machine آماده شد؛ اما هیچ live finding بسته نشده و هیچ ADR برای implementation تأیید نشده است. مرحلهٔ بعد باید بر دریافت و پذیرش بستهٔ واقعی 11.63 و تکمیل review بر اساس همین ماتریس متمرکز باشد، نه افزودن طراحی موازی یا شروع migration.
+
+**گام بعدی 11.65:** P0 evidence readiness checkpoint & blocker register — بررسی وجود واقعی بستهٔ شواهد و کامل‌بودن manifest/query registry، ثبت blockerهای باقی‌مانده با owner و اقدام لازم؛ در صورت نبود evidence، حفظ gateهای BLOCKED و عدم تکرار مستندات قبلی.
+
+**محدودهٔ تغییر 11.64:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
