@@ -6984,3 +6984,32 @@ Invariantهای جدول، **هدف پیشنهادی برای بررسی** هس�
 **نتیجهٔ 11.71:** اجرای review روی ورودی‌های موجود به `BLOCKED_INCOMPLETE` رسید؛ package evidence واقعی و owner decision دریافت نشده است. source-level risks همچنان LIVE UNKNOWN هستند. CI #533 در زمان بررسی در حال اجرا بود و هیچ نتیجهٔ نهایی به آن نسبت داده نمی‌شود. گام واقعی بعدی دریافت package و owner authority است، نه افزودن مستندات تکراری یا شروع remediation.
 
 **محدودهٔ تغییر 11.71:** فقط `docs/PRODUCT-ROADMAP.md`. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+### 11.72 — P0 external evidence & owner handoff checkpoint
+
+**هدف:** تعیین اینکه آیا پس از review مرحلهٔ 11.71 ورودی واقعی تازه‌ای برای عبور از blockerهای P0 رسیده است یا خیر؛ جلوگیری از ادامهٔ مستندسازی تکراری در نبود ورودی عملیاتی.
+
+**وضعیت:** `EXTERNAL HANDOFF REQUIRED / NO NEW EVIDENCE OR OWNER DECISIONS RECEIVED / P0 EXECUTION BLOCKED`
+
+- Repository/branch/head مبنا: `Ayob1371/shop-monorepo` / `docs/accounting-phase-1-audit` / `fb362d3a5399b3b90e95cc6fedfc364ad8beb467`.
+- بازبینی tree کامل مخزن (651 path، بدون truncation) انجام شد؛ هیچ‌یک از 12 artifact بستهٔ P0 و هیچ owner decision امضاشده‌ای در مسیرهای مخزن یافت نشد.
+- فایل‌های snapshot موجود، snapshotهای عملیاتی سفارش/موجودی‌اند و جایگزین snapshot دیتابیس، catalog مقصد یا migration history نصب‌شده نیستند.
+- CI #534 برای همین SHA موفق است (Prisma Client، migration روی PostgreSQL تمیز، typecheck و unit tests). این CI تشخیص P0 روی دیتابیس هدف اجرا نمی‌کند و هیچ blocker داده/مالکیت را نمی‌بندد.
+- هر 9 blocker و هر 6 ADR طبق 11.70–11.71 باز/مسدود باقی می‌مانند؛ live status و affected_count همچنان UNKNOWN هستند.
+- اقدام بیرون از مخزن: تعیین رسمی Data Owner و Domain Ownerها؛ انتخاب snapshot مجاز و ایزوله؛ فراهم‌کردن provenance و دسترسی read-only؛ تحویل بستهٔ 12 artifact با checksum، query status و redaction؛ ثبت تصمیم‌های امضاشدهٔ دامنه‌ای. هیچ credential، dump خام production یا PII خام نباید در GitHub یا گفتگو قرار گیرد.
+- تا دریافت و پذیرش ورودی‌ها، هیچ schema/runtime/migration/backfill/data-write، تغییر permission یا remediation اجرا نمی‌شود. این checkpoint مجوز اجرا ایجاد نمی‌کند.
+- **توقف مستندسازی P0:** 11.73 فقط پس از دریافت package یا owner decision واقعی آغاز می‌شود؛ در غیر این صورت کار P0 در حالت انتظار برای handoff باقی می‌ماند و checkpoint تکراری دیگری تولید نمی‌شود.
+
+#### Definition of Done
+
+- [x] tree کامل مخزن و مسیرهای محتمل artifactهای P0 بررسی شد.
+- [x] نبود package واقعی و owner decision تازه ثبت شد؛ snapshotهای عملیاتی با evidence دیتابیس اشتباه گرفته نشدند.
+- [x] CI دقیقاً روی SHA مبنا بررسی شد و موفقیت آن از live DB evidence تفکیک شد.
+- [x] handoff بیرونی و حداقل مدارک/اختیارات لازم مشخص شد.
+- [x] توسعه و remediation تا دریافت evidence و مجوزهای مستقل متوقف ماند.
+- [x] فقط roadmap مرکزی به‌روزرسانی شد.
+- [ ] package واقعی و owner decisionهای رسمی دریافت و Gate A/B آغاز شود.
+
+**نتیجهٔ 11.72:** در مخزن ورودی تازه‌ای برای بازکردن P0 gateها وجود ندارد. فاز ۰۰ از نظر مستندات طراحی و ممیزی source-level پیش رفته، اما از نظر پذیرش شواهد زنده، تصمیم مالکین و مجوز remediation هنوز بسته نیست. اقدام بعدی یک handoff واقعی خارج از مخزن است؛ نه تولید سند یا کد بیشتر.
+
+**محدودهٔ تغییر 11.72:** فقط `docs/PRODUCT-ROADMAP.md`. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
