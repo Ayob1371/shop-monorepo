@@ -3782,3 +3782,331 @@ Nested create/update فقط وقتی امن است که Parent قبلاً Tenant
 **گام بعدی پیشنهادی: 11.55 — Tenant relation remediation blueprint & legacy data migration plan**؛ ساخت registry واحد از relationها، اولویت‌بندی P0ها، تعیین سیاست Global/Tenant، طراحی backfill و quarantine، و تهیهٔ migration sequence بدون اجرای آن. پس از آن باید دو-Shop PostgreSQL acceptance tests و تأیید تصمیم‌های مالک محصول انجام شود.
 
 **محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، router، service، worker، test، seed یا UI تغییر نکرده است. Phase 00 باز می‌ماند؛ PR همچنان Draft است و بدون اجازهٔ صریح کاربر merge نمی‌شود.
+
+
+### 11.55 — Tenant relation remediation blueprint & legacy data migration plan
+
+**هدف:** تبدیل یافته‌های 11.54 به یک برنامهٔ اصلاح رابطه‌ها و مهاجرت دادهٔ قابل اجرا، بدون اجرای migration در این مرحله. خروجی این بخش باید مشخص کند چه چیزی tenant-owned، global یا transitional است؛ دادهٔ قدیمی چگونه با شواهد معتبر طبقه‌بندی می‌شود؛ و چه ترتیبی برای افزودن FKهای same-Shop، backfill و حذف nullable legacy لازم است.
+
+#### 11.55.1 — مبنای نسخه و محدودیت‌ها
+
+- Repository: `Ayob1371/shop-monorepo`
+- Branch: `docs/accounting-phase-1-audit`
+- مبنای این blueprint: commit `ade7ac6bee4b2f7d3feccf41efdf4cea6d38d10c` و schema/migrations همان snapshot.
+- CI مربوط به commit مبنا بعد از بررسی مجدد دارای PR workflow Run #517 با conclusion=success است. این موفقیت فقط برای همان SHA و workflow ثبت‌شده معتبر است؛ push event و combined status جداگانه خالی‌اند.
+- PR #1 همچنان open و Draft است؛ در این مرحله merge نمی‌شود.
+- بررسی schema و migration از فایل‌های repository انجام شده، نه از دیتابیس زنده. قبل از migration واقعی باید schema و دادهٔ هر محیط با `prisma migrate status`، migration history و PostgreSQL catalogها تطبیق داده شوند.
+- این بخش blueprint است؛ هیچ schema، migration، backfill، service، test یا داده‌ای تغییر نمی‌کند.
+
+#### 11.55.2 — اصول غیرقابل مذاکرهٔ remediation
+
+1. **Tenant از context معتبر سرور:** shopId در write payload کلاینت پذیرفته نمی‌شود؛ tenant از Host/Shop resolution و membership معتبر به دست می‌آید. این قاعده با اصلاح FK جایگزین نمی‌شود.
+2. **DB و application هر دو باید enforce کنند:** Service-level ownership check ضروری است، اما برای روابط tenant-owned جایگزین composite FK نیست.
+3. **هیچ حدس برای legacy backfill:** first Shop، تنها ID، نام مشابه، شماره تلفن، زمان ایجاد یا ترتیب رکوردها به‌تنهایی شواهد مالکیت نیستند.
+4. **عدم merge هویت‌ها بر اساس تشابه:** Customer/Supplierهای هم‌نام یا هم‌شماره خودکار merge نمی‌شوند؛ تطبیق نیازمند کلید هویتی معتبر و policy مصوب است.
+5. **Fail closed برای داده مبهم:** رکورد نامشخص قرنطینه می‌شود و در مسیر عملیاتی جدید قابل استفاده/نوشتن نیست تا مالکیت آن تعیین تکلیف شود.
+6. **بدون حذف مخرب:** حذف رکورد، cascade گسترده، بازنویسی شناسه و انتقال Shop درجا در این مهاجرت مجاز نیست؛ ابتدا archive/repair و گزارش تطبیق.
+7. **یک migration = یک هدف قابل برگشت عملیاتی:** schema expand، backfill، enforcement و cleanup از هم جدا باشند؛ rollback فقط تا جایی انجام شود که دادهٔ جدید از دست نرود.
+8. **SQL و Prisma یک قرارداد واحد:** هر FK/unique/check/exclusion که فقط در SQL است باید در registry قیدها ثبت و علت عدم نمایش در Prisma مستند شود؛ ترجیح بر بازتاب رابطه‌های قابل مدل‌سازی در Prisma است.
+9. **Posted financial records immutable:** سند قطعی، پرداخت قطعی، settlement، refund و inventory evidence نباید با cascade یا backfill حدسی تغییر ماهیت دهند.
+10. **تست دو-Shop قبل از فعال‌سازی:** هر مسیر نوشتن/خواندن حساس باید با دو Shop مستقل و شناسهٔ cross-tenant آزمایش شود.
+
+#### 11.55.3 — طبقه‌بندی هدف داده‌ها
+
+| حوزه | طبقه‌بندی هدف پیشنهادی | اقدام پیش از اجرا | تصمیم باز |
+|---|---|---|---|
+| Shop | Tenant root | FK مستقیم تمام tenant roots به Shop؛ owner invariant جداگانه | lifecycle حذف/تعلیق Shop |
+| Branch / Warehouse | Tenant-owned | حفظ composite `(shopId,id)` و FK مرکب | آیا Warehouse بدون Branch مجاز است؟ |
+| Order / Shift / Reservation / Table | Tenant-owned | shopId اجباری؛ اتصال customer/shift/table با same-Shop tuple | سیاست branchless و مدل واقعی Table/Area/Register |
+| Stock / Ingredient / Recipe | Tenant-owned | composite relation برای هر parent tenant-owned | آیا shared recipe/template وجود خواهد داشت؟ |
+| Supplier | یکی از دو مدل؛ پیش‌فرض پیشنهادی Global identity + ShopSupplier profile | Supplier فعلی به‌صورت خودکار global فرض نشود؛ هر رکورد موجود inventory شود | Global identity یا tenant-only |
+| PurchaseInvoice | Tenant-owned | افزودن shopId و اتصال same-Shop به Supplier profile، Warehouse و child lines | شماره فاکتور unique در سطح Shop یا صادرکننده |
+| Customer | Global identity + ShopCustomer profile، پیشنهاد برای رشد چندفروشگاهی | تفکیک identity از عضویت/پروفایل/اعتبار هر Shop؛ عدم merge خودکار | آیا نسخه اول customer صرفاً tenant-local می‌ماند؟ |
+| Wallet / Loyalty | Tenant-owned ledger per Shop | balance قابل تغییر به ledger تراکنشی و customer profile همان Shop منتقل شود | انتقال اعتبار بین Shopها مجاز است یا خیر |
+| Product / Menu / Variant / Recipe | Tenant-owned operational data؛ Global templates فقط read-only source | clone/template link مشخص؛ محصول عملیاتی هر Shop شناسه tenant خود را دارد | shared catalog و مالکیت عکس/داده |
+| Category / UnitOfMeasure | Global reference یا Shop override | جداول مرجع immutable؛ overrideهای tenant جدا | نیاز واقعی به دسته‌بندی سفارشی |
+| ChartOfAccount template | Global immutable template؛ account قابل ثبت Tenant-owned | clone template به Shop و منع posting مستقیم روی global template | آیا accountهای global فعلی قابل استفاده‌اند؟ |
+| JournalVoucher / LedgerEntry / FiscalPeriod | Tenant-owned financial records | shopId non-null و FK مرکب در تمام روابط؛ posted immutable | دوره/سند legacy بدون Shop |
+| FinancialAccount / Payment / Refund / Settlement / Treasury | Tenant-owned financial records | SQL-only composite FKها با Prisma هم‌راستا شوند | داده‌های پرداخت legacy با denomination مبهم |
+| User / Session / PlatformAccess | Global identity/platform scope | account-level identity از Shop membership و grants جدا | سطح دسترسی پشتیبانی پلتفرم |
+| ShopMembership / BranchGrant / WarehouseGrant | Tenant-owned access relationships | مدل مستقل و lifecycle/audit | نقش‌ها و سطوح delegation مصوب |
+| AuditLog / DomainEvent | event دارای actor/tenant attribution؛ append-only | ساخت registry event/target و retention؛ بدون FK polymorphic حدسی | نگهداری پس از حذف Shop/User |
+| Review / Rating | Tenant-owned relation به Customer و Product/Order | customer و target باید در یک Shop باشند | Reviewهای public/global چه دامنه‌ای دارند؟ |
+
+**پیشنهاد تصمیم‌گیری:** برای Customer و Supplier، هویت سراسری و رابطهٔ تجاری per-Shop از ابتدا از هم جدا شوند، حتی اگر در MVP UI فقط یک Shop دیده شود. این کار از اشتراک ناخواستهٔ کیف پول/امتیاز/شرایط اعتباری جلوگیری می‌کند. اگر دامنهٔ نسخه اول به‌طور قطعی tenant-local است، می‌توان implementation ساده‌تر را انتخاب کرد؛ اما نباید nullable shopId را به‌عنوان راه‌حل دائمی global/tenant نگه داشت.
+
+#### 11.55.4 — Registry واحد روابط و قیدها
+
+پیش از اولین migration باید یک registry version-controlled تولید شود. این registry در فاز بعد می‌تواند JSON/CSV ماشین‌خوان باشد؛ در این مرحله قرارداد ستون‌های آن تعریف می‌شود:
+
+| فیلد registry | معنا |
+|---|---|
+| relation_key | شناسه پایدار مثل `stock.warehouse` |
+| parent_model / child_model | مدل‌های دو سوی رابطه |
+| parent_key / child_key | کلید target و scalarهای child |
+| ownership_class | TENANT / GLOBAL / PLATFORM / POLYMORPHIC |
+| tenant_key | معمولاً shopId؛ یا کلید tenant profile |
+| prisma_relation | نام relation در schema یا NOT_MODELED |
+| sql_constraint | نام FK/unique/check/exclusion در migration |
+| enforcement_layer | PRISMA_AND_DB / DB_ONLY / SERVICE_ONLY / NONE |
+| nullable_semantics | REQUIRED / OPTIONAL_BY_POLICY / LEGACY_UNKNOWN |
+| on_delete / on_update | رفتار حذف/به‌روزرسانی |
+| legacy_evidence | منبع معتبر برای تعیین مالکیت |
+| remediation | ADD_TENANT_KEY / COMPOSITE_FK / SPLIT_PROFILE / QUARANTINE / KEEP_GLOBAL |
+| rollout_phase | ترتیب اجرای migration |
+| acceptance_test | شناسه تست دو-Shop |
+| owner_decision | REQUIRED یا تصمیم مصوب |
+
+**ردیف‌های اولیهٔ registry برای اولویت‌بندی:**
+
+| relation_key | اصلاح هدف | فاز | اولویت |
+|---|---|---:|---|
+| `shop.root-fk` | FK مستقیم Shop برای تمام rootهای tenant-owned فاقد FK | A | P0 |
+| `stock.ingredient` | `(shopId,ingredientId)` به Ingredient همان Shop | B | P0 |
+| `stock.warehouse` | `(shopId,warehouseId)` به Warehouse همان Shop | B | P0 |
+| `stock-movement.parents` | warehouse، sourceWarehouse و ingredient با Shop واحد | B | P0 |
+| `order.customer` | Customer/ShopCustomer هم‌فروشگاهی | C | P0 |
+| `order.shift` | Shift همان Shop؛ سیاست null جدا | C | P0 |
+| `order.catalog-line` | MenuItem/ProductVariant متعلق به همان Shop یا template مجاز | C | P0 |
+| `reservation.table-customer` | Table و Customer همان Shop؛ FK واقعی Table پس از مدل‌سازی | C | P0 |
+| `purchase.invoice-root` | افزودن shopId و FK Shop | D | P0 |
+| `purchase.supplier` | Supplier یا ShopSupplier همان Shop | D | P0 |
+| `purchase.warehouse-lines` | invoice/item/warehouse/ingredient tupleهای same-Shop | D | P0 |
+| `ledger.voucher-account` | LedgerEntry.shopId و FK مرکب به Voucher و Account | E | P0 |
+| `ledger.fiscal-period` | `(shopId,fiscalPeriodId)` به FiscalPeriod | E | P0 |
+| `payments.prisma-sql-parity` | هم‌راستایی Prisma با composite FKهای SQL-only | F | P0 |
+| `crm.wallet-loyalty` | ShopCustomer و ShopWallet/Loyalty ledger | G | P1 |
+| `catalog.global-template` | جداسازی immutable global template از tenant operational rows | H | P1 |
+| `membership.owner-grants` | Membership، owner invariant و grants مستقل | I | P1 |
+| `audit.tenant-attribution` | event/actor/tenant attribution و retention | J | P1 |
+
+این registry هنوز فهرست نهایی همه relationهای 61 مدل نیست؛ ابتدا P0های فوق ثبت و سپس با AST/schema relation inventory و SQL constraint catalog کامل می‌شود.
+
+#### 11.55.5 — پروتکل کشف و تعیین تکلیف داده‌های legacy
+
+برای هر مدل tenant-owned یک diagnostic query/read-only report تعریف می‌شود. هیچ داده‌ای در مرحلهٔ تشخیص تغییر نمی‌کند.
+
+**گروه‌های داده:**
+- **A — Verified:** مالکیت Shop از رابطهٔ معتبر و یکتا اثبات شده؛ برای backfill candidate است.
+- **B — Ambiguous:** چند Shop ممکن است مالک باشند، رابطهٔ parent متناقض است، یا فقط ID/نام/زمان در دسترس است؛ قرنطینه.
+- **C — Orphan:** parent وجود ندارد یا FK تاریخی شکسته است؛ قرنطینه و بررسی دستی.
+- **D — Global candidate:** داده احتمالاً مرجع سراسری است، اما هنوز تصمیم Global/Template تصویب نشده؛ تا زمان تصویب operational global فرض نمی‌شود.
+- **E — Legacy unassigned:** branch/shop/amount unit یا هویت قابل اثبات نیست؛ با marker جدا نگهداری می‌شود و به scope همه Shopها تعمیم داده نمی‌شود.
+
+**شواهد مجاز برای backfill خودکار:**
+1. parent row دارای shopId قطعی و relation قدیمی بدون ambiguity؛
+2. immutable source event/audit که tenant را صریح ثبت کرده و قابل تطبیق یکتا باشد؛
+3. نگاشت migration رسمی و versioned که شناسه قدیمی را به Shop مشخص متصل کند؛
+4. تأیید مالک داده/اپراتور با ثبت actor، زمان، reason و evidence reference.
+
+**شواهد ناکافی به‌تنهایی:**
+- تنها وجود یک Shop در حال حاضر؛
+- اولین Shop یا `user.shops[0]`؛
+- name/phone/email مشابه؛
+- warehouse یا supplier با نام عمومی؛
+- branch پیش‌فرض فعلی؛
+- IDهای تصادفی بدون relation قطعی؛
+- آخرین فعالیت یا زمان ایجاد؛
+- حدس از روی domain فعلی بدون تاریخچهٔ domain ownership.
+
+**خروجی اجباری هر diagnostic run:**
+- تعداد کل رکوردها؛
+- تعداد A/B/C/D/E؛
+- رکوردهای conflict و دلیل هر conflict؛
+- orphan parent IDs؛
+- duplicateهای کلیدهای unique هدف؛
+- تعداد FKهای ناقض tenant؛
+- حجم دادهٔ قابل backfill؛
+- تعداد رکوردهای quarantine؛
+- checksum یا snapshot reference برای مقایسه قبل/بعد؛
+- query version و timestamp اجرا.
+
+رکوردهای B/C/E نباید به‌صورت silent حذف یا به Shop دلخواه نسبت داده شوند. مسیر قرنطینه می‌تواند جدول staging جدا یا marker/status در مدل باشد؛ انتخاب فیزیکی آن باید در طراحی migration و retention مشخص شود.
+
+#### 11.55.6 — ترتیب پیشنهادی rollout و migration
+
+**Phase A — Baseline و preflight، بدون تغییر داده**
+1. ثبت backup قابل بازیابی و تمرین restore روی محیط جدا.
+2. گرفتن schema-only dump، migration history، `pg_constraint`، `pg_indexes` و شمارش رکوردها.
+3. بررسی همهٔ محیط‌ها برای migration drift؛ هیچ production state از روی فایل repo فرض نشود.
+4. تولید registry اولیه و diagnostic SQLهای read-only.
+5. توقف/قفل عملیات destructive یا writeهای حساس در بازهٔ cutover، با برنامهٔ زمان‌بندی و rollback مشخص.
+6. تعیین owner تصمیم‌های Global/Tenant و branchless قبل از هر schema migration.
+
+**Phase B — Tenant roots و Inventory**
+1. افزودن unique target keys لازم `(shopId,id)` به Shop-owned parent models، بدون حذف uniqueهای قبلی.
+2. افزودن FK مستقیم به Shop برای Warehouse و Ingredient و سایر tenant roots فاقد آن.
+3. بررسی و دسته‌بندی Warehouse/Ingredient/Stock/StockMovementLog.
+4. backfill فقط برای گروه A؛ گروه B/C/E به quarantine.
+5. افزودن composite FKهای Stock→Ingredient/Warehouse و StockMovementLog→Ingredient/Warehouse/sourceWarehouse؛ ابتدا NOT VALID در PostgreSQL در صورت پشتیبانی و مناسب بودن lock profile، سپس VALIDATE.
+6. برای writeهای جدید، dual validation در Service و DB constraint فعال شود.
+7. پس از صفر شدن null/orphanهای غیرمجاز، NOT NULL روی tenant keys اعمال شود.
+
+**Phase C — Orders، Reservations و restaurant floor**
+1. تصمیم Customer global identity vs ShopCustomer؛ بدون تصمیم، customerIdهای موجود split/merge نمی‌شوند.
+2. افزودن ShopCustomer link یا مدل tenant-local مصوب و unique keyهای مرکب.
+3. Shift به Shop و cashier identity معتبر bind شود؛ branch/register dimension مستقل باقی بماند.
+4. مدل‌های Table/Area/Register/Section پیش از FK واقعی Reservation طراحی شوند؛ استفاده از CourtyardSpace به‌عنوان Table بدون اثبات دامنه مجاز نیست.
+5. Order به Customer، Shift، MenuItem/ProductVariant و Branch با same-Shop FK متصل شود.
+6. Reservation به Shop/Table/Customer همان Shop متصل شود؛ exclusion constraint overlap حفظ و با scope جدید بازآزمایی شود.
+7. branchId null تنها با policy branchless مجاز؛ null به معنی دسترسی یا تخصیص به همه شعب نیست.
+
+**Phase D — Purchasing**
+1. تصمیم Supplier global identity + ShopSupplier profile یا Supplier tenant-only.
+2. افزودن shopId به PurchaseInvoice و parent unique key.
+3. تعیین مالکیت فاکتور از evidence معتبر supplier/warehouse/source audit؛ اختلاف‌ها quarantine.
+4. اتصال PurchaseInvoice به Shop، Supplier profile و Warehouse با composite FK.
+5. افزودن shopId یا derivation enforceable به PurchaseInvoiceItem؛ سپس FK مرکب به invoice، ingredient و warehouse همان Shop.
+6. تغییر invoiceNumber از global unique به policy مصوب؛ قبل از تغییر، duplicateها در سطح Shop و issuer بررسی شوند.
+7. در زمان cutover، write قدیمی که shopId را در payload item می‌فرستد اما schema آن را نمی‌پذیرد باید جداگانه reconcile شود؛ هیچ تناقض service/schema با فرض رفع‌شدن تلقی نشود.
+
+**Phase E — General Ledger**
+1. تثبیت Global Chart template و tenant-specific posting accounts.
+2. backfill ChartOfAccount.shopId فقط با مالکیت قطعی؛ accountهای مبهم یا global candidate جدا شوند.
+3. افزودن Shop FK و composite parent hierarchy `(shopId,parentId)` برای حساب‌های tenant-owned.
+4. افزودن shopId به LedgerEntry؛ استخراج فقط از Voucher معتبر و بررسی اینکه account همان Shop است.
+5. اتصال LedgerEntry به JournalVoucher و ChartOfAccount با composite FK.
+6. اتصال JournalVoucher به FiscalPeriod با `(shopId,fiscalPeriodId)` و policy روشن برای voucherهای بدون period.
+7. حفظ Branch composite فعلی؛ branchless voucherها فقط طبق policy پذیرفته شوند.
+8. اسناد POSTED بدون تغییر محتوای تاریخی؛ اصلاح فقط با adjustment/reversal جدید و audit.
+
+**Phase F — Payments و Treasury**
+1. تهیهٔ inventory دقیق اختلاف Prisma relation و SQL-only composite FKهای migration payments.
+2. بازتاب composite relationها در Prisma برای FinancialAccount، PaymentAllocation→Order، SettlementLine→Settlement/Payment/Refund و TreasuryMovement accountها، یا ثبت exception رسمی اگر Prisma محدودیت فنی دارد.
+3. بررسی null بودن financialAccountId و paymentId/refundId با قواعد method/status؛ هر nullable به‌عنوان وضعیت domain مشخص شود.
+4. تولید Prisma Client و اجرای migration replay از صفر و upgrade از snapshot قبلی.
+5. مقایسهٔ constraint catalog قبل و بعد؛ هیچ FK موجودی ناخواسته drop نشود.
+6. مبلغ/واحد مبهم legacy بدون تبدیل خودکار ریال/تومان باقی بماند و برای عملیات جدید fail-closed باشد.
+
+**Phase G — CRM و اعتبار مشتری**
+1. هویت Customer را از ShopCustomer جدا کن؛ referral code و unique phone باید scope مصوب داشته باشند.
+2. walletBalance و loyaltyPoints mutable را با ledger per-Shop و balance derived/cached جایگزین کن.
+3. هر LoyaltyTransaction به Customer profile و Order همان Shop composite-bound شود.
+4. انتقال/استرداد اعتبار فقط با رویداد و دو سمت دفتر اعتبار، idempotency و audit انجام شود؛ هیچ balance بین Shopها implicit shared نباشد.
+5. Review/Rating به Customer، Product و Order همان Shop متصل شود.
+
+**Phase H — Catalog و Shared templates**
+1. فهرست مرجع‌های واقعاً global مانند UnitOfMeasure و category template تصویب شود.
+2. templateها immutable/read-only و بدون دادهٔ عملیاتی مشتری باشند.
+3. clone به tenant باید یک رکورد جدید tenant-owned با sourceTemplateId و version ثبت‌شده بسازد.
+4. MenuItem، Product، ProductVariant و Recipe عملیاتی با Shop یکسان composite-bound شوند.
+5. حذف یا تغییر template نباید دادهٔ cloneشدهٔ tenant را cascade کند.
+
+**Phase I/J — Membership و Audit**
+1. ShopMembership، MembershipBranchGrant و MembershipWarehouseGrant با lifecycle، actor، expiry و audit طراحی شوند.
+2. ownerId و ACTIVE OWNER membership در یک transaction تغییر کنند؛ transfer دارای دو مرحلهٔ approval/re-auth و audit باشد.
+3. grants به membership همان Shop وصل شوند؛ global User.warehouseIds/sections مرجع authorization نباشند.
+4. AuditLog/DomainEvent دارای tenantId/actor attribution و retention مستقل شوند؛ polymorphic targetها allow-list و integrity policy داشته باشند.
+5. حذف User/Shop موجب cascade حذف سوابق مالی/امنیتی نشود.
+
+**نکتهٔ اجرایی:** این ترتیب منطقی است، نه مجوز اجرای یک migration بزرگ. هر Phase باید migrationهای کوچک، lock analysis، backfill job قابل resume، metrics، validation query و rollback/forward-fix plan مستقل داشته باشد.
+
+#### 11.55.7 — Expand/Backfill/Enforce/Cleanup contract
+
+برای هر مدل، rollout باید چهار مرحلهٔ جدا داشته باشد:
+
+- **EXPAND:** ستون/unique/index/FK جدید افزوده شود؛ سازگاری با نسخهٔ قبلی برنامه حفظ شود. قبل از افزودن NOT NULL، nullهای legacy تعیین تکلیف شوند.
+- **BACKFILL:** job دسته‌ای و resumable فقط روی رکوردهای Verified اجرا شود؛ هر batch checkpoint، row count، error log و idempotency داشته باشد. job باید dry-run و max-batch محدود داشته باشد.
+- **ENFORCE:** نسخهٔ جدید برنامه tenant tuple را در تمام writeها validate کند؛ composite FKها validate شوند؛ برای رکوردهای جدید tenant key اجباری شود.
+- **CLEANUP:** پس از مشاهدهٔ صفر null/orphan و عبور از دورهٔ سازگاری، unique/FK قدیمی ساده یا nullable path فقط وقتی حذف شود که هیچ consumer قدیمی به آن وابسته نباشد.
+
+قواعد فنی:
+- برای جدول بزرگ، ارزیابی `CREATE INDEX CONCURRENTLY` و محدودیت transaction migration لازم است؛ انتخاب روش بر اساس اندازه جدول و lock budget باشد.
+- FK با `NOT VALID` در PostgreSQL می‌تواند برای جلوگیری از scan/lock سنگین در مرحله افزودن بررسی شود، اما پیش از اعلام تکمیل باید `VALIDATE CONSTRAINT` انجام شده باشد.
+- Prisma migration و SQL دستی باید replayable و idempotent در چارچوب migration history باشند؛ فایل `constraint.sql` نباید به‌صورت مسیر مخفی جدا از migrationها اجرا شود.
+- backfill باید بر اساس کلید پایدار و ترتیب قطعی انجام شود؛ offset pagination برای job قابل resume مناسب نیست.
+- قبل و بعد هر batch، تعداد orphan/duplicate و constraint violations ثبت شود.
+- اگر backfill conflict تازه پیدا کرد، job متوقف و quarantine شود؛ حدس یا fallback ممنوع.
+- برنامهٔ rollback باید مشخص کند در صورت rollback application، ستون و constraint expandشده باقی می‌مانند یا نه؛ حذف دادهٔ backfillشده بدون snapshot/backup ممنوع.
+- بعد از فعال شدن writeهای tenant-aware، نسخهٔ قدیمی برنامه نباید دوباره روی همان دیتابیس write کند مگر compatibility contract آن صریحاً حفظ شده باشد.
+
+#### 11.55.8 — Gateهای توقف و معیار پذیرش
+
+**Stop gates — در صورت وقوع هر مورد cutover متوقف شود:**
+- restore backup آزمایش نشده یا زمان بازیابی خارج از پنجرهٔ مصوب است؛
+- تعداد Verified/Quarantine با گزارش preflight هم‌خوانی ندارد؛
+- حتی یک FK cross-Shop در P0 باقی است؛
+- parent key duplicate یا orphan حل‌نشده برای relation اجباری وجود دارد؛
+- migration drift بین محیط‌ها ناشناخته است؛
+- نسخهٔ قدیمی برنامه می‌تواند tenant key را null یا شناسهٔ foreign Shop را write کند؛
+- payment/ledger posted record نیازمند تغییر محتوای تاریخی می‌شود؛
+- اختلاف count/checksum قبل و بعد توضیح داده نشده است؛
+- lock duration یا replication lag از بودجهٔ مصوب فراتر می‌رود.
+
+**Acceptance gates:**
+- [ ] تمام tenant rootهای فعال FK مستقیم و shopId معتبر دارند.
+- [ ] تمام relationهای P0 در registry با composite FK یا exception مصوب DB-level پوشش داده شده‌اند.
+- [ ] هیچ Stock، Order، Reservation، PurchaseInvoice، LedgerEntry، PaymentAllocation یا SettlementLine نمی‌تواند parent متعلق به Shop دیگر را bind کند.
+- [ ] تمام nullableها دارای domain policy و تست مشخص‌اند؛ nullable legacy نامشخص باقی نمانده یا قرنطینه شده است.
+- [ ] SQL-only constraints و Prisma schema در registry reconcile شده‌اند.
+- [ ] migration replay از دیتابیس خالی موفق است.
+- [ ] upgrade از snapshot legacy موفق است و دادهٔ مبهم بدون تغییر باقی می‌ماند.
+- [ ] تمام backfill jobها dry-run، resume، idempotency و batch metrics دارند.
+- [ ] دو-Shop PostgreSQL integration tests در CI اجرا می‌شوند؛ mock-only کافی نیست.
+- [ ] nested create/connect/update/deleteMany با IDهای Shop دیگر رد می‌شود.
+- [ ] FK، unique، CHECK، exclusion و onDelete policy در catalog دیتابیس پس از migration دقیقاً با registry تطبیق دارد.
+- [ ] restore و rollback/forward-fix در staging تمرین شده است.
+- [ ] گزارش نهایی شامل counts، quarantines، orphan=0 برای روابط اجباری، FK validation و sign-off مالک محصول است.
+
+#### 11.55.9 — ماتریس تست اجرایی برای blueprint
+
+| Test ID | سناریو | انتظار |
+|---|---|---|
+| TEN-DB-001 | Stock در Shop A با Ingredient در Shop B | FK reject |
+| TEN-DB-002 | Stock در Shop A با Warehouse در Shop B | FK reject |
+| TEN-DB-003 | StockMovementLog با sourceWarehouse در Shop B | FK reject |
+| TEN-DB-004 | Order A با Customer/Shift/MenuItem متعلق به B | FK reject |
+| TEN-DB-005 | Order با branchId=null | فقط طبق branchless policy؛ هرگز grant همه شعب تلقی نشود |
+| TEN-DB-006 | Reservation A با Table یا Customer B | FK reject |
+| TEN-DB-007 | PurchaseInvoice A با Supplier/Warehouse B | FK reject |
+| TEN-DB-008 | PurchaseInvoiceItem با Ingredient B یا parent invoice B | FK reject |
+| TEN-DB-009 | LedgerEntry voucher A و account B | FK reject |
+| TEN-DB-010 | Voucher A با FiscalPeriod B | FK reject |
+| TEN-DB-011 | PaymentAllocation A با Order B | FK reject |
+| TEN-DB-012 | SettlementLine A با Settlement/Payment/Refund B | FK reject |
+| TEN-DB-013 | TreasuryMovement A با FinancialAccount B | FK reject |
+| TEN-DB-014 | nested write و connectOrCreate با شناسه cross-Shop | transaction reject |
+| TEN-DB-015 | nullable tuple با یکی از اجزا NULL | رفتار دقیق domain و MATCH semantics مستند و تست شود |
+| TEN-DB-016 | حذف Shop/Account/Customer دارای سوابق مالی | RESTRICT/archive طبق retention؛ بدون cascade حذف ledger |
+| TEN-DB-017 | backfill داده Verified | فقط tenant اثبات‌شده؛ count/checksum ثابت |
+| TEN-DB-018 | backfill داده Ambiguous/Orphan | quarantine؛ هیچ انتساب حدسی |
+| TEN-DB-019 | اجرای مجدد batch backfill | idempotent؛ duplicate ایجاد نشود |
+| TEN-DB-020 | migration replay خالی و upgrade legacy | هر دو موفق و constraint catalog یکسان |
+
+#### 11.55.10 — تصمیم‌های لازم از مالک محصول قبل از طراحی migration نهایی
+
+1. Supplier در تجربهٔ رستوران: دفترچهٔ تأمین‌کننده مستقل هر رستوران یا هویت سراسری با پروفایل اختصاصی هر رستوران؟
+2. Customer: آیا یک مشتری می‌تواند در چند رستوران حساب کاربری مشترک داشته باشد، درحالی‌که wallet و loyalty هر رستوران جدا باشد؟
+3. branchless: آیا نسخهٔ اول اجازهٔ سفارش/سند/شیفت بدون شعبه را می‌دهد؟ اگر بله، گزارش و مجوز آن دقیقاً چگونه است؟
+4. shared catalog: آیا محصول/رسپی مرجع مرکزی داریم یا هر رستوران کاتالوگ مستقل دارد و فقط از template clone می‌کند؟
+5. دادهٔ legacy مبهم: آیا اپراتور مجاز به تعیین مالکیت دستی با ثبت evidence است و چه نقش/تأییدی لازم دارد؟
+6. retention: سوابق حسابداری، پرداخت، audit و هویت مشتری پس از بستن/حذف Shop تا چه مدت نگهداری می‌شوند؟
+
+تا تصویب این تصمیم‌ها، طراحی migration باید فقط به‌صورت branchهای جایگزین مستند شود؛ هیچ مدل Global/Tenant با حدس قطعی نمی‌شود.
+
+#### 11.55.11 — چک‌لیست مرحله
+
+- [x] مبنای commit، schema و محدودیت نبود live DB introspection مشخص شد.
+- [x] اصول non-destructive، fail-closed و no-guess backfill ثبت شد.
+- [x] دسته‌بندی هدف Tenant/Global/Platform/Transitional برای حوزه‌های اصلی پیشنهاد شد.
+- [x] قرارداد ستون‌های relation registry تعریف شد.
+- [x] ردیف‌های P0/P1 برای relation remediation اولویت‌بندی شدند.
+- [x] گروه‌بندی legacy به Verified/Ambiguous/Orphan/Global candidate/Unassigned تعریف شد.
+- [x] شواهد مجاز و ناکافی برای backfill مشخص شدند.
+- [x] rollout به Phase A تا J و Expand/Backfill/Enforce/Cleanup تفکیک شد.
+- [x] stop gates، acceptance gates و 20 سناریوی تست دو-Shop ثبت شدند.
+- [ ] تصمیم‌های Global vs Tenant و branchless توسط مالک محصول تصویب شوند.
+- [ ] registry کامل همه relationهای schema و SQL-only constraints تولید شود.
+- [ ] diagnostic SQL و گزارش read-only روی snapshot واقعی هر محیط اجرا شود.
+- [ ] quarantine schema و backfill jobهای resumable طراحی و review شوند.
+- [ ] migrationهای کوچک و تست‌شده برای P0 طراحی شوند؛ هنوز اجرا نشوند.
+- [ ] PostgreSQL two-Shop suite در CI اضافه و موفق شود.
+- [ ] rollback/restore و lock rehearsal در staging انجام شود.
+
+#### 11.55.12 — جمع‌بندی و گام بعدی
+
+**نتیجه:** remediation نباید با افزودن یکبارهٔ چند FK یا پرکردن shopIdهای خالی آغاز شود. ابتدا باید قرارداد مالکیت هر دامنه تصویب، داده‌های واقعی به‌صورت read-only طبقه‌بندی، و registry رابطه‌ها و قیدها کامل شود. سپس به‌ترتیب Inventory، Orders/Reservation، Purchasing، Ledger، Payments، CRM، Catalog و Membership اصلاح شوند. هر migration باید expand/backfill/enforce/cleanup مستقل، quarantine برای دادهٔ مبهم و تست واقعی PostgreSQL داشته باشد.
+
+**گام بعدی پیشنهادی: 11.56 — Tenant relation registry & read-only legacy diagnostics specification**؛ تکمیل فهرست relationهای تمام مدل‌ها، تعریف queryهای تشخیصی بدون تغییر داده، معیارهای شمارش orphan/duplicate/cross-Shop و قالب گزارش قبل از migration. پس از آن می‌توان تصمیم‌های مالک محصول را روی شواهد واقعی اعمال کرد.
+
+**محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، backfill، router، service، worker، test، seed یا UI تغییر نکرده است. Phase 00 باز می‌ماند؛ PR همچنان Draft است و بدون اجازهٔ صریح کاربر merge نمی‌شود.
