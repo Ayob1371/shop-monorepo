@@ -6820,3 +6820,167 @@ Invariantهای جدول، **هدف پیشنهادی برای بررسی** هس�
 **نتیجهٔ 11.70:** بازاعتبارسنجی blockerها تکمیل شد؛ در مخزن package واقعی evidence و owner decision امضاشده پیدا نشد. هر 9 blocker باز، هر 6 ADR مسدود و اجرای فنی غیرمجاز است. CI #532 موفق است، اما این موفقیت فقط کیفیت workflow همان commit را نشان می‌دهد و هیچ blocker دیتابیس یا مالکیت را نمی‌بندد.
 
 **محدودهٔ تغییر 11.70:** فقط docs/PRODUCT-ROADMAP.md. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.71 — P0 evidence package integrity, coverage & source/live reconciliation review
+
+**هدف:** اجرای مرحلهٔ پذیرش و بازبینی بستهٔ P0 بر اساس قراردادهای 11.59 تا 11.70؛ بررسی هویت و provenance، checksum، completeness، وضعیت queryها، معنای catalog، migration history و تطبیق source/live. این checkpoint باید نتیجهٔ واقعی intake را ثبت کند؛ در نبود package، نتیجهٔ review صریحاً BLOCKED_INCOMPLETE است و نباید با حدس یا اسناد source تکمیل شود.
+
+**وضعیت واقعی:** REVIEW PROTOCOL EXECUTED AGAINST AVAILABLE REPOSITORY INPUTS / NO LIVE EVIDENCE PACKAGE RECEIVED / RECONCILIATION BLOCKED_INCOMPLETE
+
+#### 11.71.1 — محدودهٔ اجرا و مبنای نسخه
+
+- Repository: `Ayob1371/shop-monorepo`
+- Branch: `docs/accounting-phase-1-audit`
+- Source/head مورد بررسی پیش از این checkpoint: `a8174f26fd425bb30f83bb16178f3733ec8e955b`
+- Roadmap موجود و tree کامل Git روی همین head بررسی شد؛ پاسخ tree شامل 651 path بود و truncated نبود.
+- جست‌وجوی نام/مسیر برای run manifest، query registry، catalog constraints/FK/index/extensions، redacted migration history، reconciliation report، owner decisions، checksum manifest و review log انجام شد.
+- مواردی با نام snapshot در repository وجود دارند، اما به کد و تست snapshotهای عملیاتی سفارش/موجودی و migrationهای آن‌ها مربوط‌اند؛ هیچ‌کدام package دیتابیس زنده یا خروجی queryهای P0 نیستند.
+- فایل‌های source مانند schema.prisma، migration.sql، test، roadmap و ADR برای تحلیل طراحی سورس معتبرند، اما جایگزین snapshot، catalog مقصد، migration history نصب‌شده یا owner signoff نیستند.
+- هیچ package واقعی 12 فایلی در ورودی‌های در دسترس این checkpoint دریافت نشد؛ بنابراین اعتبارسنجی محتوایی، checksum، coverage و source/live reconciliation قابل اجرا نبود.
+- CI Run #533 با شناسهٔ `50218692954` برای همین head در زمان بررسی در حالت `in_progress` بود. Job `typecheck + test + migration` نیز در حال اجرا بود: dependencies نصب شده بود؛ Prisma Client generation در حال اجرا و migration/typecheck/unit tests هنوز pending بودند. این workflow روی commit جاری است، اما هیچ diagnostic P0 روی دیتابیس هدف اجرا نمی‌کند.
+- CI result به‌هیچ‌وجه artifact evidence، مجوز read-only، DB catalog یا owner decision محسوب نمی‌شود.
+
+#### 11.71.2 — نتیجهٔ اجرای intake و پذیرش
+
+| کنترل | نتیجه | توضیح |
+|---|---|---|
+| Package presence | NOT_RECEIVED | بستهٔ 12 artifact تحویل نشده است |
+| Snapshot/environment identity | NOT_RECEIVED / UNKNOWN | snapshot هدف و manifest موجود نیست |
+| Provenance/read-only authority | NOT_RECEIVED / NOT_RUN | نقش read-only، operator و مجوز ثبت‌شده وجود ندارد |
+| Artifact checksums | NOT_RECEIVED / NOT_RUN | checksum manifest و bytes قابل بررسی موجود نیست |
+| Query registry/results | NOT_RECEIVED / NOT_RUN | query execution manifest و resultها موجود نیستند |
+| Catalog semantics | UNKNOWN | constraints/FK/index/extensions محیط مقصد قابل مشاهده نیستند |
+| Migration history | UNKNOWN | `_prisma_migrations` محیط مقصد دریافت نشده است |
+| Source/live reconciliation | BLOCKED_INCOMPLETE | source manifest به‌تنهایی برای مقایسهٔ live کافی نیست |
+| Owner decisions | NOT_RECEIVED | شش ADR همچنان OPEN/BLOCKED هستند |
+| Security/integrity review | NOT_STARTED | artifactی برای بررسی integrity و redaction دریافت نشده است |
+| Independent review | NOT_STARTED | review مستقل بر package واقعی آغاز نشده است |
+| Domain closure | NOT_RUN | معیارهای بسته‌شدن هیچ دامنه‌ای ارزیابی نهایی نشده‌اند |
+
+**نتیجهٔ رسمی intake:** `BLOCKED_INCOMPLETE` — نه `REJECTED_INTEGRITY` و نه `ACCEPTED_FOR_REVIEW`. چون artifactی دریافت نشده، هیچ hash mismatch یا defect در package گزارش نمی‌شود؛ صرفاً دادهٔ کافی برای پذیرش وجود ندارد.
+
+#### 11.71.3 — ماتریس پوشش query و مدارک لازم
+
+| Scope | Query IDs | مدرک/خروجی لازم | وضعیت فعلی |
+|---|---|---|---|
+| Snapshot identity و schema scope | CAT-001, CAT-002 | DB identity/version، schema/table scope، snapshot time و completeness | NOT_RECEIVED |
+| Constraint catalog | CAT-003 | constraint type/definition، validation، actions و schema scope | NOT_RECEIVED |
+| Ordered foreign-key columns | CAT-004 | child/parent ordered tuples و referenced key دقیق | NOT_RECEIVED |
+| Index catalog | CAT-005 | definition، uniqueness، validity/readiness، predicate و columns | NOT_RECEIVED |
+| Extensions/operator classes | CAT-006 | extension/version و operator classهای مورد نیاز | NOT_RECEIVED |
+| Installed migration inventory | MIG-001 | migration table discovery و دسترسی/coverage | NOT_RECEIVED |
+| Installed migration history | MIG-002 | نام، checksum، started/finished، rolled-back/failed و زمان | NOT_RECEIVED |
+| Source/installed migration comparison | MIG-003 | تطبیق دقیق source migration set با history نصب‌شده | NOT_RECEIVED |
+| Stock integrity | TEN-P0-STK-001 | duplicate/orphan/cross-Shop و parent tuple proof | NOT_RECEIVED |
+| Ledger attribution | TEN-P0-LED-001 | Voucher/Account Shop agreement، null/conflict و reconciliation | NOT_RECEIVED |
+| PurchaseInvoice attribution | TEN-P0-INV-001 | Supplier/Warehouse ownership agreement و invoice uniqueness evidence | NOT_RECEIVED |
+| Orders attribution | TEN-P0-ORD-001, TEN-P0-ORD-002 | Shop/Customer/Shift null، mismatch و branch/guest semantics | NOT_RECEIVED |
+| Reservation isolation | TEN-P0-RES-001 | table/resource ownership، overlap scope/status/time semantics | NOT_RECEIVED |
+| Reservation prerequisite | TEN-P0-RES-002 | فقط پس از اثبات وجود/تصویب مدل Table/Area و operator semantics | BLOCKED_PREREQUISITE |
+| Payments parity | TEN-P0-PAY-001 | SQL/Prisma/live tuple parity و duplicate semantic FK analysis | NOT_RECEIVED |
+| Cross-domain reconciliation | TEN-P0-DEP-001, CMP-001 | source SHA، schema/migration hash، coverage و discrepancy mapping | NOT_RECEIVED |
+
+قواعد تفسیر:
+- query با statusهای FAILED، TIMED_OUT، PERMISSION_DENIED، NOT_RUN یا BLOCKED هرگز count=0 تولید نمی‌کند.
+- نبود schema/table در نتیجهٔ query فقط زمانی MISSING است که query scope کامل و دسترسی لازم ثابت شده باشد؛ در غیر این صورت UNKNOWN یا QUERY_FAILED.
+- تطبیق FK باید ترتیب ستون‌ها، referenced unique key، actions و validation را حفظ کند؛ مقایسهٔ صرف نام constraint کافی نیست.
+- index ناموجود، invalid، not-ready، partial و duplicate semantic constraint وضعیت‌های متفاوت‌اند.
+- migrationهای source و history نصب‌شده باید با checksum و وضعیت اجرا مقایسه شوند؛ تعداد migrationها به‌تنهایی اثبات parity نیست.
+- RES-002 تا تعیین prerequisite مدل Table/Area و مجوز دامنه اجرا نمی‌شود.
+
+#### 11.71.4 — دروازهٔ پذیرش بسته در زمان دریافت آینده
+
+**Gate A — Intake identity**
+- تمام 12 فایل مورد انتظار 11.63 با manifest و نسخهٔ package فهرست شوند.
+- snapshot ID، environment، DB version، schema scope، capture time و source SHA مشخص باشند.
+- operator، read-only role، approval و limitationها قابل تأیید باشند.
+- عدم تطبیق هویت یا provenance نامعتبر → REJECTED_INTEGRITY یا BLOCKED، بر اساس علت مستند.
+
+**Gate B — Integrity & privacy**
+- checksum هر artifact با manifest تطبیق داده شود و الگوریتم/ابزار تولید معلوم باشد.
+- فایل ناقص، دستکاری‌شده، تکراری یا ناسازگار quarantine شود؛ فایل ناقص به‌عنوان نتیجهٔ معتبر مصرف نشود.
+- credential، token، connection string، secret و PII خام حذف شوند؛ redaction نباید join/reconciliation ضروری را غیرممکن کند.
+- integrity mismatch → REJECTED_INTEGRITY؛ نقص قابل‌تکمیل → BLOCKED_INCOMPLETE.
+
+**Gate C — Query coverage**
+- تمام queryهای لازم برای scope مصوب حضور داشته باشند؛ version/hash و status هر query ثبت شود.
+- SUCCESS باید با snapshot، زمان، scope و خروجی کامل مرتبط باشد.
+- failure/timeout/permission/scope gap به‌عنوان failure مستقل ثبت شود و نه نتیجهٔ خالی.
+- queryهای prerequisite مانند RES-002 تا رفع dependency اجرا نشوند.
+
+**Gate D — Catalog & migration semantics**
+- ordered FK tuples، target unique keys، delete/update actions، convalidated و index valid/ready بررسی شوند.
+- extensions و operator classes با constraintهای واقعی تطبیق داده شوند.
+- migration source manifest با history نصب‌شده و checksum/status مقایسه شود.
+- SQL-only، Prisma-only، source-only، live-only، missing و duplicate semantic FK از هم تفکیک شوند؛ حذف یا ایجاد constraint از روی حدس مجاز نیست.
+
+**Gate E — Source/live reconciliation**
+- هر اختلاف باید artifact/query ref، source SHA، scope، classification، confidence و limitation داشته باشد.
+- LIVE_CONFIRMED_DEFECT فقط با query موفق، coverage کامل، provenance معتبر و review قابل‌دفاع است.
+- SOURCE_DESIGN_RISK با live defect یکی نیست؛ UNKNOWN هم سالم بودن و هم خرابی را اثبات نمی‌کند.
+- affected_count فقط برای query موفق و scope کامل گزارش می‌شود.
+- هر finding باید به دامنه، ADR، owner، severity، impact و closure criteria مرتبط شود.
+
+**Gate F — Independent review & decision**
+- Security/Integrity Reviewer و Independent Reviewer نتیجه را جداگانه امضا کنند.
+- Domain Owner فقط در محدوده اختیار خود تصمیم بگیرد؛ DB Owner صحت catalog/migration و Product Owner scope محصول را تأیید کنند.
+- نتیجهٔ نهایی هر دامنه یکی از این‌ها باشد: ACCEPTED_FOR_REVIEW، RECONCILIATION_COMPLETE، OWNER_DECISION_PENDING، BLOCKED، REJECTED_INTEGRITY یا NEEDS_RERUN.
+- حتی RECONCILIATION_COMPLETE به‌معنی APPROVED_FOR_IMPLEMENTATION نیست.
+
+#### 11.71.5 — source/live reconciliation matrix برای شش دامنه
+
+| دامنه | سورسِ مورد بررسی در checkpointهای قبلی | شواهد زندهٔ لازم | نتیجهٔ فعلی |
+|---|---|---|---|
+| Stock | رابطهٔ Stock به Ingredient/Warehouse در audit سورس به‌صورت ID-only گزارش شده بود؛ composite target/FK نیازمند بررسی است | TEN-P0-STK-001، CAT-003/004/005، CMP-001؛ duplicate/orphan/cross-Shop و tuple proof | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| LedgerEntry | LedgerEntry فاقد shopId در schema source audit؛ Voucher/Account attribution و nullable parent semantics نیازمند تصمیم است | TEN-P0-LED-001، catalog و migration history؛ agreement/null/conflict و مالی | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| PurchaseInvoice | PurchaseInvoice فاقد shopId؛ Supplier و Warehouse ownership متفاوت؛ invoiceNumber global unique در source audit | TEN-P0-INV-001، catalog/migration؛ Supplier/Warehouse agreement و uniqueness | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| Orders | nullable Shop/Customer/Shift و relation semantics نیازمند owner decision | TEN-P0-ORD-001/002، catalog/migration و guest/detach/branch semantics | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| Reservation | tableId scalar و مدل Table/Area نیازمند تعیین تکلیف؛ exclusion scope نیازمند catalog validation | TEN-P0-RES-001، CAT-003..006؛ RES-002 فقط پس از prerequisite | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| Payments | در source audit برخی SQL composite FKها قوی‌تر از Prisma گزارش شده‌اند | TEN-P0-PAY-001، CAT-003/004/005، MIG-001..003؛ parity و duplicate semantic FK | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+
+این ماتریس بازگویی یافته‌های source audit است، نه ادعای وجود defect زنده. هیچ affected_count، محیط، رکورد یا constraint زنده از دادهٔ موجود قابل استنتاج نیست.
+
+#### 11.71.6 — blockerها، ADRها و وضعیت تصمیم
+
+- P0-BLK-001 تا P0-BLK-009 طبق 11.70 باز هستند؛ intake این مرحله هیچ مدرک جدیدی برای بستن آن‌ها فراهم نکرد.
+- هر شش ADR زیر OPEN/BLOCKED باقی می‌مانند:
+  - ADR-P0-STK-001
+  - ADR-P0-LED-001
+  - ADR-P0-INV-001
+  - ADR-P0-ORD-001
+  - ADR-P0-RES-001
+  - ADR-P0-PAY-001
+- تمام owner identityها UNASSIGNED و تمام owner decisionها NOT_RECEIVED هستند.
+- هیچ LIVE_CONFIRMED_DEFECT، affected_count، approved exception یا remediation authorization جدید ثبت نشد.
+- هیچ backfill، migration، enforcement، data write، schema change یا runtime change مجاز یا اجرا نشد.
+
+#### 11.71.7 — اقدام بعدی بر اساس trigger واقعی
+
+1. **اگر package دریافت شود:** ابتدا فقط Gate A و B؛ در صورت عبور، Gate C؛ سپس catalog/migration و reconciliation؛ در پایان independent review و domain decision. package ناقص یا integrity-failed به‌صورت صریح رد/مسدود می‌شود.
+2. **اگر فقط بخشی از package برسد:** فقط همان بخش با status محدود بررسی می‌شود؛ coverage ناقص مانع نتیجه‌گیری کلی است و هیچ scope ناموجود صفر فرض نمی‌شود.
+3. **اگر package نرسد:** 11.72 نباید دوباره source audit یا متن تکراری تولید کند؛ فقط وضعیت blocker/handoff و مسئولیت‌های دریافت‌نشده را نگه می‌دارد. مسیر پیشرفت واقعی در این حالت تحویل evidence و معرفی ownerها از سوی پروژه است.
+4. **اگر package کامل باشد اما owner decision نباشد:** reconciliation فنی می‌تواند تکمیل شود، اما ADRها OWNER_DECISION_PENDING و اجرای اصلاحات BLOCKED می‌مانند.
+5. **اگر package و owner decisions کامل باشند:** مرحلهٔ بعدی طراحی remediation scoped و مستقل برای هر finding است؛ هنوز به معنی مجوز اجرای کد یا migration نیست.
+
+#### 11.71.8 — Definition of Done
+
+- [x] repository tree کامل روی SHA مشخص بررسی شد.
+- [x] فایل‌های snapshot عملیاتی از evidence دیتابیس زنده تفکیک شدند.
+- [x] CI #533 و وضعیت job/steps آن برای همان SHA ثبت شد؛ در زمان بررسی in_progress بود.
+- [x] نبود package 12 artifact و نبود owner decision واقعی ثبت شد.
+- [x] نتیجهٔ intake به‌درستی BLOCKED_INCOMPLETE تعیین شد؛ نه REJECTED_INTEGRITY و نه ACCEPTED_FOR_REVIEW.
+- [x] پوشش queryهای CAT/MIG و شش دامنه با وضعیت واقعی مستند شد.
+- [x] معیارهای شش gate پذیرش آینده و classification اختلاف‌ها تعریف شد.
+- [x] هر 9 blocker و هر 6 ADR باز باقی ماندند.
+- [x] هیچ live finding، affected_count یا مجوز اجرایی ساخته نشد.
+- [x] فقط roadmap مرکزی تغییر کرد.
+- [ ] package واقعی با provenance، checksum و coverage کامل دریافت شود.
+- [ ] catalog و migration history محیط هدف بررسی و reconcile شوند.
+- [ ] Security و Independent Review تکمیل شود.
+- [ ] Domain Ownerها معرفی و ADRها تعیین تکلیف شوند.
+- [ ] برای هر finding plan و مجوز مستقل اجرا صادر شود.
+
+**نتیجهٔ 11.71:** اجرای review روی ورودی‌های موجود به `BLOCKED_INCOMPLETE` رسید؛ package evidence واقعی و owner decision دریافت نشده است. source-level risks همچنان LIVE UNKNOWN هستند. CI #533 در زمان بررسی در حال اجرا بود و هیچ نتیجهٔ نهایی به آن نسبت داده نمی‌شود. گام واقعی بعدی دریافت package و owner authority است، نه افزودن مستندات تکراری یا شروع remediation.
+
+**محدودهٔ تغییر 11.71:** فقط `docs/PRODUCT-ROADMAP.md`. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
