@@ -2518,3 +2518,59 @@ The following rows extend 11.40; they are not a complete all-source register:
 
 - Documentation only: no runtime, Prisma schema, migration, API, seed or test files were changed in this section.
 - **Phase 00 remains open.**
+
+## 11.47 — Phase 00 final reconciliation, architecture closure gate and release-readiness review
+
+### 11.47.1 — Repository baseline revalidated
+
+- Re-read the current branch tree at the audited head. The repository contains 447 tracked blob paths in the inspected tree (not the older 651-path baseline), 12 backend module directories, 19 UI module areas, 24 Prisma migration SQL files and 32 TypeScript test/spec files.
+- Backend modules present: analytics, auth, catalog, commission, core-finance, crm, delivery, inventory, orders, payments, purchasing and runtime.
+- The root tRPC router composes auth, catalog, orders, delivery, inventory, finance, financial accounts, accounting mappings, purchasing, CRM, analytics, payments and ARAM routers. Several modules still use direct relative imports rather than a uniform workspace package boundary; the codebase is therefore modular but not yet consistently packaged.
+- The packages/core source currently contains context, tRPC, RBAC and token modules, but the inspected tree contains no dedicated tests under packages/core. This leaves the central authentication/tenant/authorization boundary without a focused test suite.
+- This is a fresh tree/source inspection at the current branch head; counts are repository snapshot facts, not claims about generated files or runtime behavior.
+
+### 11.47.2 — Critical identity and tenant boundary remains open
+
+- createContext resolves Shop from the request Host, then loads the User with shops: { select: { id: true }, take: 1 } without filtering that membership relation to the Host-resolved Shop. It sets shopId to the Host Shop first, or falls back to the first User Shop when no Host Shop is resolved.
+- The context still uses global User.role, global warehouseIds and a global walletBalance. The Session lookup validates session existence, expiry and revocation, and tokenVersion is checked, but no exact ACTIVE membership is established for the selected Shop in this context path.
+- protectedProcedure remains an alias of authedProcedure; it guarantees authentication, not tenant membership or a fine-grained permission. scopedProcedure checks a global role-to-permission matrix and does not itself establish Shop membership or resource ownership.
+- server/router.ts still combines packaged imports and relative module imports. Router composition alone does not prove that every nested service lookup or every route has the correct Shop predicate.
+- middleware.ts uses the client-maintained aram_role cookie for navigation gating. The source comment correctly says real enforcement belongs in tRPC; this cookie must never be treated as an authorization boundary. Its matcher is a finite list of staff surfaces, so new routes require explicit review.
+- These are confirmed source-level gaps already raised in earlier sections, not newly fixed behavior. A secure tenant boundary requires exact active membership resolution, Shop-scoped grants/resources, and negative two-tenant tests before Phase 00 can close.
+
+### 11.47.3 — Module and test coverage reconciliation
+
+- The current snapshot has 32 test/spec files, but no tests under packages/core. Existing finance/payment tests provide useful service-level coverage, while many use mocked Prisma clients; the inventory concurrency integration test requires a configured database and does not replace full production-worker/two-tenant coverage.
+- The 19 UI areas represent route/module presence, not evidence that every workflow is complete, accessible, production-ready or connected to authoritative backend state.
+- The 12 backend module directories represent code ownership boundaries, not proof of complete module contracts, uniform permissions, tenant safety, lifecycle handling or operational observability.
+- modules/runtime exists as a module directory, but earlier tree/source review did not establish a complete, centrally registered runtime implementation. Worker entrypoints, startup/shutdown, readiness and production process ownership must be verified as one deployment contract rather than inferred from the directory name.
+- No full end-to-end restaurant journey was executed in this audit: onboarding → tenant selection → menu/recipe setup → purchase/receiving → stock → POS/order → kitchen → payment/refund → accounting posting → reports/close-of-day. This journey remains a release acceptance suite, not a claimed completed feature.
+
+### 11.47.4 — CI workflow facts corrected against repository source
+
+- The current .github/workflows/ci.yml defines PostgreSQL 16 and Redis 7 service containers. It installs frozen pnpm dependencies, generates Prisma Client, deploys migrations to a clean PostgreSQL database, runs TypeScript typecheck and Vitest unit tests.
+- The earlier PR description/older notes that imply the workflow has no Redis service are stale and must be corrected before final human review.
+- The workflow does not currently run next build or lint. The presence of a Redis service does not by itself prove that readiness endpoints, queue lifecycle, WAN interruption recovery or a production worker have been exercised end-to-end.
+- The last audited commit before this section, b759bf011ea8c85d34c1d831ca3b3ab80c594d88, has CI Run #509 completed successfully for the pull_request event. There is no separate push run and the combined commit status endpoint is empty; the successful PR workflow is the evidence for that exact SHA only.
+- Do not use the success of Run #509 to infer success for the next documentation commit. Verify the exact new SHA independently.
+
+### 11.47.5 — Consolidated unresolved P0 gates
+
+The following gates remain open across sections 11.1–11.46 and this reconciliation. They are grouped here to prevent parallel, scattered remediation:
+
+1. **Identity and tenant membership:** implement exact ACTIVE ShopMembership resolution for every tenant request; remove first-Shop fallback; separate platform access from tenant membership; derive warehouse/section grants from that membership; test host mismatch, missing membership, suspended membership and cross-Shop resource IDs.
+2. **Authorization completeness:** inventory every router and service entrypoint; distinguish authentication-only from permission-protected procedures; add least-privilege permission checks to CRM, purchasing, inventory and staff operations; ensure client cookies and UI guards are never trusted for authorization.
+3. **Public and customer-facing boundaries:** secure receipt/support/club/ratings/menu/space/dine-in endpoints; require verifiable customer/order tokens where appropriate; prevent caller-supplied phone/order/amount from authorizing loyalty or staff actions; enforce shared rate limits.
+4. **Cross-module tenant integrity:** close Review, Reservation, Supplier/PurchaseInvoice, Recipe, Inventory, Commission, Analytics and DomainEvent Shop ownership gaps; decide global/shared entity policies explicitly; use composite database constraints where feasible.
+5. **Financial correctness:** resolve voucher number scope; enforce same-Shop ledger account/period/reversal references; prove posting versus fiscal close concurrency; add capture/refund/settlement idempotency race tests; complete currency/unit policy and legacy-order guards.
+6. **Inventory and reservation concurrency:** ensure immutable stock deduction evidence is tenant-consistent; prove duplicate worker execution cannot double-deduct; make reservation expiry/no-show transitions conditional and validate table/customer ownership.
+7. **Operational readiness:** define production runtime/worker ownership, startup/shutdown, readiness, queue retry/recovery and observability; run actual PostgreSQL/Redis integration and disconnected-network scenarios for the supported deployment profiles.
+8. **Release verification:** add build/lint and production-like end-to-end workflows; execute the complete restaurant acceptance journey and two-tenant negative suite; update stale PR description/checklist and obtain human review.
+
+### 11.47.6 — Phase 00 decision
+
+- **Decision: Phase 00 is NOT ready to close.** The current repository contains substantial foundations and multiple successful targeted CI runs, but the central Shop membership boundary is still not fail-closed, critical cross-module tenant and financial integrity gaps remain, and the full two-tenant/end-to-end acceptance suite has not been demonstrated.
+- Keep the existing roadmap as the single source of truth. Do not start new product-feature work or mark unresolved P0 items complete by documentation alone.
+- Recommended next execution order (proposal, not an approved code change): (1) formalize and test the ShopMembership/context contract; (2) secure public endpoints and route/service authorization; (3) close cross-Shop DB/service relations; (4) prove financial and inventory concurrency; (5) execute production-like runtime and end-to-end acceptance.
+- Any schema/API/runtime implementation must be a separately scoped, reviewed change with migration/rollback plan and explicit user approval. This section itself is documentation-only; no runtime, Prisma schema, migration, API, seed or test files were changed.
+- **Phase 00 remains open.**
