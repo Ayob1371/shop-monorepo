@@ -4297,3 +4297,157 @@ FROM "JournalVoucher";
 **نتیجه:** ساختار Prisma به اندازه‌ای روشن است که می‌توان خطرهای اصلی را به relationهای مشخص پیوند داد، اما هنوز نمی‌توان ادعا کرد تمام constraintهای SQL و Prisma با هم parity دارند یا دادهٔ واقعی پاک است. گام بعدی 11.57 باید «Migration-to-schema constraint parity ledger» باشد: بازبینی کامل 23 migration، ثبت تمام FK/unique/check/exclusion/indexها و تعیین وضعیت هر قید در Prisma، SQL و deploy path. همچنان هیچ migration یا diagnostic روی دیتابیس اجرا نمی‌شود.
 
 **محدودهٔ تغییر:** فقط همین roadmap به‌روزرسانی می‌شود؛ schema، migration، router، service، worker، test، seed و UI بدون تغییر باقی می‌مانند. Phase 00 باز است و PR تا اجازهٔ صریح مالک محصول Draft و unmerged می‌ماند.
+
+
+## 11.57 — Migration-to-schema constraint parity ledger
+
+**مبنای بررسی:** commit ورودی `9a9faa04516a4a2dc62a26d3c9a2baf5dc79ce8e` و شاخه `docs/accounting-phase-1-audit`. تمام 24 فایل `packages/database/prisma/migrations/*/migration.sql` موجود در tree به‌صورت مستقیم خوانده و DDL/DML و تغییرات constraint/index استخراج شد؛ فایل مستقل root به نام `constraint.sql` نیز جداگانه بررسی شد. Prisma schema با SHA `92095b24798f6bc15e6ca51f8b305462df602a66` مبنای مقایسه بود. این بررسی static source-level است؛ PostgreSQL catalog زنده، ترتیب deploy واقعی، وضعیت migration history در محیط اجرا و رفتار constraintهای نصب‌شده قابل مشاهده نبود.
+
+### 11.57.1 — اصلاحیهٔ ضروری برای 11.56
+
+در 11.56 گفته شده بود برای `PurchaseInvoice.invoiceNumber` قید unique در schema دیده نشده است. این عبارت نادرست بود و اصلاح می‌شود:
+
+- مدل Prisma دارای `invoiceNumber String @unique` است.
+- migration اولیه شاخص `PurchaseInvoice_invoiceNumber_key` را به‌صورت unique سراسری ایجاد می‌کند.
+- بنابراین DIAG-13 باید **تأیید سلامت قید unique و شناسایی conflictهای قبل از migration/در importهای بیرونی** باشد، نه فرض فقدان unique در دیتابیس. scope فعلی global است؛ تبدیل آن به (shopId, invoiceNumber) نیازمند تصمیم محصول و migration مستقل است.
+- همچنین migration اولیه برای `JournalVoucher.voucherNo` شاخص unique سراسری ایجاد می‌کند و Prisma نیز `voucherNo @unique` دارد. uniqueهای جدید (shopId, fiscalPeriodId, seriesCode, sequenceNumber) جایگزین آن قید global نشده‌اند.
+- شمار migrationها در 11.56 به‌صورت «23 migration» توصیف شده بود؛ tree واقعی **24 migration.sql** به‌علاوهٔ فایل مستقل root یعنی `constraint.sql` دارد. اینجا عدد صحیح ثبت شد.
+
+### 11.57.2 — فهرست کامل migrationهای موجود در snapshot
+
+| ترتیب | Migration | تغییرات شاخص و نوع قیود |
+|---:|---|---|
+| 01 | `20260914035837_init` | ساخت مدل‌های اولیه، enumها، PKها، unique/indexها و FKهای اولیه؛ تعدادی tenant FK nullable و ID-only هستند. |
+| 02 | `20260914035955_reservation_overlap_constraint` | extension `btree_gist` و exclusion برای رزروهای PENDING/CONFIRMED روی tableId و بازه زمان. |
+| 03 | `20261214050000_accounting_foundation` | مدل‌های ShopAccountingSettings/Branch/FiscalYear/FiscalPeriod/VoucherSequence؛ uniqueهای مرکب و FK مرکب FiscalPeriod/VoucherSequence؛ exclusion بازه سال/دوره؛ CHECK تاریخ و sequence. |
+| 04 | `20261214060000_payments_foundation` | مدل‌های مالی/پرداخت؛ CHECK مبلغ، ارز، idempotency، Settlement arithmetic، exactly-one source؛ partial uniqueها و FKهای مرکب tenant برای چند رابطه. |
+| 05 | `20261214070000_financial_accounts_management` | Permissionهای مدیریت حساب مالی و partial unique برای یک default فعال در هر نوع/ارز. |
+| 06 | `20261214100000_order_currency_guard` | ستون nullable `Order.currencyCode` و CHECK الگوی ISO سه‌حرفی. |
+| 07 | `20261215010000_shop_amount_unit_setting` | enum `AmountUnit(RIAL,TOMAN)` و فیلد تنظیم واحد Shop. |
+| 08 | `20261215020000_explicit_menu_and_order_amount_unit` | ستون‌های nullable واحد قیمت MenuItem و مبلغ Order؛ حفظ NULL برای legacy. |
+| 09 | `20261215030000_shift_amount_unit` | ستون nullable واحد مبلغ Shift؛ حفظ ابهام سوابق قدیمی. |
+| 10 | `20261215040000_payment_amount_unit` | واحد مبلغ Payment/PaymentAllocation/Refund/TreasuryMovement، nullable. |
+| 11 | `20261215050000_journal_voucher_amount_unit` | واحد مبلغ JournalVoucher، nullable. |
+| 12 | `20261215060000_refund_order_allocations` | RefundAllocation با CHECK مبلغ مثبت، unique مرکب و FKهای مرکب به Refund و PaymentAllocation. |
+| 13 | `20261216010000_shop_accounting_account_mappings` | ShopAccountingAccountMapping، uniqueهای Shop/role و Shop/id و FK مرکب به ChartOfAccount. |
+| 14 | `20261216020000_sales_returns` | SalesReturn/SalesReturnLine؛ FKهای مرکب Shop→Order و return/order item؛ uniqueهای مرکب. |
+| 15 | `20261216030000_order_item_tax_snapshots` | ستون‌های nullable snapshot مالیات و مبلغ در OrderItem؛ بدون backfill ساختگی. |
+| 16 | `20261216040000_sales_return_receipts` | فیلدهای دریافت فیزیکی SalesReturn و index وضعیت/زمان دریافت. |
+| 17 | `20261217010000_order_item_catalog_identity` | MenuItem/ProductVariant identity اختیاری برای OrderItem با FK و index. |
+| 18 | `20261217020000_immutable_recipe_revisions` | RecipeRevision/Ingredient و FK/uniqueهای revision؛ Recipe.currentRevisionId. |
+| 19 | `20261217030000_inventory_deduction_idempotency` | InventoryDeduction و unique orderItemId؛ FK به OrderItem. |
+| 20 | `20261217040000_inventory_deduction_snapshots` | Recipe/ingredient snapshots و FKهای InventoryDeductionLine. |
+| 21 | `20261217050000_immutable_inventory_deduction_snapshots` | تابع و triggerهای BEFORE UPDATE OR DELETE برای InventoryDeduction و InventoryDeductionLine. |
+| 22 | `20261217060000_warehouse_branch_assignment` | Warehouse(shopId,branchId)→Branch(shopId,id) composite FK. |
+| 23 | `20261217070000_order_branch_assignment` | Order(shopId,branchId)→Branch(shopId,id) composite FK. |
+| 24 | `20261217080000_journal_voucher_branch` | JournalVoucher(shopId,branchId)→Branch(shopId,id) composite FK. |
+
+**فایل خارج از پوشه migration:** `constraint.sql` نیز exclusion constraint رزرو را ایجاد/بازسازی می‌کند. این فایل با migration شماره 02 هم‌پوشانی دارد. تا وقتی deploy scripts، migration runner و محیط‌های هدف بررسی نشوند، نباید فرض کرد این فایل اجرا می‌شود یا می‌توان آن را حذف کرد. اجرای دوبارهٔ تعریف قید با `DROP CONSTRAINT IF EXISTS` و سپس ADD در یک مسیر deploy جداگانه ممکن است روی محیط‌هایی که migration را اجرا کرده‌اند اثر عملیاتی داشته باشد؛ مالکیت deploy باید روشن شود.
+
+### 11.57.3 — طبقه‌بندی parity: الگوهای واقعی
+
+| حوزه | وضعیت Prisma در برابر SQL | تفسیر / اقدام |
+|---|---|---|
+| Primary keys و بیشتر uniqueهای پایه | عموماً Prisma و migration اولیه همسو | catalog واقعی و نام دقیق indexها در محیط نصب‌شده هنوز لازم است. |
+| Branch / Order / JournalVoucher | composite relation در Prisma و composite FK در migration | الگوی صحیح tenant-bound؛ nullable بودن shopId/branchId همچنان policy جداگانه می‌خواهد. |
+| FiscalPeriod → FiscalYear و VoucherSequence → FiscalPeriod | composite relation و FK مرکب | الگوی مثبت؛ CHECK و exclusionهای تاریخ، DB-only هستند. |
+| PaymentAttempt → Payment و Refund → Payment | composite tenant relation در Prisma و SQL | parity مطلوب برای این روابط. |
+| RefundAllocation → Refund/PaymentAllocation | composite relations و FKهای SQL | parity مطلوب؛ مقادیر nullable و uniqueness باید با business lifecycle آزمون شوند. |
+| SalesReturn → Order و SalesReturnLine → SalesReturn/OrderItem | composite relation و SQL | parity مطلوب؛ OrderItem tuple unique در migration ایجاد شده است. |
+| FinancialAccount → ChartOfAccount | Prisma relation فقط با chartOfAccountId؛ SQL علاوه بر FK ID-only، FK مرکب (shopId,chartOfAccountId)→ChartOfAccount(shopId,id) دارد | DB قوی‌تر از Prisma declaration؛ ثبت explicit DB-only invariant و بازنگری schema mapping لازم است. |
+| Payment → FinancialAccount | Prisma ID-only؛ SQL composite tenant FK علاوه بر FK ID-only دارد | DB قوی‌تر؛ parity ناقص در مدل ORM. |
+| PaymentAllocation → Order | Prisma ID-only؛ SQL composite (shopId,orderId)→Order(shopId,id) دارد | DB قوی‌تر؛ اصلاح مدل یا مستندسازی intentional DB-only. |
+| Settlement → FinancialAccount | Prisma ID-only؛ SQL composite tenant FK اضافه دارد | DB قوی‌تر؛ parity ناقص در Prisma declaration. |
+| SettlementLine → Settlement/Payment/Refund | Prisma روابط ID-only؛ SQL composite (shopId,foreignId) برای هر سه مرجع اضافه دارد | DB قوی‌تر؛ سه ردیف parity gap مستقل. |
+| TreasuryMovement → from/to FinancialAccount | Prisma روابط named و ID-only؛ SQL composite tenant FK برای هر دو طرف اضافه دارد | DB قوی‌تر؛ دو ردیف parity gap مستقل. |
+| ShopAccountingAccountMapping → ChartOfAccount | migration composite FK دارد؛ relation fields در Prisma باید با tuple دقیق و نام constraint تطبیق نهایی شود | parity نیازمند بازبینی دقیق relation declaration و referential actions. |
+| Stock → Ingredient/Warehouse | Prisma ID-only و migration اولیه FK ID-only؛ composite tenant FK مشاهده نشد | خطر cross-Shop در DB؛ P0. |
+| LedgerEntry → JournalVoucher/ChartOfAccount | Prisma ID-only و migration اولیه FK ID-only؛ LedgerEntry فاقد shopId | خطر cross-Shop؛ P0. |
+| PurchaseInvoice → Supplier/Warehouse | Prisma ID-only؛ invoice فاقد shopId؛ migration اولیه FK ID-only | tenant ownership در DB قابل اثبات نیست؛ P0. |
+| Order → Customer/Shift | Prisma ID-only؛ migration اولیه ID-only؛ Order.shopId nullable | cross-Shop link در سطح DB مسدود نشده؛ P0. |
+| Reservation overlap | SQL exclusion در migration؛ در Prisma schema relation/index معادل ندارد | DB-only. exclusion فعلی tableId را بدون shopId مقایسه می‌کند؛ uniqueness جهانی table identity یا نیاز به افزودن tenant key باید تصمیم‌گیری شود. |
+| InventoryDeduction و snapshotها | Prisma و migration FK/uniqueهای ID-only هم‌راستا؛ trigger append-only فقط در SQL | trigger immutability DB-only؛ باید deployment و trigger coverage حفظ شود. |
+| CHECKهای مالی/واحد | عمدتاً SQL-only در برابر Prisma | این موضوع به‌خودی‌خود نقص نیست، ولی registry و integration tests باید آن‌ها را پوشش دهند. |
+
+### 11.57.4 — فهرست قیود DB-only و triggerها
+
+**CHECKهای مالی و داده‌ای** که باید در registry به نام دقیق ثبت شوند:
+
+- FinancialAccount: `FinancialAccount_code_check`, `FinancialAccount_currency_check`.
+- Payment: `Payment_amount_check`, `Payment_currency_check`, `Payment_idempotency_check`.
+- PaymentAttempt: `PaymentAttempt_attemptNo_check`.
+- PaymentAllocation: `PaymentAllocation_amount_check`.
+- Refund: `Refund_amount_check`, `Refund_currency_check`, `Refund_reason_check`, `Refund_idempotency_check`.
+- Settlement: `Settlement_amounts_check`, `Settlement_currency_check`, `Settlement_external_id_check`.
+- SettlementLine: `SettlementLine_one_source_check`, `SettlementLine_amounts_check`.
+- TreasuryMovement: `TreasuryMovement_amount_check`, `TreasuryMovement_currency_check`, `TreasuryMovement_idempotency_check`, `TreasuryMovement_shape_check`.
+- RefundAllocation: `RefundAllocation_amount_check`.
+- Branch/FiscalYear/FiscalPeriod/VoucherSequence/JournalVoucher/ShopAccountingSettings: code non-empty، date range، periodNo، lastNumber، seriesCode، sequenceNumber و fiscal calendar range checks.
+- Order: `Order_currencyCode_check`.
+- reservation overlap: `reservation_overlap_exclude`.
+- FiscalYear/FiscalPeriod: `FiscalYear_no_overlap_excl` و `FiscalPeriod_no_overlap_excl`.
+
+**Unique/indexهای مهم SQL:**
+
+- partial unique برای `FinancialAccount_one_active_default_per_kind_currency`.
+- Payment provider/externalReference با شرط non-NULL؛ PaymentAttempt provider/providerReference؛ Refund providerReference.
+- uniqueهای idempotency و composite shop scope در Payment، Refund، Settlement، TreasuryMovement، RefundAllocation.
+- uniqueهای شماره/دوره سند در JournalVoucher؛ global unique `voucherNo` همچنان برقرار است.
+- global unique `PurchaseInvoice.invoiceNumber`.
+- InventoryDeduction.orderItemId unique؛ Recipe.currentRevisionId unique؛ RecipeRevision(recipeId,revisionNumber)؛ RecipeRevisionIngredient(revisionId,ingredientId)؛ InventoryDeductionLine(deductionId,ingredientId).
+
+**Trigger/Function:** migration 21 تابع `reject_inventory_deduction_mutation()` و دو trigger برای منع UPDATE/DELETE روی InventoryDeduction و InventoryDeductionLine ایجاد می‌کند. این قاعده در Prisma schema قابل بیان نیست؛ هر بازسازی دیتابیس یا restore باید وجود triggerها را بررسی کند. trigger فقط update/delete را می‌بندد؛ append-only بودن INSERT و دسترسی roleها همچنان با policy دیتابیس و privilegeها کنترل می‌شود.
+
+### 11.57.5 — نکات مهم در رفتار حذف/تغییر و nullableها
+
+- migration اولیه روی Reservation.shopId، Shift.shopId، MenuItem.shopId، ChartOfAccount.shopId، JournalVoucher.shopId، Supplier.shopId، Customer.shopId و Review.shopId رفتار SET NULL دارد. این‌ها به معنی مجاز بودن دادهٔ بدون tenant در آینده نیستند؛ صرفاً رفتار FK فعلی است.
+- Shop deletion برای بخش‌هایی مثل Branch، FiscalYear، Payment و SalesReturn با RESTRICT محدود شده؛ برای مدل‌های قدیمی‌تر policy یکسان نیست.
+- Order.shopId و JournalVoucher.shopId nullable هستند؛ branchId نیز nullable است. branch NULL معادل دسترسی به تمام شعب نیست.
+- ستون‌های amountUnit و بعضی snapshotهای OrderItem عمداً nullable اضافه شدند تا داده legacy با واحد نامعلوم حفظ شود؛ هیچ backfill خودکار یا تبدیل ریال/تومان از این migrations نتیجه نمی‌شود.
+- RecipeRevision و InventoryDeduction snapshotها برای حفظ تاریخچه طراحی شده‌اند؛ FKها به‌تنهایی همهٔ قواعد immutability را تضمین نمی‌کنند و trigger فعلی فقط دو جدول deduction را محافظت می‌کند.
+- unique سراسری PurchaseInvoice.invoiceNumber و JournalVoucher.voucherNo ممکن است برای multi-tenant نیاز به تصمیم محصول داشته باشند؛ حذف/تبدیل آن‌ها بدون گزارش duplicate و برنامهٔ migration ممنوع است.
+
+### 11.57.6 — اولویت‌های parity و اقدامات پیشنهادی
+
+**P0 — جلوگیری از اتصال tenantهای مختلف**
+1. Stock→Ingredient/Warehouse: افزودن composite target keys/FKs پس از بررسی دادهٔ موجود؛ Stock.shopId باید با هر دو مرجع برابر باشد.
+2. LedgerEntry: تعیین tenant attribution و FKهای مرکب به JournalVoucher/ChartOfAccount؛ حفظ سندهای posted و عدم تغییر دادهٔ مالی.
+3. PurchaseInvoice: تعیین shopId و ownership برای Supplier/Warehouse؛ global invoiceNumber فعلی را تا تصمیم قطعی دست‌نخورده نگه‌دار.
+4. Order→Customer/Shift: enforce same-Shop یا تعریف صریح Customer global identity؛ shift relation باید tenant-bound شود.
+5. Payment/Settlement/Treasury: Prisma schema با SQL composite FKs هم‌راستا شود یا تفاوت DB-only به‌صورت intentional و tested ثبت گردد.
+6. Reservation: مشخص کردن مالکیت Table و دامنهٔ exclusion؛ از آنجا که مدل Table در schema فعلی نیست، هیچ FK فرضی ساخته نشود.
+
+**P1 — parity و operational reliability**
+1. `constraint.sql` در deploy pipeline مشخص و از اجرای دوگانه/نامشخص خارج شود.
+2. trigger immutability در CI روی PostgreSQL تست شود و در migration reset/restore حضورش assert شود.
+3. CHECK و partial uniqueهای SQL-only به تست‌های integration و registry اضافه شوند.
+4. ShopAccountingAccountMapping و تمام relationهای متعدد/named با relation scalar tuples و actions دقیق تطبیق داده شوند.
+5. unique global شماره‌ها (invoiceNumber و voucherNo) با نیاز branch/Shop و قواعد issuer مقایسه شوند؛ تغییر scope فقط با ADR و duplicate preflight.
+
+### 11.57.7 — آزمون‌های parity لازم
+
+- Migration replay از دیتابیس خالی روی PostgreSQL نسخهٔ production target؛ ثبت ترتیب دقیق migrationها و موفقیت هر مرحله.
+- schema drift check بین Prisma schema و catalog واقعی PostgreSQL: PK، FK columns/order، referenced tuple، delete/update actions، unique/partial predicates، CHECK، EXCLUDE، index expressions و triggers.
+- دو-Shop negative tests برای هر FK مرکب؛ تلاش برای اتصال child از Shop A به parent از Shop B باید در DB fail شود.
+- آزمون تمام FKهای ID-only حساس که هنوز composite ندارند، تا خطر به‌صورت صریح بازتولید و سپس پس از اصلاح بسته شود.
+- آزمون nullable/legacy: مقدار NULL قدیمی حفظ شود و هیچ default حدسی برای shopId/branchId/amountUnit تولید نشود.
+- آزمون unique global invoiceNumber/voucherNo و partial uniqueهای payment provider/default account.
+- آزمون append-only: UPDATE/DELETE روی InventoryDeduction و InventoryDeductionLine باید با کد خطای SQLSTATE `55000` fail شود؛ سایر عملیات مجاز طبق قرارداد.
+- آزمون exclusion رزرو و FiscalYear/FiscalPeriod در مرز Shop، تاریخ و وضعیت؛ مخصوصاً اطمینان از اینکه constraint رزرو ناخواسته رزروهای دو Shop را با tableId تکراری به هم مرتبط نمی‌کند.
+
+### 11.57.8 — چک‌لیست
+
+- [x] تمام 24 فایل migration.sql از tree snapshot خوانده شدند.
+- [x] DDL/DML، مدل‌های ساخته‌شده، ALTERها، FKها، unique/indexها، CHECKها، exclusionها و triggerهای شاخص در ledger مستند شدند.
+- [x] فایل مستقل root `constraint.sql` از migration شماره 02 تفکیک شد.
+- [x] تفاوت‌های مهم Prisma-vs-SQL در Payment/Settlement/Treasury و مدل‌های legacy شناسایی شد.
+- [x] اشتباه بخش 11.56 درباره unique نبودن PurchaseInvoice.invoiceNumber اصلاح شد.
+- [ ] تمام statements به ردیف‌های machine-readable با ستون دقیق، action، predicate، migration و Prisma field تبدیل شوند.
+- [ ] catalog دیتابیس زنده یا snapshot قابل اعتماد با migration ledger مقایسه شود.
+- [ ] deploy scripts/CI مشخص کنند `constraint.sql` در چه محیطی اجرا می‌شود.
+- [ ] schema drift test و negative cross-Shop tests اجرا و نتیجه ثبت شوند.
+- [ ] تصمیم‌های محصول برای شماره‌های سراسری و روابط Customer/Supplier/Reservation تصویب شوند.
+
+**نتیجهٔ مرحله:** اکنون تاریخچهٔ migration موجود به‌طور کامل در سطح فایل‌ها بررسی شده و نقاط parity مهم مشخص‌اند؛ اما این به معنی اثبات وضعیت دیتابیس نصب‌شده نیست. خطرهای قطعی در source-level شامل FKهای ID-only در روابط tenant-sensitive، عدم وجود tenant key در LedgerEntry/PurchaseInvoice، و DB-only بودن چند composite FK/trigger/check است. هیچ migration، schema، کد runtime یا داده‌ای تغییر نکرده است.
+
+**گام بعدی 11.58:** طراحی «tenant constraint remediation sequence» با ماتریس preflight → data evidence → expand → backfill/quarantine → enforce → verification برای هر رابطهٔ P0، همراه با تست منفی دو-Shop؛ همچنان فقط مستندات تا زمان تصویب صریح اجرای کد.
