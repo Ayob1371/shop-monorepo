@@ -4840,3 +4840,144 @@ WHERE c.id IS NULL
 **گام بعدی 11.60:** «P0 schema/catalog evidence matrix»؛ تطبیق دقیق هر relation و constraint میان Prisma schema، migration source و catalog یک snapshot واقعی، با ثبت نام constraint، ستون‌ها، delete action و validated state. تا زمان فراهم‌شدن snapshot، این مرحله صرفاً می‌تواند source-level matrix را تکمیل کند و catalog واقعی همچنان UNKNOWN می‌ماند.
 
 **محدودهٔ تغییر این commit:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 همچنان باید Draft و unmerged باقی بماند.
+
+
+## 11.60 — P0 schema/catalog evidence matrix
+
+**هدف:** تبدیل یافته‌های 11.54 تا 11.59 به ماتریس قابل تطبیق میان Prisma relation، migration DDL و PostgreSQL catalog. این مرحله با sourceهای واقعی شاخه `docs/accounting-phase-1-audit` در commit مبنا `d6009a29132051d40a0fd937cb600e434627237d` انجام شده است. هیچ دیتابیس یا snapshot زنده در اختیار این بررسی نبود؛ بنابراین تمام وضعیت‌های `pg_constraint.convalidated`، وجود واقعی indexها، migration history نصب‌شده و تطابق محیط production همچنان **UNKNOWN** هستند.
+
+### 11.60.1 — Source manifest و دامنهٔ بررسی
+
+| منبع | Git blob SHA | کاربرد |
+|---|---|---|
+| `packages/database/prisma/schema.prisma` | `92095b24798f6bc15e6ca51f8b305462df602a66` | مدل‌ها، nullable، relation fields/references و uniqueهای Prisma |
+| `20260914035837_init/migration.sql` | `e3437b6550185eb2afdef992e66186417e5bd372` | FKهای اولیه Stock، LedgerEntry، PurchaseInvoice، Order و Reservation |
+| `20260914035955_reservation_overlap_constraint/migration.sql` | `66a894b12e1a60fac12f7c3fb3818b418e0244b1` | exclusion constraint رزرو |
+| `20261214050000_accounting_foundation/migration.sql` | `69dd29f66f46118c9d33379a0011d24e3cc9be69` | uniqueهای مرکب حساب‌ها/اسناد و FKهای دوره مالی |
+| `20261214060000_payments_foundation/migration.sql` | `a60c6f88b4d8d187485e66999f8512e8b9a2781c` | FKهای ساده و مرکب پرداخت، تسویه و خزانه |
+| `20261217060000_warehouse_branch_assignment/migration.sql` | `a099e075e3ae9495981a1e4e2f075a324ebf31c0` | الگوی مرکب Warehouse→Branch |
+| `20261217070000_order_branch_assignment/migration.sql` | `09e557db49159ed4c7534baf4dfccf44269091a8` | الگوی مرکب Order→Branch |
+| `20261217080000_journal_voucher_branch/migration.sql` | `2edb74284c5bb1d15a2967401316cf130221f8af` | الگوی مرکب JournalVoucher→Branch |
+| `constraint.sql` | `66a894b12e1a60fac12f7c3fb3818b418e0244b1` | artifact ریشه؛ محتوای آن با migration رزرو دارای blob یکسان است |
+| `.github/workflows/ci.yml` | `0f23e0ee4f8376f43d32e9aa0a783b26f8d83cbe` | مسیر اجرای migration در CI |
+
+**مرز شواهد:** Git blob SHA شناسهٔ محتوای Git است و در این جدول به‌عنوان SHA-256 فایل معرفی نشده است. منبع DDL برای هر ردیف، migration مشخص‌شده است؛ وجود همان DDL در catalog نصب‌شده هنوز اثبات نشده است.
+
+### 11.60.2 — ماتریس روابط P0 غیرمالی
+
+| رابطه | ستون‌های child → parent | Nullable و unique target | Prisma relation | Migration / FK و action | وضعیت منبع |
+|---|---|---|---|---|---|
+| Stock → Ingredient | `Stock.ingredientId → Ingredient.id` | هر دو ستون required؛ Ingredient فاقد `@@unique([shopId,id])` | `fields:[ingredientId]`, `references:[id]` | `Stock_ingredientId_fkey`; `RESTRICT/CASCADE` | `SCHEMA_GAP` |
+| Stock → Warehouse | `Stock.warehouseId → Warehouse.id` | هر دو required؛ Warehouse فاقد `@@unique([shopId,id])` | `fields:[warehouseId]`, `references:[id]` | `Stock_warehouseId_fkey`; `RESTRICT/CASCADE` | `SCHEMA_GAP` |
+| LedgerEntry → JournalVoucher | `LedgerEntry.voucherId → JournalVoucher.id` | voucherId required؛ JournalVoucher.shopId nullable؛ target دارای `@@unique([shopId,id]))، اما child فاقد shopId | `fields:[voucherId]`, `references:[id]` | `LedgerEntry_voucherId_fkey`; `CASCADE/CASCADE` | `SCHEMA_GAP` |
+| LedgerEntry → ChartOfAccount | `LedgerEntry.accountId → ChartOfAccount.id` | accountId required؛ ChartOfAccount.shopId nullable؛ target دارای `@@unique([shopId,id]))، اما child فاقد shopId | `fields:[accountId]`, `references:[id]` | `LedgerEntry_accountId_fkey`; `RESTRICT/CASCADE` | `SCHEMA_GAP` |
+| PurchaseInvoice → Supplier | `supplierId → Supplier.id` | supplierId required؛ Supplier.shopId nullable؛ Supplier فاقد unique مرکب `(shopId,id))؛ خود فاکتور shopId ندارد | `fields:[supplierId]`, `references:[id]` | `PurchaseInvoice_supplierId_fkey`; `RESTRICT/CASCADE` | `SCHEMA_GAP` |
+| PurchaseInvoice → Warehouse | `warehouseId → Warehouse.id` | warehouseId required؛ Warehouse.shopId required ولی target unique مرکب `(shopId,id)) ندارد؛ خود فاکتور shopId ندارد | `fields:[warehouseId]`, `references:[id]` | `PurchaseInvoice_warehouseId_fkey`; `RESTRICT/CASCADE` | `SCHEMA_GAP` |
+| Order → Customer | `customerId → Customer.id` | هر دو طرف relation اختیاری؛ Order.shopId و Customer.shopId nullable؛ Customer فاقد unique مرکب `(shopId,id)) | `fields:[customerId]`, `references:[id]` | `Order_customerId_fkey`; `SET NULL/CASCADE` | `SCHEMA_GAP` |
+| Order → Shift | `shiftId → Shift.id` | هر دو طرف relation اختیاری؛ Order.shopId و Shift.shopId nullable؛ Shift فاقد unique مرکب `(shopId,id)` | `fields:[shiftId]`, `references:[id]` | `Order_shiftId_fkey`; `SET NULL/CASCADE` | `SCHEMA_GAP` |
+| Reservation → Customer | `customerId` scalar required؛ relation تعریف نشده | Reservation.shopId nullable؛ Customer.shopId nullable؛ هیچ FK customer در schema/migration اولیه مشاهده نشد | **هیچ Prisma relationای وجود ندارد** | در migration اولیه FK مربوط به Reservation فقط `Reservation_shopId_fkey` است؛ Customer FK ندارد | `SCHEMA_GAP` |
+| Reservation → Table | `Reservation.tableId` scalar required | مدل Table وجود ندارد؛ target و unique tuple قابل تعیین نیست | **هیچ Prisma relationای وجود ندارد** | FK مربوط به Table مشاهده نشد | `SCHEMA_GAP` |
+
+**جزئیات قابل توجه:**
+- `Stock.shopId` required است، اما مدل Stock در schema فعلی relation مستقیمی به Shop و نیز composite FK به Ingredient/Warehouse ندارد. وجود shopId در child به‌تنهایی برابری tenant را enforce نمی‌کند.
+- `LedgerEntry` هیچ ستون shopId ندارد. unique مرکب روی parentها به‌تنهایی کافی نیست؛ child باید tenant key معتبر و شواهد قابل اتکا برای مقداردهی آن داشته باشد. voucher FK با حذف Voucher آبشاری است؛ account FK حذف Account را محدود می‌کند.
+- `PurchaseInvoice` shopId ندارد و `invoiceNumber` با unique سراسری `PurchaseInvoice_invoiceNumber_key` محافظت می‌شود. این ماتریس global uniqueness را تغییر نمی‌دهد.
+- `Customer` و `Shift` در Order اختیاری‌اند و FKهای فعلی هنگام حذف parent، شناسهٔ relation را NULL می‌کنند. افزودن composite FK با رفتار SET NULL باید جداگانه طراحی شود تا tenant key سفارش ناخواسته NULL نشود.
+- در Reservation، `customerId` و `tableId` صرفاً scalarهای مدل‌اند؛ هیچ مالکیتی از روی نام/شناسه یا مدل `CourtyardSpace` استنتاج نمی‌شود.
+
+### 11.60.3 — ماتریس FKهای مرکب Payments / Settlement / Treasury
+
+تمام FKهای زیر در migration `20261214060000_payments_foundation` بررسی شدند. migration ابتدا تعدادی FK ساده و سپس FK مرکب tenant-aware اضافه می‌کند؛ در چند رابطه هر دو constraint در SQL باقی می‌مانند. وجود FK مرکب در SQL به معنی هم‌ترازی کامل Prisma نیست.
+
+| رابطه | SQL composite FK و ستون‌ها | Prisma relation فعلی | Nullable / target key | وضعیت منبع |
+|---|---|---|---|---|
+| FinancialAccount → ChartOfAccount | `FinancialAccount_shopId_chartOfAccountId_fkey`: `(shopId,chartOfAccountId) → ChartOfAccount(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `chartOfAccountId → id`؛ بدون shopId در fields/references | chartOfAccountId اختیاری؛ target `@@unique([shopId,id])` دارد | `SQL_STRONGER_THAN_PRISMA` |
+| Payment → FinancialAccount | `Payment_shopId_financialAccountId_fkey`: `(shopId,financialAccountId) → FinancialAccount(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `financialAccountId → id` | financialAccountId اختیاری؛ target `@@unique([shopId,id])` دارد | `SQL_STRONGER_THAN_PRISMA` |
+| PaymentAttempt → Payment | `PaymentAttempt_shopId_paymentId_fkey`: `(shopId,paymentId) → Payment(shopId,id)`؛ `RESTRICT/CASCADE` | relation مرکب `[shopId,paymentId] → [shopId,id]` | paymentId و shopId required؛ target unique مرکب دارد | `PRISMA_AND_SQL_SOURCE_ALIGNED` |
+| PaymentAllocation → Payment | `PaymentAllocation_shopId_paymentId_fkey`: `(shopId,paymentId) → Payment(shopId,id)`؛ `RESTRICT/CASCADE` | relation مرکب `[shopId,paymentId] → [shopId,id]` | هر دو required؛ target unique مرکب دارد | `PRISMA_AND_SQL_SOURCE_ALIGNED` |
+| PaymentAllocation → Order | `PaymentAllocation_shopId_orderId_fkey`: `(shopId,orderId) → Order(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `orderId → id` | هر دو required؛ Order دارای `@@unique([shopId,id])` است | `SQL_STRONGER_THAN_PRISMA` |
+| Refund → Payment | `Refund_shopId_paymentId_fkey`: `(shopId,paymentId) → Payment(shopId,id)`؛ `RESTRICT/CASCADE` | relation مرکب `[shopId,paymentId] → [shopId,id]` | هر دو required؛ target unique مرکب دارد | `PRISMA_AND_SQL_SOURCE_ALIGNED` |
+| Settlement → FinancialAccount | `Settlement_shopId_financialAccountId_fkey`: `(shopId,financialAccountId) → FinancialAccount(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `financialAccountId → id` | financialAccountId اختیاری؛ target unique مرکب دارد | `SQL_STRONGER_THAN_PRISMA` |
+| SettlementLine → Settlement | `SettlementLine_shopId_settlementId_fkey`: `(shopId,settlementId) → Settlement(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `settlementId → id` | settlementId و shopId required؛ target unique مرکب دارد | `SQL_STRONGER_THAN_PRISMA` |
+| SettlementLine → Payment | `SettlementLine_shopId_paymentId_fkey`: `(shopId,paymentId) → Payment(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `paymentId → id` | paymentId اختیاری؛ target unique مرکب دارد | `SQL_STRONGER_THAN_PRISMA` |
+| SettlementLine → Refund | `SettlementLine_shopId_refundId_fkey`: `(shopId,refundId) → Refund(shopId,id)`؛ `RESTRICT/CASCADE` | relation ساده `refundId → id` | refundId اختیاری؛ target unique مرکب دارد | `SQL_STRONGER_THAN_PRISMA` |
+| TreasuryMovement → FinancialAccount (from) | `TreasuryMovement_shopId_fromFinancialAccountId_fkey`: `(shopId,fromFinancialAccountId) → FinancialAccount(shopId,id)`؛ `RESTRICT/CASCADE` | relation با نام `TreasuryMovementFrom` و fields ساده `fromFinancialAccountId → id` | fromFinancialAccountId اختیاری؛ target unique مرکب دارد | `SQL_STRONGER_THAN_PRISMA` |
+| TreasuryMovement → FinancialAccount (to) | `TreasuryMovement_shopId_toFinancialAccountId_fkey`: `(shopId,toFinancialAccountId) → FinancialAccount(shopId,id)`؛ `RESTRICT/CASCADE` | relation با نام `TreasuryMovementTo` و fields ساده `toFinancialAccountId → id` | toFinancialAccountId اختیاری؛ target unique مرکب دارد | `SQL_STRONGER_THAN_PRISMA` |
+
+**نکات تطبیق:**
+1. نام FKهای مرکب بالا از migration واقعی استخراج شده‌اند؛ برای relationهای اختیاری، SQL از رفتار پیش‌فرض MATCH SIMPLE استفاده می‌کند مگر آنکه DDL صریحاً خلاف آن را تعیین کند. NULL بودن account/payment/refund اختیاری به‌عنوان رابطهٔ برقرارشده یا تخلف tenant شمرده نمی‌شود.
+2. در FinancialAccount، Payment، PaymentAllocation→Order، Settlement، SettlementLine و TreasuryMovement، migration علاوه بر FK مرکب، FK سادهٔ اولیه را نیز نگه می‌دارد. این‌ها constraintهای هم‌معنا/تکراری از نظر ارجاع‌اند؛ حذف هیچ‌کدام در این مرحله پیشنهاد یا اجرا نمی‌شود.
+3. برای سه relation دارای relation مرکب در Prisma (PaymentAttempt→Payment، PaymentAllocation→Payment، Refund→Payment)، schema و SQL از نظر tenant tuple هم‌راستا هستند.
+4. Prisma schema باید در یک مرحلهٔ جداگانه با relationهای مرکب SQL قوی‌تر هم‌تراز شود؛ پیش از هر تغییر باید `prisma validate`، تولید Client، migrate diff و replay روی دیتابیس خالی اثبات کنند که FK موجود drop یا duplicate ناخواسته نمی‌شود.
+5. این ماتریس، SQL migration source را نشان می‌دهد؛ validated بودن constraint در catalog نصب‌شده از روی متن migration قابل استنتاج نیست.
+
+### 11.60.4 — Reservation exclusion و Branch reference pattern
+
+**Reservation overlap:**
+- migration `20260914035955_reservation_overlap_constraint` و فایل ریشه `constraint.sql` دارای Git blob SHA یکسان هستند؛ پس محتوای دو artifact در این snapshot یکسان است.
+- constraint با نام `reservation_overlap_exclude` از نوع GiST exclusion است: `tableId WITH =` و `tsrange(startTime,endTime) WITH &&`؛ predicate فقط statusهای `PENDING` و `CONFIRMED` را دربر می‌گیرد.
+- shopId در exclusion key یا predicate نیست؛ بنابراین این قید tenant-scoped نیست و tableIdهای برابر در دو Shop نیز در سطح تعریف فعلی از یکدیگر تفکیک نمی‌شوند.
+- مدل رسمی Table و منبع قطعی مالکیت tableId وجود ندارد؛ اصلاح scope، اضافه‌کردن Branch یا ساخت Table model نیازمند ADR و migration جداگانه است. `TEN-P0-RES-002` تا آن زمان BLOCKED می‌ماند.
+
+**الگوی مثبت Branch:**
+- `Warehouse(shopId,branchId) → Branch(shopId,id)` با `Warehouse_shopId_branchId_fkey)،
+- `Order(shopId,branchId) → Branch(shopId,id)` با `Order_shopId_branchId_fkey`,
+- `JournalVoucher(shopId,branchId) → Branch(shopId,id)` با `JournalVoucher_shopId_branchId_fkey`.
+این migrationها نمونهٔ معتبر source-level برای relation مرکب هستند؛ وجودشان جایگزین طراحی tenant key برای Stock، LedgerEntry یا PurchaseInvoice نیست.
+
+### 11.60.5 — Deploy ownership و migration history
+
+- workflow `.github/workflows/ci.yml` در job با عنوان `typecheck + test + migration`، پس از Prisma Client generation، دستور `pnpm exec prisma migrate deploy --schema=packages/database/prisma/schema.prisma` را اجرا می‌کند.
+- این workflow یک PostgreSQL 16 موقت در CI می‌سازد و migrationها را روی دیتابیس تمیز replay می‌کند؛ این کار به‌تنهایی catalog دیتابیس production یا migration history محیط‌های دیگر را اثبات نمی‌کند.
+- در workflow بررسی‌شده، فراخوانی مستقلی برای مسیر ریشه `constraint.sql` وجود ندارد. با این حال blob آن با migration رزرو یکسان است و نسخهٔ migration از مسیر `prisma migrate deploy` اجرا می‌شود.
+- scriptهای package بررسی‌شده شامل `test`, `build`, `lint`, `dev`, `dev:local` و scriptهای database برای `prisma generate` و `prisma migrate dev` هستند؛ script صریحی که root `constraint.sql` را اجرا کند در این فایل‌ها مشاهده نشد.
+- **Deploy owner محیط production UNKNOWN:** از CI و package scripts نمی‌توان مسئول/سازوکار deploy واقعی تمام محیط‌ها را تعیین کرد. باید pipeline، release procedure، secrets/environment protection و `_prisma_migrations` همان محیط از مالک زیرساخت دریافت شود.
+- migration history نصب‌شده، applied_at، checksum، drift و وضعیت هر constraint در تمام محیط‌ها همچنان UNKNOWN است.
+
+### 11.60.6 — واژگان وضعیت و نتیجهٔ source-level
+
+| Status | معنی |
+|---|---|
+| `PRISMA_AND_SQL_SOURCE_ALIGNED` | relation و tuple مورد انتظار در Prisma و migration source با هم منطبق‌اند |
+| `SQL_STRONGER_THAN_PRISMA` | SQL migration قید مرکبی دارد که Prisma relation آن را کامل مدل نمی‌کند |
+| `PRISMA_ONLY` | relation/constraint در Prisma تعریف شده ولی DDL متناظر در migrationهای بررسی‌شده پیدا نشده است؛ نیازمند recheck |
+| `SQL_ONLY` | DDL در SQL وجود دارد ولی Prisma relation متناظر ندارد |
+| `SCHEMA_GAP` | relation، tenant key، target unique یا ownership لازم در source وجود ندارد |
+| `LIVE_CATALOG_UNKNOWN` | وضعیت نصب، validated بودن، index و migration history بدون snapshot/catalog قابل تأیید نیست |
+
+**نتیجهٔ ماتریس:**
+- Stock، LedgerEntry، PurchaseInvoice، Order→Customer/Shift و Reservation→Customer/Table در سطح tenant integrity دارای `SCHEMA_GAP` هستند.
+- چند FK مرکب Payments در SQL از Prisma قوی‌ترند؛ سه relation PaymentAttempt/PaymentAllocation-payment/Refund در هر دو source هم‌راستا هستند.
+- Reservation exclusion در source فاقد shop scope است.
+- Branch composite FKها الگوی مثبت و قابل استفاده برای طراحی بعدی‌اند.
+- وضعیت واقعی catalog برای **تمام ردیف‌ها** `LIVE_CATALOG_UNKNOWN` است؛ هیچ constraint نصب‌شده‌ای validated اعلام نمی‌شود.
+
+### 11.60.7 — Blockerها و کارهای ممنوع تا تصویب
+
+1. **Stock:** تعریف مالکیت و unique targetهای `Ingredient(shopId,id)` و `Warehouse(shopId,id)`، بررسی duplicate stock rows و diagnostic cross-tenant پیش از remediation.
+2. **LedgerEntry:** تصمیم رسمی درباره افزودن shopId؛ اثبات مالکیت هر دو parent (Voucher و Account)؛ موارد null/mismatch باید quarantine شوند، نه اینکه از یک parent به‌تنهایی حدس زده شوند.
+3. **PurchaseInvoice:** تصمیم درباره Supplier global یا tenant-owned، طراحی profile/link در صورت global بودن، افزودن tenant key به فاکتور فقط پس از evidence معتبر و بررسی invoice item lineage. unique سراسری invoiceNumber فعلاً دست‌نخورده می‌ماند.
+4. **Order:** تصمیم درباره Customer مشترک/global و Shift tenant-owned؛ nullهای اختیاری جداگانه طبقه‌بندی شوند؛ سیاست حذف/جداکردن تاریخی پیش از تغییر SET NULL تصویب شود.
+5. **Reservation:** طراحی Table/Area و ownership رسمی، سپس exclusion tenant-scoped؛ هیچ tableId به Shop خاصی نسبت داده نمی‌شود.
+6. **Payments:** حفظ FKهای مرکب SQL موجود، بررسی FKهای سادهٔ تکراری، و طراحی Prisma parity بدون ایجاد constraint دوم یا حذف ناخواستهٔ قید موجود.
+7. هیچ backfill، DDL، migration، اصلاح داده، quarantine عملیاتی یا deploy از این مرحله مجاز/اجرا نشده است.
+
+### 11.60.8 — معیار پذیرش و چک‌لیست
+
+- [x] Prisma schema و migrationهای مبنای P0 از شاخه و commit مشخص خوانده شدند.
+- [x] nullable بودن ستون‌های مهم، نبود shopId در LedgerEntry/PurchaseInvoice، و نبود Table model در source تأیید شد.
+- [x] FKهای ساده و مرکب Payments با نام، tuple، target و delete/update action از migration source استخراج شدند.
+- [x] FKهای مرکب موجود در Prisma از FKهایی که فقط SQL دارد جدا شدند.
+- [x] Reservation exclusion، predicate و نبود shop scope ثبت شد.
+- [x] workflow CI و package scripts برای deploy ownership بررسی شدند؛ deploy owner production نامشخص باقی ماند.
+- [ ] snapshot PostgreSQL مورد تأیید با شناسه و زمان مشخص فراهم شود.
+- [ ] `pg_constraint` شامل conname، contype، convalidated، confrelid، conkey/confkey و delete/update action استخراج شود.
+- [ ] `pg_indexes` و unique target tupleهای واقعی با source registry مقایسه شوند.
+- [ ] `_prisma_migrations` و checksumها در هر محیط هدف reconcile شوند.
+- [ ] clean replay، `prisma validate/generate` و schema/migration drift بررسی شوند.
+- [ ] تست منفی دو-Shop برای هر FK مرکب و تست مثبت same-Shop روی PostgreSQL واقعی اجرا شود.
+- [ ] تمام اختلاف‌ها دارای evidence، owner، تصمیم و sign-off باشند.
+
+**گام بعدی 11.61:** «P0 live catalog capture & migration-history reconciliation runbook»؛ تعریف خروجی دقیق queryهای read-only برای catalog و `_prisma_migrations`، قالب مقایسه با این ماتریس و گزارش drift. تا وقتی snapshot/دسترسی فقط‌خواندنی فراهم نشده، هیچ مقدار catalog یا validated state پر نخواهد شد.
+
+**محدودهٔ تغییر این مرحله:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
