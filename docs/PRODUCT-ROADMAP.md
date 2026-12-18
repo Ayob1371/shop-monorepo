@@ -2425,3 +2425,96 @@ The following rows extend 11.40; they are not a complete all-source register:
 
 - Documentation only: no runtime, schema, migration, API, seed or test files were changed in this section.
 - **Phase 00 remains open.**
+
+## 11.46 — Database constraints, financial transaction integrity and concurrency audit
+
+### 11.46.1 — Scope and evidence
+
+- Inspected the current Prisma schema, accounting-foundation and Payments migrations, financial-account and refund-allocation migrations, inventory-deduction idempotency/snapshot migrations, FinanceService, PaymentsService, payment/refund settlement accounting services, OrderSaleAccountingService, and selected finance/payment/inventory tests.
+- Reviewed the schema-backed unique indexes, CHECK constraints, exclusion constraints, foreign-key targets and delete/update actions in the selected migrations. Reviewed service transaction boundaries, isolation settings, conditional transitions and idempotency keys.
+- This is a targeted source-backed audit. The complete repository-wide migration/SQL scan, production database execution, full integration suite and live concurrency stress tests were not performed in this pass. Findings below distinguish confirmed source/schema gaps from risks requiring runtime verification.
+
+### 11.46.2 — Accounting ledger and voucher invariants
+
+**Positive controls**
+- JournalVoucher has tenant-scoped uniqueness for (shopId, id), (shopId, idempotencyKey), and (shopId, fiscalPeriodId, seriesCode, sequenceNumber). The accounting migration also enforces a positive sequenceNumber when present and a unique reversalOfId.
+- FinanceService validates voucher entries before creation: non-zero side, no simultaneous debit and credit on one entry, non-negative safe-integer input amounts, and equal debit/credit totals. Voucher creation and nested LedgerEntry creation share a transaction; concurrent idempotency-key collisions are handled through the database unique constraint and a subsequent lookup/hash comparison.
+- postVoucher re-reads the voucher inside a transaction, validates amount unit, at least two entries and balanced totals, checks an open period, and uses conditional updateMany on the observed voucher status. Reversal posting changes the original POSTED voucher to REVERSED in the same transaction and requires exactly one affected row.
+- Reversal creation is transactional, tenant-scoped, rejects a non-POSTED original, checks for an existing reversal, and requests Serializable isolation. The unique reversalOfId constraint is a final duplicate-reversal guard.
+- FiscalYear and FiscalPeriod date ranges use PostgreSQL exclusion constraints per Shop; FiscalPeriod is linked to FiscalYear through the composite (shopId, fiscalYearId) foreign key. VoucherSequence is linked to its period through the composite tenant-aware key.
+- Account mappings use a composite (shopId, chartOfAccountId) foreign key. These are useful database-level tenant guarantees, not merely service conventions.
+
+**Confirmed gaps / design risks**
+- JournalVoucher.voucherNo is globally unique, not Shop-scoped. This prevents independent tenants from reusing the same visible numbering series and conflicts with a tenant-local numbering model unless global numbering is intentional and documented.
+- LedgerEntry has no shopId and its voucherId/accountId relations are ordinary single-column foreign keys. The database therefore does not independently prove that the referenced ChartOfAccount belongs to the same Shop as the JournalVoucher. FinanceService validates account codes using the requested Shop during its normal create path, but direct SQL, future services or nested writes can bypass that application boundary.
+- JournalVoucher.fiscalPeriodId and reversalOfId are also backed by single-ID foreign keys in the inspected accounting migration, not composite (shopId, fiscalPeriodId) and (shopId, reversalOfId) constraints. Normal posting/reversal service paths validate Shop, but the schema does not enforce same-Shop linkage independently.
+- ChartOfAccount parentId is a single-ID self-reference. The schema does not prove that parent and child accounts belong to the same Shop.
+- LedgerEntry has no database CHECK constraints in the inspected schema/migration to require debit and credit to be non-negative and not both positive, or to reject a zero/invalid line. Service validation is present at voucher creation/posting, but database-level defense-in-depth is absent.
+- The service-level balance check is performed over the voucher's loaded entries. A complete database-level balanced-voucher invariant cannot be expressed as a simple row CHECK; it needs a controlled posting procedure/trigger or strictly restricted write path plus integration tests. No such database posting procedure was established in this audit.
+- postVoucher uses a transaction and conditional voucher-state update, but the inspected method does not request Serializable isolation or lock the selected fiscal period. A concurrent period close and voucher post can race between the OPEN-period read and the voucher transition. The period close methods also update by ID after a prior read rather than compare-and-set on the observed state. Treat this as a concurrency acceptance gap until a deterministic database test proves the intended ordering.
+- FiscalYear/FiscalPeriod overlap is protected by exclusion constraints; the service's overlap checks alone are not the only guard. However, the audit did not establish a DB invariant that an individual FiscalPeriod range is contained within its parent FiscalYear range.
+
+### 11.46.3 — Payments, treasury and refund persistence
+
+**Positive controls**
+- Payment, Refund and TreasuryMovement have Shop-scoped idempotency unique indexes. Payment provider external references, Refund provider references and Settlement provider/external IDs also have uniqueness protection in their declared scopes.
+- PaymentAttempt has tenant-scoped (shopId, paymentId, attemptNo) uniqueness and a composite FK to its parent Payment.
+- PaymentAllocation has a composite FK to Payment and a composite (shopId, orderId) FK to Order. RefundAllocation has composite FKs to Refund and PaymentAllocation. SettlementLine has composite tenant-aware references to Settlement, Payment and Refund.
+- FinancialAccount, Payment, Settlement and TreasuryMovement have composite Shop-aware foreign keys to their FinancialAccount references in the Payments migration. This closes important cross-Shop reference paths despite some Prisma relation declarations being expressed as simple IDs.
+- The database enforces positive Payment, Refund, RefundAllocation, PaymentAllocation and TreasuryMovement amounts; ISO-like three-letter currency shape; non-empty idempotency keys; Settlement amount shape; exactly one Payment-or-Refund source on SettlementLine; and TreasuryMovement source/destination shape.
+- createIntent uses Serializable isolation, a request hash with a Shop-scoped idempotency key, checks order currency/unit and allocation totals, and retries serialization conflicts. requestRefund likewise reserves refund capacity in a Serializable transaction, validates allocation ownership and denomination, and retries serialization conflicts.
+- completeRefund uses a conditional updateMany transition from REQUESTED/PENDING to COMPLETED, creates or validates the uniquely keyed treasury payout in the same transaction, recalculates payment/order refund states, and requests Serializable isolation. Repeated completion validates the already-created movement rather than blindly creating another one.
+- captureManual validates Shop ownership and state, and its treasury movement uses a unique Shop-scoped idempotency key. A conflicting duplicate movement therefore cannot silently create a second movement; the transaction must fail/rollback on uniqueness conflict.
+
+**Confirmed gaps / design risks**
+- FinancialAccount.chartOfAccountId, Payment.financialAccountId, Settlement.financialAccountId and TreasuryMovement account references have both simple and composite tenant FKs in the inspected migration; preserve the composite constraints in all future schema/migration changes.
+- The migration's SettlementLine CHECK requires exactly one source ID, while the foreign keys ensure that non-null references resolve. A full semantic reconciliation between SettlementLine amount/currency and its source Payment/Refund is not a row-level constraint and remains service/test responsibility.
+- The inspected migration has no general DB CHECK proving PaymentAllocation.amountUnit/currency matches its Payment and Order, nor that RefundAllocation amounts/units reconcile to source allocations. Service validations exist, but future write paths must retain them.
+- completeRefund uses Serializable isolation but unlike requestRefund, the inspected method has no explicit bounded retry loop for serialization conflicts. Callers need a safe retry contract and tests for P2034 under concurrent completion.
+- captureManual's state read and update are inside a transaction, but the inspected code does not use a conditional status update as its primary transition guard. The unique treasury idempotency key is an important secondary guard; add a race test proving that two simultaneous captures result in exactly one posted movement and a coherent Payment state.
+- Settlement import/reconciliation lifecycle is not yet a complete operational workflow. Unique external IDs prevent duplicate imported settlement identity, but this audit did not establish end-to-end bank/provider reconciliation, fee accounting, or exactly-once posting for every settlement-line transition.
+- TreasuryMovement records are operational cash/bank evidence, not by themselves a complete general-ledger posting. The inspected accounting bridge creates draft vouchers from verified payment/refund movements; automated outbox/worker posting and reconciliation remain unfinished.
+
+### 11.46.4 — Inventory deduction evidence and transaction safety
+
+- InventoryDeduction.orderItemId is globally unique, providing one durable deduction record per sold order line. The service contract and migration comments state that the deduction record is written in the same transaction as stock decrements and movement logs.
+- InventoryDeductionLine has unique (deductionId, ingredientId); its ingredient/revision/deduction references use restrictive deletes except that child evidence is cascade-deleted with its parent deduction.
+- A PostgreSQL trigger rejects UPDATE and DELETE on InventoryDeduction and InventoryDeductionLine, enforcing append-only evidence beyond application conventions.
+- The existing stock-deduction concurrency integration test covers a conditional decrement that allows only one of two concurrent requests, rollback of earlier decrements when a later ingredient fails, and a rollback path invoking StockDeductionService.
+- Limitations: that integration test is skipped when DATABASE_URL is absent, uses a dedicated probe table for its explicit race, and the production-service rollback scenario uses adapters/mocks for several related records. It does not establish a full two-Shop production-worker race test or prove that every persisted deduction/order/revision/ingredient relation is tenant-consistent.
+- The inventory migrations use single-ID foreign keys from InventoryDeduction to OrderItem/RecipeRevision and from InventoryDeductionLine to RecipeRevisionIngredient/Ingredient. The immutable snapshot rows do not carry shopId, so database-level cross-tenant consistency of the entire evidence graph is not independently enforced by composite tenant keys.
+- P0: add Shop-aware composite constraints or an equivalent rigorously enforced ownership invariant for OrderItem ↔ Order ↔ InventoryDeduction and RecipeRevision ↔ RecipeRevisionIngredient ↔ Ingredient ↔ InventoryDeductionLine. Add negative two-Shop and duplicate-worker integration tests against real PostgreSQL and the production worker.
+
+### 11.46.5 — Test coverage and execution limits
+
+- Existing focused tests cover voucher posting and reversal state transitions, trial-balance reversal arithmetic, account-ledger Shop scoping, fiscal lifecycle rules, payment idempotency/currency validation, refund allocation validation, payment/refund settlement voucher construction, and inventory deduction concurrency/rollback.
+- Most inspected finance/payment unit tests use mocked Prisma clients. They verify service query shapes and transaction orchestration, but do not exercise PostgreSQL foreign keys, unique-index races, exclusion constraints, lock behavior or transaction isolation.
+- The stock-deduction integration test is conditionally skipped without DATABASE_URL. No live database integration run or full CI test suite was executed as part of this documentation audit; the separately reported GitHub CI result is recorded against its exact commit SHA.
+- Required database-backed coverage: cross-Shop LedgerEntry account reference; voucher-to-period and reversal-to-original Shop mismatch; same-Shop ChartOfAccount parent; voucher number policy; period close versus posting race; concurrent capture; concurrent refund request/completion; settlement-line source/amount mismatch; and duplicate production inventory worker execution.
+
+### 11.46.6 — Prioritized remediation and acceptance
+
+**P0**
+1. Add database-enforced same-Shop integrity for LedgerEntry → JournalVoucher + ChartOfAccount, JournalVoucher → FiscalPeriod, JournalVoucher → reversal target, and ChartOfAccount parent/child; or document and enforce an equivalent restricted write boundary with negative DB tests.
+2. Resolve voucherNo namespace: choose global numbering intentionally or move to tenant/period/series-scoped uniqueness and align VoucherSequence generation.
+3. Prove period-close/posting concurrency behavior with atomic state transitions/locking and deterministic PostgreSQL race tests.
+4. Add concurrent capture and concurrent refund completion tests proving exactly one treasury effect and consistent payment/order states.
+5. Add Shop-aware integrity for inventory deduction evidence and production-worker duplicate execution.
+6. Ensure completeRefund handles serialization conflicts through a documented bounded retry/reload strategy.
+
+**P1**
+- Add DB checks for LedgerEntry non-negative single-sided amounts and other safe row-level invariants.
+- Enforce or test Payment/Order/Refund allocation denomination and aggregate consistency at the service transaction boundary.
+- Add database-backed tests for SettlementLine source ownership and reconciliation semantics.
+- Document and test fiscal period containment within the fiscal year.
+- Complete provider settlement import, fee/reconciliation and outbox-driven ledger posting before enabling automated production settlement.
+
+**Acceptance**
+- Direct database writes cannot create a voucher whose ledger account, fiscal period or reversal target belongs to another Shop.
+- A voucher can be posted exactly once, remains balanced, and cannot race successfully against a period close that has already committed.
+- Concurrent capture/refund retries produce one treasury movement per idempotency key and balances/statuses reconcile exactly.
+- Each order line has at most one immutable stock deduction, and its complete evidence graph cannot cross Shop boundaries.
+- All critical guarantees are proven by PostgreSQL integration tests, not only mocked Prisma expectations.
+
+- Documentation only: no runtime, Prisma schema, migration, API, seed or test files were changed in this section.
+- **Phase 00 remains open.**
