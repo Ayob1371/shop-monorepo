@@ -2574,3 +2574,164 @@ The following gates remain open across sections 11.1–11.46 and this reconcilia
 - Recommended next execution order (proposal, not an approved code change): (1) formalize and test the ShopMembership/context contract; (2) secure public endpoints and route/service authorization; (3) close cross-Shop DB/service relations; (4) prove financial and inventory concurrency; (5) execute production-like runtime and end-to-end acceptance.
 - Any schema/API/runtime implementation must be a separately scoped, reviewed change with migration/rollback plan and explicit user approval. This section itself is documentation-only; no runtime, Prisma schema, migration, API, seed or test files were changed.
 - **Phase 00 remains open.**
+
+## 11.48 — ShopMembership target contract and migration blueprint
+
+### 11.48.1 — Current-state evidence
+
+- The current Prisma schema has `User.shops Shop[]` and `Shop.ownerId` / `Shop.owner`. This is a simple implicit many-to-many relation plus a separate owner foreign key; it does not carry per-Shop membership status, tenant role, invitation lifecycle, branch grants or warehouse grants.
+- `User.role`, `User.warehouseIds`, `User.sections` and `User.sectionsManaged` are global User-level fields. The current context selects at most one related Shop without filtering for the Host-resolved Shop and falls back to the first related Shop when Host resolution yields no Shop.
+- `Session` is linked to User and currently stores expiry, revocation and actorId, but no selected/active Shop. The context checks session validity and tokenVersion; it does not establish an ACTIVE membership for the resolved Shop.
+- The current staff router lists, creates, updates, disables, resets and assigns sections to global User records. These operations are not scoped to a Shop in the inspected staff routes. Creating staff creates a User; it does not create an explicit Shop membership.
+- Existing branch and warehouse models are already Shop-aware: Branch has (shopId,id) uniqueness, and Warehouse has shopId plus an optional branch relation. The missing layer is the grant connecting a particular user's membership to allowed branches/warehouses.
+- The current global SystemRole and Permission enums/matrix can remain useful compatibility inputs during migration, but they are not a tenant-membership model. SUPER_ADMIN platform access must not be interpreted as ordinary membership in every Shop.
+- This section defines a target contract and migration proposal only. No schema, migration, API or runtime behavior is changed here.
+
+### 11.48.2 — Proposed domain model
+
+**A. ShopMembership (required tenant identity)**
+
+Proposed fields:
+- id, userId, shopId
+- status: INVITED, ACTIVE, SUSPENDED, REVOKED
+- tenantRole: OWNER, ADMIN, MANAGER, CASHIER, WAITER, KITCHEN, INVENTORY_MANAGER, SUPPORT; ACCOUNTANT may be added only if a distinct finance role is approved rather than represented by permissions.
+- invitedAt, invitedBy, activatedAt, activatedBy
+- suspendedAt, suspendedBy, suspensionReason
+- revokedAt, revokedBy, revocationReason
+- createdAt, updatedAt, version (optional optimistic concurrency token)
+
+Constraints and indexes:
+- unique (userId, shopId); unique (shopId, id) for composite tenant references.
+- indexes on (shopId, status), (userId, status), and tenant role where operational queries require them.
+- userId and shopId are restrictive foreign keys; membership history should not disappear through cascade deletion of a User or Shop.
+- Status changes are explicit state transitions; REVOKED is terminal for that membership row. Re-inviting a former member should either reactivate under an audited policy or create a new membership generation; do not silently erase the previous audit trail.
+
+**B. MembershipBranchGrant and MembershipWarehouseGrant**
+
+- Each grant references membershipId and shopId, and references Branch/Warehouse through composite (shopId, resourceId) foreign keys.
+- A membership cannot receive a branch or warehouse grant belonging to another Shop, even through direct database writes.
+- Warehouse access may be restricted to warehouses inside explicitly granted branches; an unbranched legacy warehouse requires an explicit direct warehouse grant and policy.
+- Branch/warehouse grants are independent of tenantRole. Role determines the maximum capability ceiling; resource grants determine where those capabilities apply.
+- Grant revocation is auditable. Avoid storing global warehouse IDs on User as the authority for tenant access.
+
+**C. MembershipSectionGrant**
+
+- Replace global string arrays with membership-scoped grants keyed by a canonical SectionKey, initially POS, KITCHEN and INVENTORY; future keys may include ORDERS, PURCHASES, FINANCE, STAFF, REPORTS, RESERVATIONS and DELIVERY after their routes and permissions are mapped.
+- Each row is scoped to one membership. Do not treat a UI section grant as a substitute for API permission or resource ownership.
+- Proposed policy: role defaults provide the maximum default surface; an explicit deny can reduce access; an explicit allow cannot exceed the role's capability ceiling. Decide whether no row means role default or deny before implementation, and keep that interpretation consistent in UI and API.
+- If explicit deny is required, model effect (ALLOW/DENY) and unique (membershipId, sectionKey); otherwise use an explicit configured flag plus granted section rows. Do not mix both semantics.
+
+**D. Permission evaluation**
+
+Effective authorization is the intersection of:
+1. valid account and session;
+2. Shop is ACTIVE;
+3. exact ShopMembership is ACTIVE;
+4. tenantRole grants the requested capability;
+5. branch/warehouse/section grant permits the requested resource;
+6. target record is owned by the same Shop;
+7. any platform override is separately authorized, reasoned, time-bounded and audited.
+
+- Tenant role is not a copy of global User.role. Define a tenant role-to-permission matrix and keep permission checks server-side.
+- ADMIN/MANAGER defaults must not bypass Shop membership or resource grants. A tenant administrator can administer only that Shop.
+- Platform support access is a separate proposed PlatformAccessGrant model with narrow capability, target Shop, reason/ticket, grantedBy, expiry and revokedAt. SUPER_ADMIN global role alone should not silently impersonate or access tenant data.
+- Global User.active remains an account-level kill switch. Membership status controls access to one Shop without disabling the same user's access to other Shops.
+- CUSTOMER accounts do not become staff memberships automatically. Customer identity/loyalty access remains a separate domain policy.
+
+### 11.48.3 — Proposed request and active-Shop contract
+
+1. Validate signed token, Session existence, expiry/revocation, User.active and tokenVersion.
+2. Resolve a candidate Shop from a trusted host/domain mapping, or from a server-validated activeShopId for native/mobile clients. Never accept a raw client-supplied shopId as proof of authorization.
+3. Require the candidate Shop to be ACTIVE.
+4. Load the exact (userId, shopId) membership and require status ACTIVE. No first-Shop fallback, no implicit membership, and no "role-only" tenant access.
+5. Resolve role capabilities and branch/warehouse/section grants from that membership. Context should carry an immutable effective tenant scope, not global arrays copied from User.
+6. Every tenant service receives a required Shop scope. A missing scope fails closed; null/undefined must never mean "all Shops".
+7. Switching Shop is a server operation: validate ACTIVE membership, update the session's activeShopId (or issue a new Shop-bound session), audit the switch, and ensure the next request revalidates membership. A Host-resolved Shop and a session-selected Shop mismatch must be rejected or handled by an explicit documented host-switch policy.
+8. For public storefront routes, Shop discovery may be public, but authenticated staff authorization remains a separate path. Public customer requests must not inherit staff membership or staff permissions.
+
+**Session decision to validate before coding:** adding nullable activeShopId to Session is the simplest multi-Shop session selector, but it changes token/session semantics and requires mobile, web and impersonation compatibility tests. Alternative is a separate Shop-bound session record. Select one through an ADR before migration; do not implement both patterns.
+
+### 11.48.4 — Ownership, invitation and lifecycle rules
+
+- Every Shop owner must have exactly one ACTIVE OWNER membership for that Shop. Shop creation and ownership transfer must atomically update ownerId and the OWNER membership; no intermediate ownerless or dual-owner state should be observable.
+- Ownership transfer requires re-authentication/strong confirmation, audit record, and explicit handling of the former owner's remaining access (demote to an approved tenant role or revoke). Never silently retain OWNER privileges.
+- Staff invitation must bind a normalized unique account identity to the target Shop, create INVITED membership, and use a single-use expiring invitation token. Accepting an invite must not elevate an existing user's global role.
+- A user may have memberships in multiple Shops with different tenant roles and grants. Suspending/revoking one membership must not disable other memberships or the global account.
+- Account disable (User.active=false), membership suspension, membership revocation, Shop suspension and platform-access revocation are distinct state transitions with separate audit reasons.
+- Removing a staff member from one Shop means revoking that membership and its grants, not deleting the global User or historical financial/operational records.
+- Protect the last active OWNER from accidental removal; define a controlled transfer/recovery path before allowing owner membership revocation.
+- Audit actor, target user, Shop, prior/new status, role changes, grant changes, reason and timestamp. Audit failure behavior for security-sensitive changes must be explicit; do not silently swallow it.
+
+### 11.48.5 — Staged migration proposal
+
+**Stage 0 — Inventory and backup**
+- Inspect the actual PostgreSQL schema and implicit User-Shop join table name/rows in each environment; do not infer its physical table name from Prisma conventions.
+- Snapshot membership pairs, Shop.ownerId values, global roles, warehouseIds, sections, active flags and existing staff routes. Produce reconciliation counts and orphan/mismatch reports before any write.
+- Confirm whether each existing Shop owner is present in the implicit membership relation and whether existing staff users are attached to zero, one or multiple Shops.
+
+**Stage 1 — Additive schema**
+- Add ShopMembership and grant tables without removing User.shops or legacy User-level role/warehouse/section fields.
+- Add unique/index constraints and composite Shop-aware foreign keys.
+- Add optional session active-Shop selection only after the ADR in 11.48.3 is approved.
+- No destructive rename/drop in the first migration.
+
+**Stage 2 — Backfill and reconciliation**
+- Backfill membership rows from existing User-Shop relation pairs with a documented mapping of legacy role to tenantRole.
+- Backfill Shop.ownerId as OWNER membership and reconcile conflicts where the owner is not in the existing relation or where more than one candidate owner appears.
+- Do not automatically turn every global ADMIN/SUPER_ADMIN into tenant ADMIN/OWNER. Platform roles remain platform-level.
+- Convert warehouseIds/sections only when their resource ownership and intended Shop can be proven. Ambiguous global grants must be quarantined for manual reconciliation, not copied into every Shop.
+- Preserve User.active as account status; map inactive accounts to non-active membership only if an explicit policy is approved. Do not conflate account disable with per-Shop suspension.
+
+**Stage 3 — Dual-read / parity**
+- Introduce a feature flag for membership-based context. Compare legacy and new effective access in shadow mode; log mismatches without granting extra access.
+- Require explicit membership for newly created staff and owner workflows.
+- Add parity dashboards/reports for membership counts, orphaned owners, unmapped roles, unscoped warehouses and sections.
+- Do not let a legacy fallback authorize a request when membership lookup fails.
+
+**Stage 4 — Enforce and retire legacy authority**
+- Switch tenant context and every staff/admin service to exact ACTIVE membership.
+- Make shopId required in tenant service contracts and reject null scope.
+- Move role, branch, warehouse and section administration to membership APIs.
+- Only after parity and rollback windows pass, remove the implicit relation as an authorization source and deprecate User-level warehouseIds/sections/sectionsManaged. Retain global User.role only for explicitly defined platform/account functions until fully separated.
+
+**Rollback**
+- Prefer additive migration and feature-flag rollback. Keep old columns/relations readable until enforcement is stable.
+- If a backfill or parity check fails, stop before enabling enforcement; do not drop legacy data to force migration completion.
+- Rollback must not reactivate revoked/suspended memberships or grant broader access than the pre-migration state.
+
+### 11.48.6 — Required security and lifecycle acceptance tests
+
+1. User A is ACTIVE in Shop A and has no membership in Shop B: requests against Shop B fail even when Shop B host is supplied.
+2. User A has memberships in Shop A and B with different roles: switching Shop changes effective permissions and resource grants without changing global User.role.
+3. INVITED, SUSPENDED and REVOKED memberships cannot access tenant APIs; reactivation requires an audited transition.
+4. User.active=false, expired/revoked Session, tokenVersion mismatch and SUSPENDED Shop each fail closed.
+5. Missing/unknown Host and absent active-Shop selection never select the first User Shop.
+6. A tenant ADMIN cannot access another Shop or bypass branch/warehouse grants.
+7. A membership cannot be assigned a Branch/Warehouse from another Shop at the database layer.
+8. Explicit section deny overrides role defaults; explicit allow cannot exceed the role capability ceiling.
+9. Shop creation and ownership transfer atomically preserve exactly one ACTIVE OWNER membership and matching Shop.ownerId.
+10. Revoking a membership removes that Shop's access but preserves the User account, other Shop memberships and historical records.
+11. Global platform support requires a separate active, scoped, unexpired and audited PlatformAccessGrant; tenant ADMIN does not receive platform powers.
+12. Two concurrent role/grant updates do not leave contradictory or stale effective authorization; test transaction/optimistic version behavior.
+13. Staff create/list/update/disable/reset/activity and audit endpoints are scoped to the active Shop and cannot enumerate users from another Shop.
+14. Mobile, browser, host-based and impersonation sessions all obey the same membership check and cannot retain access after membership revocation.
+
+### 11.48.7 — Open decisions before implementation
+
+- Whether Session.activeShopId or a separate Shop-bound session is the canonical selector.
+- Whether tenant roles are fixed enums or configurable roles; MVP recommendation is fixed tenant roles plus explicit permissions.
+- Whether section grants support explicit DENY rows or only configured allow-lists; preserve role ceiling either way.
+- Whether branch grants are mandatory for all branch-aware roles or optional when a Shop has one branch.
+- How to represent accountant capability: dedicated ACCOUNTANT role or finance permissions attached to MANAGER/other roles.
+- How to handle existing shared/global warehouse and section assignments that cannot be mapped confidently.
+- Invitation delivery channel, expiry, resend, acceptance and identity collision rules.
+- Platform support/impersonation approval, reason, expiry and audit retention.
+- Whether a revoked membership can be reactivated or a new membership generation is required.
+
+### 11.48.8 — Recommendation and implementation gate
+
+- Recommended MVP: explicit ShopMembership with fixed tenant roles, separate branch/warehouse/section grants, exact active-Shop resolution, owner invariant, and a distinct platform-access path. Keep custom role builder and complex delegated administration out of the first implementation.
+- Implement in small reviewed increments: (1) ADR + schema-only additive migration; (2) deterministic backfill/reconciliation report; (3) context resolver + two-tenant tests; (4) staff membership APIs/UI; (5) migrate module authorization and resource grants; (6) remove legacy authority after parity.
+- The proposed design is not yet an approved schema decision. Do not edit Prisma schema, migrations, auth context, staff routes or UI until the user approves the ADR and implementation scope.
+- Documentation only: no runtime, Prisma schema, migration, API, seed or test files were changed in this section.
+- **Phase 00 remains open.**
