@@ -2735,3 +2735,317 @@ Effective authorization is the intersection of:
 - The proposed design is not yet an approved schema decision. Do not edit Prisma schema, migrations, auth context, staff routes or UI until the user approves the ADR and implementation scope.
 - Documentation only: no runtime, Prisma schema, migration, API, seed or test files were changed in this section.
 - **Phase 00 remains open.**
+
+## 11.49 — Tenant RBAC policy, capability registry and legacy-permission migration
+
+### 11.49.1 — Source-backed baseline and design boundary
+
+This section reconciles 11.29–11.30, 11.36–11.38 and the ShopMembership contract in 11.48. It also rechecked the current branch versions of:
+- `packages/core/src/rbac.ts`
+- `packages/core/src/trpc.ts`
+- `modules/auth/src/routers/trpc.ts`
+- `modules/auth/src/services/RBACService.ts`
+- Prisma `Permission` and `SystemRole` enums
+- the root router registration in `server/router.ts`
+
+Confirmed current behavior:
+- `packages/core/src/rbac.ts` defines one global `SystemRole → Permission[]` matrix. ADMIN and SUPER_ADMIN receive `ALL_PERMISSIONS`; MANAGER receives generic READ/WRITE/DELETE/MANAGE_USERS plus payment and financial-account capabilities.
+- `scopedProcedure(scope)` maps legacy strings through `SCOPE_TO_PERMISSION`, then evaluates `ctx.user.role`. Catalog read/write and analytics read collapse to generic READ/WRITE; finance account and settings scopes share the same financial-account permissions.
+- Core `protectedProcedure` is only an authentication alias. The auth package exports another function also named `protectedProcedure`, which adds global-role permission checks and optional warehouse scope. This naming/signature collision is a maintenance and omission risk.
+- Auth `RBACService` uses the same global matrix and exempts both SUPER_ADMIN and MANAGER from warehouse scope checks. This exemption is not bound to a tenant membership or explicit platform grant.
+- Prisma `Permission` currently contains 15 values: INVENTORY_READ, INVENTORY_ADJUST, INVENTORY_MANAGE_SUPPLIER, ORDERS_CREATE, ROLES_ASSIGN, READ, WRITE, DELETE, MANAGE_USERS, PAYMENTS_READ, PAYMENTS_CREATE, PAYMENTS_REFUND, FINANCIAL_ACCOUNTS_READ, FINANCIAL_ACCOUNTS_MANAGE and ALL_PERMISSIONS.
+- Root router currently registers auth, catalog, orders, delivery, inventory, finance, financialAccounts, accountingMappings, purchasing, CRM, analytics, payments and ARAM. The authorization audit in 11.18, 11.31, 11.38 and 11.41 records that these surfaces do not share one consistent permission contract.
+- CRM, inventory, purchasing and parts of orders/delivery use auth-only procedures in the inspected paths; their authentication guard must not be interpreted as a capability check.
+- This is a target policy and migration blueprint, not a claim that every repository call site has been exhaustively enumerated. Existing source search coverage was incomplete. No code, Prisma schema, migration, seed, test or UI file is changed by this section.
+
+### 11.49.2 — Recommended authorization vocabulary
+
+Adopt four independent concepts, with no implicit privilege inheritance between them:
+
+1. **Tenant role:** assigned to one ACTIVE ShopMembership and defines a hard maximum capability ceiling.
+2. **Job profile:** one or more explicit operational duty templates attached to a membership (e.g. CASHIER, WAITER, KITCHEN, INVENTORY_OPERATOR, SUPPORT_OPERATOR, ACCOUNTING_OPERATOR). Profiles describe duties and may contribute only capabilities already allowed by the tenant-role ceiling.
+3. **Resource/section grants:** explicit membership-scoped access to operational sections, branches, warehouses and (where needed) assigned tables/registers. These constrain where a capability may be exercised; they do not create the capability.
+4. **Platform capability:** a separate security plane for SaaS operations, support and audited tenant access. It is not a tenant role, job profile or section grant.
+
+**MVP recommendation:** use fixed tenant roles OWNER, ADMIN, MANAGER and STAFF; fixed server-defined job profiles; explicit section and resource grant tables; and a server-owned capability registry. Defer custom role builder, tenant-defined permission strings and arbitrary per-user capability overrides until the base policy is proven. This is a recommendation for product-owner approval, not an approved implementation decision.
+
+### 11.49.3 — Canonical capability naming and registry contract
+
+Use stable, server-defined identifiers in a single namespace. Recommended wire format is `domain.resource.action` (for example `pos.order.create` or `finance.voucher.post`). Avoid free-form client strings and avoid using UI route names as permission identifiers.
+
+Each registry entry should define:
+- immutable capability key and human-readable description;
+- domain and risk classification (ordinary, sensitive, critical, platform);
+- tenant/platform plane;
+- allowed tenant-role ceiling and allowed job-profile defaults;
+- required section key, if any;
+- required resource scope (Shop, Branch, Warehouse, register, table, record owner);
+- action preconditions and approval policy;
+- audit requirement and minimum audit payload;
+- whether step-up authentication or a second actor is required;
+- lifecycle/deprecation status and replacement key, if renamed.
+
+The server registry is authoritative. UI navigation and button visibility consume a read-only effective-capability projection from the server; neither UI state, cookie, request body nor JWT role claim can grant a capability.
+
+### 11.49.4 — Proposed capability catalogue for restaurant MVP
+
+The following is a proposed minimum catalogue. The identifiers are illustrative until the owner approves naming and coverage. Capabilities should be added only when a corresponding server route/service action exists and has a test.
+
+**A. Shop, membership and governance**
+- `shop.profile.read`, `shop.profile.manage`
+- `shop.settings.read`, `shop.settings.manage`
+- `shop.branch.read`, `shop.branch.manage`
+- `membership.read`, `membership.invite`, `membership.suspend`, `membership.revoke`
+- `membership.role.assign`, `membership.grant.manage`
+- `shop.ownership.transfer` (critical; dedicated workflow only)
+- `audit.shop.read`
+
+**B. POS, orders and shifts**
+- `pos.menu.read`, `pos.order.create`, `pos.order.read`, `pos.order.update`
+- `pos.order.void.request`, `pos.order.void.approve`
+- `pos.discount.apply`, `pos.discount.override`
+- `pos.shift.open`, `pos.shift.close`, `pos.shift.reopen`
+- `pos.cash.movement.record`, `pos.cash.variance.acknowledge`
+- `pos.receipt.read`, `pos.receipt.reprint`
+
+**C. Payments and customer balances**
+- `payments.read`, `payments.intent.create`, `payments.capture.manual`
+- `payments.refund.request`, `payments.refund.approve`, `payments.refund.execute`
+- `payments.settlement.read`, `payments.settlement.reconcile`
+- `customer.balance.read`, `customer.credit.manage` (only if on-account/credit workflow is approved)
+
+**D. Kitchen, reservations and delivery**
+- `kitchen.queue.read`, `kitchen.order.advance`, `kitchen.item.availability.manage`
+- `reservation.read`, `reservation.create`, `reservation.update`, `reservation.cancel`, `reservation.no_show.manage`
+- `delivery.order.read`, `delivery.dispatch`, `delivery.config.manage`
+
+**E. Menu, recipe and catalogue**
+- `menu.item.read`, `menu.item.manage`, `menu.price.manage`
+- `recipe.read`, `recipe.manage`
+- `catalog.category.manage`
+
+**F. Inventory and procurement**
+- `inventory.stock.read`, `inventory.stock.receive`, `inventory.stock.adjust`
+- `inventory.stock.transfer`, `inventory.stock.count`, `inventory.stock.waste.record`
+- `warehouse.read`, `warehouse.manage`, `warehouse.grant.manage`
+- `supplier.read`, `supplier.manage`
+- `purchasing.invoice.draft`, `purchasing.invoice.approve`, `purchasing.invoice.post`, `purchasing.invoice.cancel`
+
+**G. Accounting and treasury**
+- `finance.dashboard.read`, `finance.report.read`, `finance.report.export`
+- `finance.account.read`, `finance.account.manage`
+- `finance.mapping.read`, `finance.mapping.manage`
+- `finance.fiscal_year.read`, `finance.fiscal_year.manage`
+- `finance.period.read`, `finance.period.close`, `finance.period.reopen`
+- `finance.voucher.read`, `finance.voucher.draft`, `finance.voucher.submit`
+- `finance.voucher.approve`, `finance.voucher.post`, `finance.voucher.reverse`
+- `treasury.account.read`, `treasury.account.manage`, `treasury.movement.read`
+
+**H. CRM, staff and privacy**
+- `crm.customer.read`, `crm.customer.manage`, `crm.loyalty.adjust`
+- `crm.support.read`, `crm.support.reply`, `crm.support.resolve`
+- `staff.profile.read`, `staff.profile.manage`
+- `staff.activity.read`, `staff.login_audit.read`
+- `payroll.read`, `payroll.prepare`, `payroll.approve` (inactive until payroll workflow and privacy model are approved)
+- `data.customer.export`, `data.staff.export`, `data.finance.export`
+
+**I. Analytics and platform plane**
+- `analytics.dashboard.read`, `analytics.report.read`, `analytics.report.export`
+- Platform-only examples: `platform.shop.support.read`, `platform.shop.impersonate`, `platform.billing.manage`, `platform.configuration.manage`, `platform.security.audit.read`.
+- No tenant role, including OWNER, can grant or satisfy a platform capability.
+
+### 11.49.5 — Proposed tenant-role ceilings
+
+This table is a conservative default policy proposal. "Explicit" means the capability must be granted by an approved membership/job-profile setup and resource scope; it is not automatically included.
+
+| Capability family | OWNER | ADMIN | MANAGER | STAFF |
+|---|---|---|---|---|
+| Shop profile and ordinary settings | Manage | Manage | Explicit | No |
+| Branch configuration | Manage | Manage | Explicit | No |
+| Invite and routine staff lifecycle | Manage | Manage within own ceiling | Explicit delegated subset | No |
+| Assign tenant roles/grants | Full within policy, audited | Limited; cannot assign OWNER or exceed own ceiling | No by default | No |
+| Ownership transfer | Dedicated protected workflow | No | No | No |
+| POS and orders | Full tenant ceiling | Manage | Manage/explicit | Job profile + section/resource |
+| Kitchen | Full tenant ceiling | Manage | Manage/explicit | KITCHEN profile + section |
+| Menu/recipe/pricing | Manage | Manage | Explicit | No by default |
+| Inventory/procurement | Full tenant ceiling | Manage | Explicit | Profile + warehouse grant |
+| Accounting setup | Manage with audit | Explicit capability | No by default | No by default |
+| Reports and financial reads | Read/manage | Explicit by data class | Explicit read | No by default |
+| Voucher draft/submit | Yes | Explicit | No by default | No |
+| Voucher approve/post/reverse | Separate critical capability and controls | Separate critical capability and controls | No by default | No |
+| Payment capture | Yes subject to payment-method state | Explicit | Explicit | Cashier profile + assigned register |
+| Refund request | Yes | Explicit | Explicit | Request only if approved |
+| Refund approval/execution | Critical capability and policy | Critical capability and policy | No by default | No |
+| Payroll and sensitive employee data | Explicit restricted capability | Explicit restricted capability | No by default | No |
+| Bulk exports | Explicit per data class, audited | Explicit per data class, audited | No by default | No |
+| Platform billing/support/configuration | No | No | No | No |
+
+Important qualifications:
+- OWNER authority is limited to the owned Shop. Owner status does not imply access to another Shop, SaaS billing, platform configuration or platform support.
+- ADMIN is not a synonym for OWNER. ADMIN cannot transfer ownership, create a platform operator or automatically approve every financial/privacy-sensitive action.
+- MANAGER must not bypass warehouse/branch scope and cannot delegate a capability they do not possess or exceed their own delegation ceiling.
+- STAFF receives no broad generic READ/WRITE/DELETE. It receives only the intersection of assigned job profiles, section/resource grants and the approved capability ceiling.
+- High-risk actions can require separate approval even for OWNER/ADMIN; a role ceiling is not an exemption from accounting controls, transaction state, idempotency or audit.
+
+### 11.49.6 — Job-profile templates and section policy
+
+Recommended fixed MVP profiles:
+- CASHIER: POS order/read/create, receipt operations, shift actions and only enabled payment capture methods; no automatic refund approval, financial account management or finance export.
+- WAITER: permitted table/order create/update and kitchen submission; no cash drawer close, refund execution or inventory adjustment.
+- KITCHEN: kitchen queue/read and permitted preparation state transitions; no customer payment data, refund, menu price change or stock adjustment.
+- INVENTORY_OPERATOR: stock read/receive/count and only explicitly granted transfer/adjust/waste actions; all operations restricted to granted warehouses.
+- PURCHASING_OPERATOR: supplier/invoice draft and receiving actions only when approved; invoice approval/posting separated where required.
+- ACCOUNTING_OPERATOR: prepare vouchers and read allowed ledgers/reports; posting/reversal/period close are separate capabilities.
+- ACCOUNTING_APPROVER: approve/post only within delegated scope and with maker-checker separation.
+- SUPPORT_OPERATOR: tenant-scoped ticket read/reply/resolve with minimum customer context; never cross-Shop impersonation.
+- CUSTOM profile builder is deferred.
+
+Profiles are explicit membership assignments or server-owned templates selected during staff onboarding. They are not inferred from global User.role. A user may hold multiple profiles in one Shop; the combined set is still intersected with the tenant-role ceiling and all resource grants.
+
+Section keys are a separate navigation/operational gate. Proposed canonical initial keys: DASHBOARD, POS, KITCHEN, INVENTORY, PURCHASING, ACCOUNTING, REPORTS, STAFF, SUPPORT, RESERVATIONS, DELIVERY. Section access does not imply all capabilities within that section. A capability check must still run at the API/service boundary.
+
+**MVP deny policy recommendation:** deny by default; a section/resource grant must exist where the capability requires one. Do not persist explicit DENY rows in the first iteration; absence of a grant means no access. If later product requirements need role-default grants with per-user denial, add explicit deny as a separately versioned policy feature. This avoids mixing allow-list and role-default semantics during the first migration.
+
+### 11.49.7 — Delegation, approval and sensitive-operation policy
+
+- **Delegation ceiling:** an actor can assign only roles, profiles, sections and resource grants that are within their own approved delegation ceiling. The server computes this; the client cannot submit a broader permission set.
+- **No privilege creation by composition:** combining two job profiles cannot exceed the membership tenant-role ceiling. Granting a section does not grant capabilities. Granting a warehouse does not grant inventory actions.
+- **Maker-checker:** where a workflow requires separation, creator/requester and approver/executor must be different active users with the relevant capability in the same Shop and permitted resource scope. Record both actors.
+- **Discounts:** separate normal discount application from override. Percentage/amount thresholds, item restrictions and approval requirements remain product-owner decisions; until approved, do not infer unlimited discounts from MANAGER/ADMIN.
+- **Refunds/voids:** separate request, approval and execution. Validate original payment/order, remaining refundable amount, current state, Shop, payment provider capability and idempotency. Thresholds and same/different-actor policy remain unresolved.
+- **Cash drawer:** separate open, close, cash movement, variance acknowledgement and reopen. A POS role must not automatically gain all shift/cash capabilities.
+- **Finance:** separate voucher draft, submit, approve, post and reverse; separate fiscal-period close/reopen. Require balanced entries, open period, Shop-owned accounts, source evidence, idempotency, concurrency protection and immutable audit. High-risk/manual actions may require maker-checker.
+- **Payroll/privacy/export:** payroll and bulk exports are separate sensitive data classes. Reading staff profiles does not imply salary/bank access; reading customers does not imply export. Export requires reason, audit, data minimization and optional step-up authentication.
+- **Platform support:** every tenant support/impersonation requires platform actor capability, target Shop, reason/ticket, expiry, visible support mode and immutable audit. Tenant OWNER/ADMIN/MANAGER cannot invoke platform access.
+
+No thresholds or monetary limits are invented here. They require explicit product-owner policy and must be configurable by Shop only within platform-enforced bounds if configuration is later approved.
+
+### 11.49.8 — Authorization evaluation contract
+
+For every authenticated tenant request, evaluate in this order and fail closed:
+
+1. Verify signed session, Session record, expiry, revocation, User.active and tokenVersion.
+2. Resolve target Shop from trusted Host or a validated explicit active-Shop switch; require Shop ACTIVE.
+3. Resolve exact (userId, shopId) ShopMembership; require ACTIVE.
+4. Load tenant role, assigned job profiles, capability ceiling and section/resource grants from authoritative server/database state.
+5. Check exact capability key. Unknown capability keys are configuration errors and must deny, not silently map to generic WRITE/READ.
+6. Check required section grant, branch/warehouse/register/table scope and target record Shop ownership.
+7. Evaluate action conditions: state transition, amount limits, approval actor separation, payment/refund lifecycle, idempotency and concurrency.
+8. Execute mutation and required audit evidence in a transaction or durable outbox pattern appropriate to the operation.
+9. Revalidate or invalidate cached effective permissions after membership, role, profile, grant, account or Shop status changes.
+
+Platform requests use a separate evaluator and must not pass through a tenant role's ALL_PERMISSIONS shortcut. Missing Shop scope, missing resource scope or unknown permission is deny-by-default.
+
+**Procedure naming recommendation:** standardize unambiguous primitives such as `publicProcedure`, `authenticatedProcedure`, `tenantProcedure`, `requireCapability(capability)` and `platformProcedure(capability)`. Do not retain two different APIs both named `protectedProcedure`. This refactor must be staged and must not be attempted as a broad rename before call-site inventory and tests.
+
+### 11.49.9 — Legacy Permission/SystemRole reconciliation rules
+
+The current enum and matrix do not permit safe one-to-one migration. The following is a treatment plan, not an automatic data migration:
+
+| Legacy value | Observed current meaning | Proposed target treatment |
+|---|---|---|
+| ADMIN | Global ALL_PERMISSIONS | Candidate tenant ADMIN only after ShopMembership reconciliation; no automatic ownership, platform or high-risk financial grants |
+| MANAGER | Generic READ/WRITE/DELETE/MANAGE_USERS plus payment and financial-account rights; warehouse bypass | Candidate tenant MANAGER; split every broad right into domain capabilities; remove all implicit scope bypass |
+| INVENTORY_MANAGER | Global inventory read/adjust/supplier permissions | Candidate INVENTORY_OPERATOR profile plus explicit per-Shop warehouse grants; each legacy warehouse ID must be reconciled |
+| CASHIER | Inventory read, order create, payment read/create, financial-account read | Candidate CASHIER profile; do not retain inventory, account or refund rights unless separately approved |
+| WAITER | Generic READ and order create | Candidate WAITER profile with explicit table/branch/order scope; remove generic READ |
+| KITCHEN | Generic READ | Candidate KITCHEN profile with kitchen-only queue/state capabilities; remove generic READ |
+| SUPPORT | Generic READ/WRITE | Ambiguous legacy value; quarantine for explicit classification as tenant SUPPORT_OPERATOR or a separately assigned platform capability; never map to platform access by name |
+| SUPER_ADMIN | Global ALL_PERMISSIONS and warehouse bypass | Platform identity/capability migration only; never auto-create tenant OWNER/ADMIN membership and never carry ALL_PERMISSIONS into tenant plane |
+| CUSTOMER | No staff permissions | Keep in customer identity/authorization domain; do not create staff membership automatically |
+| READ / WRITE / DELETE | Broad cross-domain capabilities | No direct migration. Map each call site to the narrow domain/action capability after source/service inspection |
+| MANAGE_USERS | Broad global user management | Split into membership read/invite/suspend/revoke, bounded role/grant assignment, staff profile management and audit access |
+| INVENTORY_READ / ADJUST / MANAGE_SUPPLIER | Inventory domain capabilities | Split read, receive, adjust, transfer, count, waste, supplier and warehouse scope; do not infer warehouse access |
+| ORDERS_CREATE | Generic order creation | Split POS order creation, waiter/table order creation, public customer ordering and any service/system actor path |
+| PAYMENTS_READ / CREATE / REFUND | Payment family, currently role-wide | Split payment read, manual capture, provider intent, refund request/approve/execute and settlement reconciliation |
+| FINANCIAL_ACCOUNTS_READ / MANAGE | Financial account scopes | Split treasury/account read, financial-account setup, chart-of-account mapping, voucher and fiscal-period actions |
+| ROLES_ASSIGN | Present in enum; actual use not exhaustively verified | Search every consumer; map only to bounded membership.role.assign if actively required, otherwise deprecate after compatibility proof |
+| ALL_PERMISSIONS | Universal bypass marker | No tenant equivalent. Remove from tenant evaluator; platform capabilities remain explicit and separately audited |
+
+Migration requirements:
+- Build a complete call-site mapping before changing any enum or procedure. For every route/service: record capability, tenant scope, resource scope, data sensitivity, audit, approval and negative test.
+- Never map a legacy role to every Shop membership or copy its global permissions to every Shop.
+- A legacy role is not sufficient evidence for job profile, section grant, warehouse grant or owner status.
+- Keep a compatibility adapter only for explicitly enumerated old routes during a bounded rollout; the adapter must resolve exact ACTIVE membership first and must not fall back to global role when mapping is absent.
+- Remove generic scope aliases only after all callers have been migrated and a repository-wide search plus compile/test proves there are no remaining consumers.
+
+### 11.49.10 — Module-by-module authorization migration matrix
+
+| Router/module | Current audit finding | Required target contract |
+|---|---|---|
+| Auth/session | Global role and warehouse claims exposed; impersonation uses global role hierarchy | Identity/session only; tenant membership resolution per request; separate audited platform access |
+| Catalog | Catalog scopes collapse to generic READ/WRITE | menu/catalog item capabilities, Shop-owned resource checks |
+| Orders/POS | Some routes use auth-only guards; other operations have Shop-scoped service checks | distinct order create/update/void/discount/shift/payment capabilities plus table/branch/register scope |
+| Delivery | Auth-only paths and mixed Shop config contracts | delivery order/config capabilities and exact Shop/resource ownership |
+| Inventory | Core protected alias is auth-only in inspected paths; warehouse grants global | stock action capabilities + membership warehouse/branch grants; no MANAGER bypass |
+| Purchasing | Auth-only protected routes; supplier/invoice cross-Shop gaps documented | supplier and invoice draft/approve/post capabilities with Shop-bound supplier/warehouse |
+| CRM | Auth-only protected paths and customer/review/loyalty ownership gaps | customer/support/loyalty capabilities plus verified customer/order ownership |
+| Analytics | analytics read aliases to generic READ | report-specific read/export capabilities, Shop and data-class scope |
+| Finance | Broad finance account/manage scopes cover multiple high-impact actions | separate voucher lifecycle, account setup, mapping, fiscal period and report capabilities |
+| Payments | create/read/refund family exists but is still broad by lifecycle | intent, manual capture, refund request/approve/execute and settlement reconciliation |
+| ARAM staff | MANAGE_USERS/global User operations, global role assignment and section fields | Shop-scoped membership/staff APIs; account-level disable separated from membership lifecycle |
+| ARAM support/warehouse | generic READ/WRITE and inventory gates with global/unscoped findings | dedicated support and stock capabilities, Shop/resource ownership, no caller-selected author |
+| Platform operations | no independent platform capability model verified | platform-only procedure and explicit target/reason/expiry/audit |
+
+This matrix summarizes the known audit evidence; it does not assert every procedure has been inventoried. The remaining exhaustive call-site scan is a Phase 00 acceptance requirement.
+
+### 11.49.11 — Required test and acceptance matrix
+
+**Role/capability tests**
+1. STAFF with CASHIER profile can create permitted POS orders and capture only enabled methods, but cannot approve refunds, close an unassigned register or read finance reports.
+2. STAFF with KITCHEN profile can read/advance permitted kitchen tickets, but cannot view customer payment details, change menu prices or adjust stock.
+3. WAITER can operate only assigned tables/branch and cannot close cash shifts or issue refunds.
+4. INVENTORY_OPERATOR cannot access a warehouse absent a membership grant; a forged ID and a valid ID from another Shop both fail.
+5. SUPPORT_OPERATOR can access only tickets in its Shop and cannot set a reply author to STAFF, impersonate a customer or query another Shop.
+6. MANAGER cannot bypass warehouse scope, assign OWNER/ADMIN, grant a capability beyond its delegation ceiling or use platform procedures.
+7. ADMIN cannot transfer ownership, grant platform access or automatically post/reverse every voucher, approve all refunds, view payroll or export all data.
+8. OWNER can administer only its own Shop; ownership does not grant platform billing or another Shop's data.
+9. CUSTOMER identity cannot call staff procedures or gain staff membership by registration.
+10. Unknown capability key and deprecated generic scope fail closed.
+
+**Membership/resource tests**
+11. All capabilities deny when User is disabled, Session expired/revoked, tokenVersion stale, Shop suspended or membership not ACTIVE.
+12. Two-Shop user receives independent roles/profiles/grants; changing active Shop changes effective capability set.
+13. Section grant without action capability fails; action capability without required section/resource grant fails.
+14. Membership role/profile composition never exceeds role ceiling.
+15. Foreign-Shop Branch/Warehouse/Register/Table/record ID is rejected at service and database boundaries where supported.
+16. Role/grant revocation takes effect within the documented cache invalidation bound; stale JWT claims cannot preserve access.
+
+**High-risk workflow tests**
+17. Discount over configured threshold requires the approved override path and reason.
+18. Refund request cannot execute twice; approval cannot be performed by an ineligible or disallowed same actor.
+19. Voucher maker-checker, balanced posting, open period and reversal constraints are enforced through router and direct service entrypoints.
+20. Payroll and bulk export remain denied until their data-class capabilities and audit policies are explicitly enabled.
+21. Membership role/grant delegation cannot create a higher privilege than the actor can delegate.
+22. Platform support fails without target Shop, reason/ticket, expiry and immutable audit; expired/revoked access fails immediately within the specified enforcement bound.
+
+All critical tests must use two real Shops and a real PostgreSQL database for tenant/resource constraints. Mock-only tests are insufficient for database ownership invariants. Test router and direct service entrypoints; UI visibility is not security evidence.
+
+### 11.49.12 — Unresolved owner decisions and implementation gates
+
+The following must be approved before implementation:
+- final capability key naming and whether identifiers use dot notation or retain colon notation;
+- exact fixed tenant roles and whether OWNER/ADMIN/MANAGER/STAFF are accepted;
+- job-profile set and whether profiles are persisted assignments or onboarding templates;
+- canonical section keys and whether every membership must have explicit section grants;
+- discount ceilings, refund thresholds, void policy and maker-checker conditions;
+- cash drawer open/close/reopen and variance approval policy;
+- voucher posting/reversal, fiscal close/reopen and accounting approver policy;
+- payroll and export data classifications, reason/audit and step-up requirements;
+- tenant staff support versus platform support classification;
+- platform break-glass and impersonation approval/expiry/audit;
+- compatibility window and removal schedule for generic Permission values and duplicate procedure APIs.
+
+**Recommended approval package:** approve the four authorization dimensions, fixed MVP role ceilings, fixed job profiles, deny-by-default allow-list grants, action-specific sensitive capabilities, and separate platform evaluator. Keep thresholds, payroll and custom roles disabled until their policies are separately approved.
+
+**Implementation sequence after approval:**
+1. Complete repository-wide call-site inventory and capability-to-route/service map.
+2. Approve an ADR and immutable capability registry.
+3. Add membership-scoped role/profile/section/resource grant schema and additive migration (coordinated with 11.48).
+4. Implement a tenant authorization evaluator with exact ShopMembership and fail-closed behavior; add real-PostgreSQL two-Shop tests.
+5. Migrate one vertical at a time: POS/orders, kitchen, inventory/purchasing, CRM/support, finance/payments, analytics/staff.
+6. Replace generic scope aliases and duplicate `protectedProcedure` APIs after all consumers migrate.
+7. Remove global User.role, warehouseIds and sections from tenant authorization only after parity and rollback gates pass; retain any platform identity separately.
+8. Run build, lint, migration, full unit/integration, two-Shop security and restaurant end-to-end acceptance; human review before release.
+
+No Prisma, runtime, router, migration, seed, test or UI implementation is authorized by this section. No role mapping or capability grant should be applied to production data from this proposal alone. **Phase 00 remains open.**
