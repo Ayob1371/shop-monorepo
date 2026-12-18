@@ -5299,3 +5299,270 @@ ORDER BY started_at, migration_name;
 **گام بعدی 11.62:** «P0 evidence review & remediation decision gate»؛ پس از دریافت evidence واقعی، یافته‌ها را به تصمیم‌های جداگانه برای Stock، LedgerEntry، PurchaseInvoice، Order، Reservation و Payments تبدیل می‌کنیم. تا پیش از آن، remediation یا migration اجرایی شروع نمی‌شود.
 
 **محدودهٔ تغییر این مرحله:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.62 — P0 evidence review & remediation decision gate
+
+**هدف:** تبدیل source-level findings مرحلهٔ 11.60 و live-capture protocol مرحلهٔ 11.61 به یک دروازهٔ تصمیم‌گیری قابل ممیزی؛ به‌نحوی که هیچ تغییر schema، backfill، migration یا رفتار عملیاتی پیش از وجود evidence واقعی، تصمیم مالک دامنه و تأیید فنی اجرا نشود.
+
+**وضعیت کلی:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / REMEDIATION_PROPOSED`
+
+- مبنای source review همان commit و Git blob manifest ثبت‌شده در 11.60 است.
+- Query registry و پروتکل capture در 11.61 آماده‌اند.
+- هیچ snapshot، خروجی catalog، migration history محیط مستقر یا sign-off مالک داده در این مرحله ارائه نشده است.
+- بنابراین یافته‌های زیر فقط دربارهٔ source schema و migration DDL هستند؛ وضعیت نصب‌شدهٔ constraintها، indexها، extensionها و migration history همچنان `UNKNOWN / NOT RUN` است.
+- گزینه‌های remediation در این بخش طرح پیشنهادی‌اند؛ هیچ گزینه‌ای انتخاب یا تصویب نهایی نشده است.
+
+#### 11.62.1 — وضعیت‌های رسمی Evidence Gate
+
+| Status | معیار ورود | اثر مجاز |
+|---|---|---|
+| `SOURCE_CONFIRMED` | relation/nullable/DDL از commit مشخص و قابل ارجاع بررسی شده | طراحی گزینه‌ها؛ بدون تغییر دیتابیس |
+| `LIVE_CONFIRMED` | snapshot معتبر، manifest کامل، query موفق و hashدار از 11.61 | تحلیل وضعیت واقعی همان snapshot |
+| `OWNER_DECISION_REQUIRED` | مالکیت داده، semantics یا رفتار حذف/اشتراک هنوز تعیین نشده | ثبت گزینه‌ها و پیامدها؛ توقف تصمیم نهایی |
+| `REMEDIATION_DESIGNED` | source + live evidence + ADR پیشنهادی + rollout/test/rollback آماده است | آمادهٔ بازبینی |
+| `APPROVED_FOR_IMPLEMENTATION` | تصمیم دامنه و تأیید DB/platform و امنیت ثبت شده و change plan مشخص است | فقط محدودهٔ مصوب قابل پیاده‌سازی است |
+| `BLOCKED` | evidence ناقص، conflict حل‌نشده، دسترسی نامعتبر یا مالک تصمیم نامشخص | هیچ backfill/DDL/deploy مجاز نیست |
+
+**قواعد انتقال وضعیت:**
+1. `SOURCE_CONFIRMED` هرگز به‌تنهایی به `LIVE_CONFIRMED` تبدیل نمی‌شود.
+2. query ناموفق، scope ناقص یا snapshot نامعتبر هرگز به معنی «صفر conflict» یا `MISSING` نیست.
+3. `APPROVED_FOR_IMPLEMENTATION` باید برای هر ADR و هر محدودهٔ تغییر مستقل صادر شود؛ تأیید یک حوزه به سایر حوزه‌ها سرایت نمی‌کند.
+4. تغییرات destructive، حذف constraint، تبدیل nullable به NOT NULL یا backfill مالی علاوه بر approval فنی به approval مالک داده/مالی نیاز دارد.
+5. هر snapshot جدید run_id و checksum مستقل دارد؛ نتیجهٔ قدیمی جایگزین evidence جدید نمی‌شود.
+
+#### 11.62.2 — نقش‌های تصمیم‌گیر و ثبت مالکیت
+
+نام شخص یا سازمان از روی مخزن قابل استنتاج نیست؛ نقش‌های زیر باید توسط صاحب پروژه تعیین شوند:
+
+| Role | مسئولیت تصمیم/تأیید |
+|---|---|
+| Product / Domain Owner | semantics کسب‌وکار، تجربهٔ کاربر و سیاست اشتراک داده |
+| Accounting / Finance Owner | دفترکل، اسناد مالی، دوره مالی، شماره‌گذاری و نگهداری سوابق |
+| Data Owner / Data Steward | lineage، کیفیت داده، شواهد انتساب tenant و quarantine |
+| DB / Platform Owner | snapshot، catalog، migration، lock، index و deploy |
+| Security Reviewer | tenant isolation، least privilege، audit و کنترل دسترسی |
+| Implementation Reviewer | بازبینی diff، migration plan، آزمون و rollback/forward-fix |
+
+برای هر ADR باید owner، approver، تاریخ، evidence refs، گزینهٔ انتخاب‌شده، دلیل رد گزینه‌های دیگر و scope نسخه ثبت شود. تا زمان تعیین نقش‌های واقعی، owner برابر `UNASSIGNED` و approval برابر `PENDING` باقی می‌ماند.
+
+#### 11.62.3 — ADR register باز
+
+| ADR | حوزه | تصمیم لازم | وضعیت |
+|---|---|---|---|
+| `ADR-P0-STK-001` | Stock | tenant tuple، uniqueness و سیاست duplicate stock | OPEN / OWNER DECISION REQUIRED |
+| `ADR-P0-LED-001` | LedgerEntry | tenant attribution و رفتار رکوردهای conflict/null | OPEN / OWNER DECISION REQUIRED |
+| `ADR-P0-INV-001` | PurchaseInvoice | Supplier ownership، invoice tenant key و uniqueness شماره | OPEN / OWNER DECISION REQUIRED |
+| `ADR-P0-ORD-001` | Order | Customer sharing، Shift ownership و nullable detach/delete semantics | OPEN / OWNER DECISION REQUIRED |
+| `ADR-P0-RES-001` | Reservation | Table/Area model، مالکیت میز و exclusion scope | OPEN / OWNER DECISION REQUIRED |
+| `ADR-P0-PAY-001` | Payments | Prisma/SQL relation parity و سیاست constraintهای سادهٔ تکراری | OPEN / DB + DOMAIN REVIEW REQUIRED |
+
+هیچ ADR در این رجیستر تصویب‌شده تلقی نمی‌شود.
+
+#### 11.62.4 — حوزهٔ Stock
+
+**Source finding — 11.60.2:** `Stock.shopId`، `ingredientId` و `warehouseId` در source required هستند؛ اما FKهای فعلی به Ingredient و Warehouse فقط بر اساس ID هستند و targetهای مرکب `(shopId,id)` برای هر دو parent در source وجود ندارند. این یک source-level tenant integrity gap است؛ live state نامعلوم است.
+
+**Live evidence موردنیاز:**
+- `TEN-P0-STK-001` از 11.59 برای cross-Shop، orphan و duplicate diagnostics.
+- `TEN-P0-CAT-003` و `TEN-P0-CAT-004` برای FK definition و ترتیب tuple.
+- `TEN-P0-CAT-005` برای unique targetها و index valid/ready.
+- `TEN-P0-CMP-001` برای تطبیق catalog با source matrix.
+- شواهد duplicate باید بر اساس کلید منطقی `(shopId,ingredientId,warehouseId)` محاسبه شود؛ رکوردهای تکراری پیش از تعیین قاعدهٔ ادغام نباید خودکار حذف یا جمع شوند.
+
+**گزینه‌های پیشنهادی:**
+- A — افزودن `@@unique([shopId,id])` به Ingredient و Warehouse و FK مرکب از Stock: قوی‌ترین enforce در DB؛ نیازمند preflight، بررسی index و اثبات سازگاری تمام ردیف‌ها.
+- B — فقط application validation: rollout ساده‌تر، اما امکان bypass از مسیرهای دیگر و race condition باقی می‌ماند؛ به‌تنهایی هدف نهایی قابل اتکا نیست.
+- C — quarantine mismatchها و سپس اجرای گزینهٔ A: ایمن‌تر برای دادهٔ ناسازگار، اما نیازمند workflow عملیاتی و تصمیم دربارهٔ موجودی‌های متوقف‌شده است.
+
+**تصمیم‌های مالک:** تعریف کلید منطقی Stock؛ نحوهٔ برخورد با duplicateها؛ امکان چند Stock row برای یک Ingredient/Warehouse به علت lot/batch یا واحد؛ مرجع نهایی اصلاح موجودی و مجوز release از quarantine.
+
+**ریسک و rollout:** پیش از FK جدید باید parent tupleها و child mismatchها اندازه‌گیری شوند. unique index ممکن است با duplicateهای parent شکست بخورد؛ index بزرگ ممکن است IO/lock ایجاد کند؛ FK validation ممکن است اسکن پرهزینه داشته باشد. طرح احتمالی expand شامل unique target و FK به‌صورت NOT VALID (در صورت پشتیبانی و مناسب‌بودن DDL)، سپس validate پس از پاک‌سازی evidence-backed است. backfill برای shopId لازم فرض نمی‌شود چون در source required است؛ مقدار موجود نباید بی‌دلیل بازنویسی شود.
+
+**Rollback / forward-fix:** قبل از enforce، feature flag یا توقف write مسیرهای ناسازگار؛ در صورت شکست validation، constraint جدید حذف/غیرفعال فقط با change plan مصوب و حفظ داده؛ بعد از پذیرش writeهای جدید، forward-fix و quarantine ارجح بر rollback داده‌ای است.
+
+**Acceptance:** تست مثبت دو Stock در Shop مستقل؛ تست منفی cross-Shop برای Ingredient و Warehouse؛ duplicate parent/stock؛ transaction هم‌زمان؛ clean migration replay؛ Prisma validate/generate؛ catalog tuple و valid/validated checks.
+
+**Gate:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / OWNER_DECISION_REQUIRED`. هیچ migration یا اصلاح stock data مجاز نیست.
+
+#### 11.62.5 — حوزهٔ LedgerEntry
+
+**Source finding — 11.60.2:** LedgerEntry در source فاقد `shopId` است؛ voucherId و accountId required هستند. JournalVoucher و ChartOfAccount دارای shopId nullable و target unique مرکب `(shopId,id)` هستند، اما LedgerEntry tenant key لازم برای FK مرکب را ندارد. FK به Voucher در source دارای delete cascade و FK به Account دارای restrict است؛ رفتار مالی باید immutable باقی بماند.
+
+**Live evidence موردنیاز:**
+- `TEN-P0-LED-001` برای تطبیق Shop مربوط به Voucher و Account، nullها و mismatchها.
+- `TEN-P0-CAT-003/004/005` برای FKها، ordered tuple و target unique.
+- `TEN-P0-MIG-001/002/003` برای تاریخچه migration و هر تغییر احتمالی بین محیط‌ها.
+- گزارش aggregate conflict/null و lineage؛ هیچ ردیف خام یا اطلاعات مالی حساس در PR منتشر نشود.
+
+**قانون انتساب پیشنهادی:** candidate shop فقط زمانی قابل طرح است که Shop مربوط به Voucher و Account هر دو non-null و دقیقاً برابر باشند. فقط یکی از دو parent، اولین Shop کاربر، مالک فعلی Shop یا شناسه/زمان رکورد برای انتساب کافی نیست. اگر parentها null یا ناسازگار باشند، رکورد در وضعیت unresolved/quarantine می‌ماند.
+
+**گزینه‌های پیشنهادی:**
+- A — افزودن `LedgerEntry.shopId` nullable در مرحلهٔ expand، تولید candidate فقط از دو parent منطبق، review و quarantine conflictها، سپس FK مرکب و NOT NULL فقط پس از اثبات پوشش کامل: enforce قوی‌تر، اما پرهزینه و حساس به دادهٔ تاریخی.
+- B — حفظ مدل فعلی و enforce کردن consistency در service: بدون backfill و کم‌ریسک‌تر کوتاه‌مدت، ولی DB در برابر مسیرهای خارج از service محافظت کامل ندارد.
+- C — مدل tenant attribution جداگانه با lineage/audit: مناسب اگر legacy entryها ذاتاً قابل انتساب قطعی نباشند؛ پیچیدگی query و گزارش بیشتر می‌شود.
+
+**تصمیم‌های مالک مالی:** آیا هر LedgerEntry الزاماً متعلق به یک Shop است؟ آیا Voucher یا Account با shopId null مجاز است؟ آیا رکوردهای تاریخی conflictدار باید در گزارش عمومی بمانند، در suspense/quarantine قرار گیرند یا با سند اصلاحی جبران شوند؟ حذف/ویرایش entryهای posted ممنوع فرض می‌شود مگر policy رسمی خلاف آن را تصویب کند.
+
+**ریسک و rollout:** افزودن ستون و backfill روی جدول بزرگ، WAL، lock و replica lag ایجاد می‌کند. cascade موجود از Voucher به LedgerEntry خطر حذف تاریخچه دارد و باید جداگانه بازبینی شود؛ اصلاح tenant نباید cascade مالی جدید بسازد. expand nullable، batchهای کوچک و resumable، immutable audit و سپس constraint validation پیشنهاد می‌شود. هیچ delete یا rewrite برای رفع mismatch انجام نشود.
+
+**Rollback / forward-fix:** تا پیش از enforce می‌توان مصرف ستون جدید را feature-flagged نگه داشت؛ پس از ثبت دادهٔ جدید، حذف ستون یا بازگرداندن attribution توصیه نمی‌شود و forward-fix با اصلاح mapping مستند/سند اصلاحی لازم است.
+
+**Acceptance:** مثبت برای Voucher و Account هم‌Shop؛ منفی برای اختلاف Shop؛ null parentها؛ اثبات عدم انتساب از یک parent؛ immutability و audit؛ آزمون گزارش trial balance؛ clean replay، Prisma parity و catalog checks.
+
+**Gate:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / OWNER_DECISION_REQUIRED`. هیچ backfill، NOT NULL یا تغییر cascade مجاز نیست.
+
+#### 11.62.6 — حوزهٔ PurchaseInvoice
+
+**Source finding — 11.60.2:** PurchaseInvoice فاقد shopId است؛ supplierId و warehouseId required هستند. Supplier.shopId nullable است و Warehouse.shopId required. FKها ID-only هستند. `PurchaseInvoice.invoiceNumber` دارای unique سراسری است و در این مرحله نباید به unique مرکب یا scoped تبدیل شود.
+
+**Live evidence موردنیاز:**
+- `TEN-P0-INV-001` برای supplier/warehouse ownership agreement، invoice duplicates و orphan/conflict.
+- `TEN-P0-CAT-003/004/005` برای FK و uniqueهای واقعی.
+- `TEN-P0-MIG-001/002/003` برای migration history.
+- lineage اقلام فاکتور، رسید انبار و هر سند مالی مرتبط باید بدون export اطلاعات حساس قابل ردیابی باشد.
+
+**گزینه‌های پیشنهادی:**
+- A — Supplier tenant-owned: shopId برای Supplier الزامی و PurchaseInvoice دارای shopId شود؛ مدل ساده‌تر برای جداسازی، اما supplier مشترک بین شعب/فروشگاه‌ها را دشوار می‌کند.
+- B — Supplier به‌عنوان هویت global با SupplierProfile/ShopSupplier tenant-specific: مناسب تأمین‌کنندهٔ مشترک؛ نیازمند تصمیم دربارهٔ profile، terms، کد تأمین‌کننده و دسترسی داده.
+- C — حفظ Supplier global و نگهداری ownership invoice در مدل جداگانه/association: انعطاف‌پذیر اما query و کنترل دسترسی پیچیده‌تر.
+
+**قانون candidate attribution:** shopId فاکتور فقط وقتی candidate است که Warehouse دارای Shop مشخص باشد و Supplier نیز به همان Shop به‌طور معتبر تعلق داشته باشد؛ اختلاف یا Supplier global/null باید به تصمیم ownership/profile ارجاع شود، نه انتساب خودکار. وجود Warehouse به‌تنهایی کافی نیست.
+
+**تصمیم‌های مالک:** Supplier global یا tenant-owned؛ مفهوم supplier profile و امکان استفادهٔ چند Shop؛ scope یکتایی invoiceNumber؛ شمارهٔ فاکتور تأمین‌کننده در سطح supplier، Shop یا کل سامانه؛ مالکیت اسناد قدیمی و فاکتورهای بدون lineage معتبر.
+
+**ریسک و rollout:** افزودن shopId به فاکتور و FK مرکب به Warehouse/Supplier باید با طراحی Supplier ownership هماهنگ شود. حفظ global unique فعلی از collision جلوگیری می‌کند اما ممکن است رفتار چند تأمین‌کننده با شمارهٔ مشابه را محدود کند؛ تغییر آن فقط با ADR مستقل و تحلیل داده مجاز است. backfill باید بر اساس هر دو منبع و evidence رسمی باشد. lock و index build برای invoice table و impact بر گزارش/خرید بررسی شود.
+
+**Rollback / forward-fix:** در expand ستون nullable و dual-read محدود؛ در صورت conflict، رکورد unresolved باقی بماند. پس از صدور فاکتور جدید با tenant attribution، حذف attribution یا تغییر شمارهٔ فاکتور با rollback داده‌ای ممنوع؛ forward-fix با mapping و audit.
+
+**Acceptance:** فاکتور با Supplier/Warehouse هم-Shop؛ mismatch منفی؛ Supplier global/null؛ duplicate invoiceNumber؛ آزمون دو Shop و عدم نشت فاکتور؛ inventory receipt lineage؛ clean replay، Prisma validate/generate و catalog parity.
+
+**Gate:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / OWNER_DECISION_REQUIRED`. هیچ shopId backfill یا تغییر unique شمارهٔ فاکتور مجاز نیست.
+
+#### 11.62.7 — حوزهٔ Order
+
+**Source finding — 11.60.2:** Order.shopId، customerId و shiftId nullable هستند؛ Customer.shopId و Shift.shopId نیز nullable هستند. FKهای فعلی Customer و Shift ID-only و با SET NULL در delete هستند. Order دارای composite unique `(shopId,id)` برای FKهای tenant-aware دیگر است، اما این به‌تنهایی Customer/Shift ownership را enforce نمی‌کند.
+
+**Live evidence موردنیاز:**
+- `TEN-P0-ORD-001` برای Customer/Shift cross-Shop و orphan.
+- `TEN-P0-ORD-002` برای تفکیک nullهای تاریخی و relationهای موجود.
+- `TEN-P0-CAT-003/004/005` برای FK action، tuple و unique target.
+- `TEN-P0-MIG-003` برای تطبیق migration history.
+
+**گزینه‌های پیشنهادی:**
+- A — Customer هویت global و CustomerShopProfile رابطهٔ اختصاصی Shop باشد؛ Order به profile tenant-scoped متصل شود. مزیت: هویت مشترک حفظ می‌شود؛ هزینه: migration و UX مدیریت profile.
+- B — Customer tenant-owned باقی بماند و هر Order فقط به Customer همان Shop متصل شود؛ ساده‌تر، اما اشتراک یک مشتری بین Shopها نیازمند duplicate identity یا mapping است.
+- C — حفظ Customer nullable/global و اعتبارسنجی در service تا زمان تصمیم نهایی؛ rollout سریع‌تر اما DB tenant guarantee کامل ندارد.
+
+برای Shift، فرض پیشنهادی tenant-owned است؛ اما هر Shift دارای Shop null باید جداگانه بررسی شود و هیچ Shopی از روی Order یا user fallback انتخاب نشود.
+
+**تصمیم‌های مالک:** Customer shared identity یا tenant profile؛ سیاست سفارش مهمان؛ رفتار customerId null؛ Shiftهای legacy با shopId null؛ حذف Shift/Customer؛ detach کردن relation در سفارش تاریخی؛ branchless Order semantics.
+
+**محدودیت مهم SET NULL:** افزودن FK مرکب روی `(shopId,customerId)` یا `(shopId,shiftId)` با `ON DELETE SET NULL` پیش‌فرض می‌تواند هر دو ستون child را NULL کند و در نتیجه shopId خود Order را نیز از بین ببرد. این رفتار بدون تصمیم صریح قابل قبول نیست. گزینه‌ها شامل RESTRICT + detach کنترل‌شده، FK طراحی‌شده با SET NULL فقط روی ستون relation در نسخه‌های پشتیبانی‌شده، یا relation/profile جداگانه است؛ DDL دقیق باید با PostgreSQL version و Prisma support validate شود.
+
+**ریسک و rollout:** nullable بودن سه فیلد را یک دسته تلقی نکنید؛ Order.shopId null، Customer null و Shift null معناهای متفاوت دارند. حذف cascade/SET NULL ممکن است مسیرهای قدیمی را تغییر دهد. expand relation و dual-read باید پیش از تغییر delete action انجام شود؛ گزارش‌ها و workerها نیز باید nullable branch/shop semantics را حفظ کنند.
+
+**Rollback / forward-fix:** تا قبل از enforce می‌توان مسیر جدید را محدود و feature-flagged کرد؛ در صورت conflict، relation detach فقط با audit و حفظ Order انجام شود. حذف یا بازنویسی Order مالی/عملیاتی به‌عنوان rollback ممنوع؛ forward-fix با نگهداری snapshot و audit.
+
+**Acceptance:** مثبت برای Customer/Shift همان Shop؛ منفی برای cross-Shop؛ customer guest/null؛ Shift null؛ حذف parent بدون null کردن Order.shopId؛ branchless Order؛ آزمون worker، POS و گزارش‌ها؛ clean replay و Prisma/catalog parity.
+
+**Gate:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / OWNER_DECISION_REQUIRED`. هیچ تغییر SET NULL، NOT NULL یا backfill مجاز نیست.
+
+#### 11.62.8 — حوزهٔ Reservation
+
+**Source finding — 11.60.4:** Reservation.shopId nullable است؛ customerId و tableId required scalar هستند اما relation/FK برای Customer یا Table وجود ندارد. مدل رسمی Table در Prisma موجود نیست. exclusion constraint منبع `reservation_overlap_exclude` بر `tableId WITH =` و `tsrange(startTime,endTime) WITH &&` با predicate وضعیت‌های PENDING/CONFIRMED است و shopId را در scope ندارد.
+
+**Live evidence موردنیاز:**
+- `TEN-P0-RES-001` برای overlapهای موجود، null و ناسازگاری Shop.
+- `TEN-P0-RES-002` فعلاً BLOCKED تا مدل Table/Area و منبع ownership تصویب شود.
+- `TEN-P0-CAT-003/004/005/006` برای exclusion definition، index و extensionهای واقعی.
+- `TEN-P0-CMP-001` برای مقایسهٔ exclusion با source.
+- snapshot باید PostgreSQL extensionها و operator classهای مورد نیاز را مشخص کند؛ وجود یا نسخهٔ extension از روی source حدس زده نمی‌شود.
+
+**گزینه‌های پیشنهادی:**
+- A — ساخت Table tenant-owned با `shopId` و composite unique، سپس Reservation به Table از طریق `(shopId,tableId)` متصل شود و exclusion tenant-aware بر کلید میز و بازهٔ زمانی اعمال گردد.
+- B — ساخت مدل Table/Area با مالکیت Branch/Shop و حفظ table identifier مستقل؛ مناسب برای چند شعبه و layout پیچیده‌تر، ولی نیازمند طراحی lifecycle میز.
+- C — نگه‌داشتن tableId scalar و کنترل overlap در service: ساده‌تر اما در race condition و writeهای خارج از service ضعیف‌تر؛ فقط راهکار موقت با محدودیت مشخص.
+
+**تصمیم‌های مالک:** مدل Table و Area؛ مالکیت میز در سطح Shop یا Branch؛ قابلیت جابه‌جایی میز بین Branchها؛ شناسه‌های تاریخی tableId و mapping معتبر؛ سیاست Reservation بدون میز؛ رفتار مشتری guest/global؛ timezone و معنای start/end؛ statusهای مشمول exclusion.
+
+**ریسک و rollout:** constraint فعلی ممکن است tableIdهای برابر در دو Shop را با هم conflict کند؛ حذف یا بازسازی آن می‌تواند هم‌زمانی رزرو را تحت تأثیر قرار دهد. ساخت exclusion جدید نیازمند extension/operator class مناسب و بررسی lock؛ افزودن Shop به exclusion باید همراه با Table ownership قطعی باشد. داده‌های تاریخی فاقد mapping نباید به Shop/Branch حدس زده شوند. حفظ بازهٔ نیمه‌باز/بسته و timezone semantics باید صریحاً تست شود.
+
+**Rollback / forward-fix:** اجرای migration exclusion جدید باید با plan برای concurrent bookings و maintenance window هماهنگ شود. اگر build/validation شکست خورد، constraint قبلی را بدون بررسی وضعیت رزروهای هم‌زمان حذف نکنید؛ forward-fix یا maintenance-mode کوتاه با ثبت درخواست‌های متأثر ترجیح دارد.
+
+**Acceptance:** دو Shop با table identifier مشابه بدون تداخل؛ دو رزرو هم‌پوشان برای یک میز در همان Shop رد شوند؛ بازه‌های غیرهم‌پوشان پذیرفته شوند؛ predicate فقط statusهای مصوب را شامل شود؛ null/unknown table و legacy mapping؛ race test واقعی PostgreSQL؛ extension و exclusion catalog validation.
+
+**Gate:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / OWNER_DECISION_REQUIRED`; `TEN-P0-RES-002 = BLOCKED`. هیچ Table ownership یا historical tableId mapping ساخته نمی‌شود.
+
+#### 11.62.9 — حوزهٔ Payments / Settlement / Treasury
+
+**Source finding — 11.60.3:** migration SQL برای چند relation مرکب قوی‌تر از Prisma است:
+- FinancialAccount → ChartOfAccount
+- Payment → FinancialAccount
+- PaymentAllocation → Order
+- Settlement → FinancialAccount
+- SettlementLine → Settlement / Payment / Refund
+- TreasuryMovement → FinancialAccount از مبدأ و مقصد
+
+Prisma و SQL در source برای PaymentAttempt → Payment، PaymentAllocation → Payment و Refund → Payment هم‌راستا هستند. در چند رابطه FK ساده و مرکب هم‌زمان در migration وجود دارد؛ حذف هیچ‌کدام از روی نام یا فرض duplicate مجاز نیست.
+
+**Live evidence موردنیاز:**
+- `TEN-P0-PAY-001` برای داده و cross-Shop integrity.
+- `TEN-P0-CAT-003/004/005` برای تعریف هر FK، ترتیب ستون‌ها و unique target.
+- `TEN-P0-MIG-001/002/003` برای migration history و تشخیص duplicate یا drift.
+- `TEN-P0-CMP-001` برای SQL/Prisma/live reconciliation.
+- بررسی جداگانهٔ nullable بودن accountId/paymentId/refundId و رفتار MATCH SIMPLE؛ NULL در relation اختیاری تخلف محسوب نمی‌شود.
+
+**گزینه‌های پیشنهادی:**
+- A — Prisma relationهای موجود را به tupleهای مرکب SQL هم‌تراز کنیم و migration DDL فقط در صورت اثبات نیاز تغییر کند؛ هدف: schema/client parity بدون constraint اضافی.
+- B — SQL composite FK را حفظ کنیم و در Prisma relation ساده باقی بماند، با مستندسازی محدودیت Client و تست‌های DB-level؛ کم‌تغییرتر، اما drift قراردادی و احتمال خطای توسعه‌دهنده بیشتر می‌ماند.
+- C — در صورت شناسایی FKهای سادهٔ هم‌معنا، فقط پس از catalog evidence، query plan و تأیید owner یک cleanup مستقل طراحی شود؛ حذف فوری ممنوع.
+
+**تصمیم‌های مالک فنی/مالی:** آیا تمام relationهای مرکب موجود باید در Prisma مدل شوند؟ سیاست نگهداری FK سادهٔ legacy چیست؟ برای nullable financial accountها و settlement lineها semantics دقیق optional relation چیست؟ آیا محدودیت provider و reconciliation آینده نیازمند قید اضافه‌ای است یا خارج از این remediation است؟
+
+**ریسک و rollout:** Prisma schema تغییرکرده ممکن است migration diff برای drop/recreate تولید کند؛ هیچ migration تولیدشده بدون بررسی SQL نباید deploy شود. constraintهای موجود نباید duplicate شوند. هر تغییر روی Payment/Settlement/Treasury می‌تواند ثبت یا تسویه مالی را متوقف کند؛ lock، index، transaction duration و سازگاری workerها بررسی شود. حفظ مبالغ، currency semantics و immutable history مستقل از این tenant parity است و نباید در این مرحله تغییر کند.
+
+**Rollback / forward-fix:** ترجیح با حفظ constraintهای معتبر فعلی و اصلاح Prisma/client به‌صورت additive است. اگر migration diff destructive باشد، rollout متوقف شود. پس از نوشتن داده با relation جدید، forward-fix با حفظ FK معتبر و audit بر rollback destructive ارجح است.
+
+**Acceptance:** دو Shop و relationهای مثبت/منفی برای هر 6 گروه SQL-stronger؛ nullable optional relationها؛ اثبات عدم duplicate FK؛ Prisma validate/generate؛ migrate diff بدون drop ناخواسته؛ clean PostgreSQL replay؛ catalog check برای ordered tuple، validated و valid index؛ unit و integration tests.
+
+**Gate:** `SOURCE_CONFIRMED / LIVE_EVIDENCE_BLOCKED / OWNER_DECISION_REQUIRED`. هیچ FK حذف، اضافه یا بازمدل‌سازی نشده است.
+
+#### 11.62.10 — الگوی rollout مشترک برای هر ADR مصوب
+
+هر change plan بعد از approval باید این مراحل را جداگانه و قابل توقف طی کند:
+
+1. **Freeze & baseline:** ثبت commit، schema blob، migration set، snapshot/run_id، counts و checksum؛ freeze تغییرات متعارض در همان حوزه.
+2. **Preflight:** اجرای diagnostics read-only، بررسی duplicate/orphan/null/conflict، اندازه جدول، index، lock budget، WAL و replica lag.
+3. **ADR approval:** ثبت owner و approver واقعی، انتخاب گزینه، دلیل، محدودیت‌ها و acceptance criteria.
+4. **Expand:** فقط ستون/unique/index/FKهای additive و backward-compatible؛ ابتدا nullable و بدون حذف رفتار قدیمی، مگر plan مصوب خلاف آن را توجیه کند.
+5. **Backfill:** batch کوچک، resumable، idempotent، با checkpoint و rate limit؛ فقط از lineage قطعی و دو منبع مستقل در موارد تعیین‌شده؛ هیچ fallback حدسی.
+6. **Quarantine:** conflictها با reason code، evidence ref، actor، timestamp و مسیر review ثبت شوند؛ رکورد مالی/عملیاتی حذف یا بی‌صدا اصلاح نشود.
+7. **Enforce:** پس از صفرشدن موارد unresolved در scope مصوب، constraint اضافه/validate و unique/index با روش متناسب ساخته شود؛ NOT VALID جایگزین بررسی داده نیست.
+8. **Prisma parity:** validate، generate، migration diff و replay؛ بررسی SQL واقعی تولیدشده برای جلوگیری از drop/recreate ناخواسته.
+9. **Application rollout:** تغییر query/service/worker به‌صورت staged و تحت monitoring؛ هیچ tenant fallback جدیدی اضافه نشود.
+10. **Contract:** فقط پس از گذشت دورهٔ مشاهده و تأیید، حذف مسیر/constraint قدیمی با ADR جداگانه و plan بازیابی انجام شود.
+
+**Rollback و recovery مشترک:** rollback کد به‌تنهایی rollback داده یا schema نیست. برای هر migration باید قبل از اجرا مشخص شود که rollback امن است یا فقط forward-fix مجاز خواهد بود. برای اسناد مالی و سفارش‌های تاریخی، حذف/بازنویسی destructive پیش‌فرضاً ممنوع است. در صورت عدم قطعیت، توقف rollout، حفظ داده و quarantine از حدس و پاک‌سازی سریع اولویت دارد.
+
+#### 11.62.11 — معیارهای پذیرش سراسری
+
+- [x] source findings شش حوزه با 11.60 و query registry با 11.61 پیوند داده شدند.
+- [x] live evidence ناموجود به‌صورت UNKNOWN/BLOCKED حفظ شد؛ هیچ یافتهٔ source به live fact تبدیل نشد.
+- [x] شش ADR مستقل با وضعیت OPEN ثبت شدند.
+- [x] گزینه‌های remediation به‌عنوان پیشنهاد و همراه با پیامدها ثبت شدند؛ تصمیم قطعی جعل نشد.
+- [x] خطرهای backfill، FK، nullability، delete action، duplicate، index، lock، migration replay و Prisma parity پوشش داده شدند.
+- [x] rollout، rollback/forward-fix و acceptance test برای هر حوزه تعریف شدند.
+- [x] نقش‌های owner/approver تعریف شدند، بدون جعل نام اشخاص.
+- [ ] snapshot ایزوله و manifest معتبر برای اجرای 11.61 فراهم شود.
+- [ ] queryهای 11.59/11.61 اجرا و evidence hashدار ثبت شوند.
+- [ ] ownerهای واقعی و approverها برای هر ADR تعیین شوند.
+- [ ] تصمیم‌های شش ADR ثبت و sign-off شوند.
+- [ ] remediation plan هر حوزه به `REMEDIATION_DESIGNED` و سپس در صورت approval به `APPROVED_FOR_IMPLEMENTATION` برسد.
+- [ ] فقط پس از approval صریح، implementation و migration آغاز شود.
+
+**نتیجهٔ 11.62:** دروازهٔ تصمیم‌گیری و شش طرح پیشنهادی remediation آماده است؛ اما به علت نبود snapshot و owner approval، هر شش حوزه در وضعیت `PROPOSED / BLOCKED — LIVE EVIDENCE REQUIRED` باقی می‌مانند. این مرحله مجوز اجرای اصلاحات نیست.
+
+**گام بعدی 11.63:** P0 evidence intake & owner decision package — آماده‌سازی قالب تحویل امن evidence واقعی، ثبت run manifest و review خروجی queryها؛ سپس تبدیل هر ADR از OPEN به تصمیم مستند. تا زمان دریافت evidence و تصویب مالک، هیچ DDL یا backfill اجرا نمی‌شود.
+
+**محدودهٔ تغییر 11.62:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
