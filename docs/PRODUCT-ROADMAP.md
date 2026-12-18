@@ -6227,3 +6227,154 @@ Reconciliation فقط پس از پذیرش هویت، مجوز، integrity، cov
 **گام بعدی 11.67:** P0 findings triage & ADR decision preparation — پس از پذیرش بسته و ثبت findingهای واقعی؛ اگر بسته هنوز تحویل نشده باشد، فقط وضعیت blockerهای 11.65 به‌روزرسانی می‌شود و هیچ finding یا تصمیم فرضی ساخته نخواهد شد.
 
 **محدودهٔ تغییر 11.66:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.67 — P0 findings triage & ADR decision preparation
+
+**هدف:** تبدیل ریسک‌های طراحی ثبت‌شده در ممیزی source-level به یک صف تریاژ قابل‌ردیابی و آماده‌کردن بستهٔ تصمیم برای شش ADR؛ بدون ساختن finding زنده، انتخاب مالک فرضی، یا تصویب تصمیم معماری به‌جای owner.
+
+**وضعیت:** SOURCE-LEVEL TRIAGE PREPARED / LIVE FINDINGS NOT VERIFIED / ADR DECISIONS OPEN
+
+#### 11.67.1 — مبنای تریاژ و محدودیت شواهد
+
+- مبنای طراحی: ممیزی‌ها و ماتریس source-level مراحل 11.54 تا 11.60، تصمیم‌دروازهٔ 11.62، ماتریس review مرحلهٔ 11.64 و checkpointهای 11.65 و 11.66.
+- بستهٔ evidence واقعی هنوز دریافت نشده است؛ نتیجهٔ 11.66 برابر BLOCKED_INCOMPLETE باقی می‌ماند.
+- موارد زیر **SOURCE_DESIGN_RISK** هستند؛ نه LIVE_CONFIRMED_DEFECT. هیچ affected_count، تعداد رکورد ناسازگار، orphan، cross-Shop، constraint نامعتبر یا migration drift برای محیط زنده در دست نیست.
+- اولویت‌ها در این مرحله «اولویت بررسی/تصمیم» هستند. شدت نهایی هر finding فقط پس از اثبات دامنه، احتمال، اثر و قابلیت سوءاستفاده با evidence معتبر تعیین می‌شود.
+- CI موفق، صحت migration روی دیتابیس تمیز، Prisma validation یا نبود artifact، هیچ‌کدام به‌تنهایی ریسک زنده را اثبات یا رد نمی‌کنند.
+
+#### 11.67.2 — قواعد تریاژ
+
+هر finding باید یکی از طبقه‌بندی‌های زیر را داشته باشد:
+- `SOURCE_DESIGN_RISK`: از schema، migration یا کد منبع قابل مشاهده است؛ وضعیت محیط زنده نامعلوم.
+- `LIVE_CONFIRMED_DEFECT`: فقط پس از evidence پذیرفته‌شده، query موفق با scope کامل و review مستقل.
+- `UNKNOWN`: داده یا coverage لازم موجود نیست.
+- `QUERY_FAILED`: اجرای query شکست خورده یا مجوز/زمان/اتصال مانع شده است؛ این وضعیت finding صفر نیست.
+- `NOT_APPLICABLE`: با دلیل و دامنهٔ روشن و تأیید reviewer ثبت شود.
+
+قواعد:
+1. ابتدا اثر بر tenant isolation، صحت دفترکل/وجه، امکان دسترسی بین فروشگاه‌ها و برگشت‌ناپذیری داده بررسی شود.
+2. ریسک‌های مرتبط با چند دامنه یا مسیر نوشتن مشترک، پیش از طراحی migration منفرد triage شوند.
+3. هیچ backfill بر اساس اولین Shop، نام مشابه، شماره تلفن، ترتیب ID یا default branch پیشنهاد اجرایی نمی‌شود.
+4. سند مالی ثبت‌شده یا موجودی تاریخی نباید با cascade یا بازنویسی حدسی حذف/تغییر کند.
+5. هر remediation باید پیش‌شرط، dry-run، quarantine، rollback و آزمون دو-Shop را مشخص کند.
+6. هیچ status از OPEN به APPROVED، IMPLEMENTED یا CLOSED بدون artifact، owner decision و review لازم منتقل نمی‌شود.
+
+#### 11.67.3 — صف تریاژ دامنه‌ها
+
+| اولویت بررسی | شناسهٔ بسته | ریسک source-level ثبت‌شده | اثر بالقوه در صورت تأیید زنده | evidence لازم برای تعیین تکلیف | وضعیت |
+|---|---|---|---|---|---|
+| P0-A | TRIAGE-STK-001 | رابطهٔ Stock با Ingredient و Warehouse در source بر اساس ID است و composite tenant target pattern در ممیزی موجود تأیید نشده | اتصال موجودی به والد متعلق به Shop دیگر یا ردنشدن ناسازگاری tenant | STK-001، catalog FK/unique/index، شمارش mismatch با scope کامل، migration history | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| P0-B | TRIAGE-LED-001 | LedgerEntry فاقد shopId است و رابطه‌های Voucher/Account در source ID-only دیده شده‌اند؛ والدها نیز nullable بودن Shop دارند | ابهام انتساب tenant، گزارش مالی ناسازگار یا اتصال سند به حساب متعلق به Shop دیگر | LED-001، catalog و migration evidence، توافق Shop والدها، owner decision | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| P0-C | TRIAGE-INV-001 | PurchaseInvoice فاقد shopId است؛ Supplier و Warehouse از نظر tenant وضعیت یکسان و قطعی ندارند؛ invoiceNumber در source global unique است | ابهام مالکیت فاکتور و supplier یا برخورد شماره در سطح چند فروشگاه | INV-001، Supplier/Warehouse catalog و دادهٔ redacted، migration history، تصمیم Supplier ownership | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| P0-D | TRIAGE-ORD-001 | Order و Customer/Shift دارای nullable semantics هستند و روابط مورد ممیزی ID-only بوده‌اند | ابهام مالکیت سفارش/مشتری/شیفت، branch attribution یا detach ناامن | ORD-001/002، catalog و migration evidence، null distribution با scope کامل، تصمیم Customer/Shift/branch | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| P0-E | TRIAGE-RES-001 | Reservation دارای tableId scalar بدون مدل/رابطهٔ Table تأییدشده در schema ممیزی‌شده است؛ exclusion constraint منبع بر tableId و بازهٔ زمانی بنا شده | تداخل رزرو یا جداسازی ناقص tenant در صورت وجود جدول/شناسهٔ مشترک | RES-001، prerequisite مدل Table برای RES-002، extension/operator class، exclusion/index catalog | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+| P0-F | TRIAGE-PAY-001 | در چند رابطهٔ مالی، SQL migration از Prisma schema قوی‌تر گزارش شده است | اختلاف رفتار schema/client، constraint duplication یا drift هنگام migration | PAY-001، catalog FK tupleها، Prisma schema و migration history همان snapshot | SOURCE_DESIGN_RISK / LIVE UNKNOWN |
+
+این ترتیب، ترتیب بررسی و آماده‌سازی تصمیم است؛ نه رتبه‌بندی قطعی شدت رخداد زنده. اگر evidence معتبر نشان دهد دامنه‌ای در محیط مقصد وجود ندارد یا متفاوت است، اولویت و دامنهٔ آن با ثبت دلیل بازنگری می‌شود.
+
+#### 11.67.4 — بستهٔ تصمیم ADRها
+
+تمام ADRهای زیر OPEN هستند. گزینهٔ «پیشنهاد موقت» برای آماده‌سازی بحث است و تا ثبت owner، دلیل، شواهد و approval، تصمیم مصوب محسوب نمی‌شود.
+
+**ADR-P0-STK-001 — Stock tenant relation integrity**
+- پرسش تصمیم: آیا هر Stock باید از طریق FK مرکب `(shopId, ingredientId)` و `(shopId, warehouseId)` به والد هم‌Shop متصل شود؟
+- گزینه‌ها:
+  - A) افزودن composite unique target و composite FK؛ گزینهٔ پیشنهادی برای طراحی هدف، مشروط به بررسی duplicate و سازگاری source/live.
+  - B) enforcement صرفاً در application؛ فقط با توجیه مستند محدودیت فنی و کنترل جبرانی مستقل.
+  - C) مدل رابطهٔ واسط/مالکیت متفاوت؛ نیازمند توضیح دامنه و migration plan.
+- خط قرمز: mismatch یا parent نامعلوم به Shop حدسی نسبت داده نشود؛ رکورد متعارض quarantine شود.
+- approval لازم: Domain/Data Owner، DB/Platform Owner و Security Reviewer.
+- status: OPEN / EVIDENCE BLOCKED.
+
+**ADR-P0-LED-001 — LedgerEntry tenant attribution**
+- پرسش تصمیم: مالکیت tenant برای LedgerEntry چگونه به‌صورت پایدار و قابل‌اثبات تعیین شود؟
+- گزینه‌ها:
+  - A) افزودن shopId و backfill فقط برای مواردی که Shop در Voucher و Account یکسان و با evidence معتبر باشد؛ گزینهٔ پیشنهادی مشروط.
+  - B) حفظ عدم وجود shopId و اتکا به مسیرهای parent-scoped؛ فقط اگر تحلیل کامل queryها و constraintها آن را کافی ثابت کند.
+  - C) مدل انتساب/دفترکل واسط؛ نیازمند طراحی جداگانه و تأیید حسابداری.
+- قواعد غیرقابل‌مذاکره: اختلاف یا null والدها به‌صورت خودکار حل نشود؛ سند ثبت‌شده immutable بماند؛ تراز بدهکار/بستانکار و گزارش‌ها پس از هر rollout تطبیق داده شوند.
+- approval لازم: Accounting/Finance Owner، Data Owner، DB/Platform Owner و Security Reviewer.
+- status: OPEN / EVIDENCE BLOCKED.
+
+**ADR-P0-INV-001 — PurchaseInvoice and Supplier ownership**
+- پرسش تصمیم: Supplier هویت سراسری با پروفایل اختصاصی Shop است یا موجودیت tenant-owned؟
+- گزینه‌ها:
+  - A) Global Supplier identity + Shop-specific profile/relationship؛ پیشنهاد اولیه برای بررسی، نه تصمیم مصوب.
+  - B) Supplier مستقل برای هر Shop با FK مرکب و عدم اشتراک رکورد عملیاتی.
+  - C) مدل دو‌لایهٔ identity/profile با mapping کنترل‌شده برای داده‌های legacy.
+- تصمیم‌های همراه: افزودن shopId به PurchaseInvoice فقط با تعریف ownership و اثبات توافق Supplier/Warehouse؛ سیاست global unique برای invoiceNumber بدون ADR مستقل تغییر نکند.
+- خط قرمز: نام، شماره تماس یا شباهت متنی به‌تنهایی مبنای ادغام Supplierها یا backfill نیست.
+- approval لازم: Purchasing/Finance Owner، Data Owner و DB/Platform Owner.
+- status: OPEN / EVIDENCE BLOCKED.
+
+**ADR-P0-ORD-001 — Order nullable ownership and branch semantics**
+- پرسش تصمیم: رفتار سفارش‌های بدون shopId، customerId یا shiftId و سفارش‌های بدون branchId چیست؟
+- گزینه‌ها:
+  - A) nullableهای legacy حفظ و به‌صورت صریح دسته‌بندی/quarantine شوند؛ فقط روابط دارای evidence به tenant bind شوند.
+  - B) الزام تدریجی Shop و روابط لازم از طریق expand/backfill/quarantine/enforce؛ تنها پس از تصویب semantics و تعیین تکلیف همهٔ null/conflictها.
+  - C) Customer identity مشترک و Shop-specific customer profile؛ در صورت انتخاب، رابطهٔ سفارش با پروفایل tenant-scoped باشد.
+- تصمیم‌های لازم: Customer global/shared یا tenant-owned، Shift ownership، branchless order policy، guest checkout و detach behavior.
+- خط قرمز: composite SET NULL نباید ناخواسته Order.shopId را null کند؛ تغییر مالکیت Shop یا Branch بدون workflow مجاز ممنوع.
+- approval لازم: Order/Product Owner، Data Owner، DB/Platform Owner و Security Reviewer.
+- status: OPEN / EVIDENCE BLOCKED.
+
+**ADR-P0-RES-001 — Reservation Table/Area and overlap isolation**
+- پرسش تصمیم: Table و Area موجودیت‌های tenant-owned هستند یا از طریق resource registry دیگری مدیریت می‌شوند؟
+- گزینه‌ها:
+  - A) ساخت مدل صریح Table با Shop ownership و relationهای رزرو؛ گزینهٔ پیشنهادی برای طراحی هدف، مشروط به کشف source/live و تأیید عملیات رستوران.
+  - B) استفاده از resource registry مشترک با نوع resource و مالکیت tenant صریح.
+  - C) حفظ tableId scalar موقتاً با validation محدود؛ فقط به‌عنوان transition و نه اثبات isolation.
+- تصمیم‌های لازم: Area/Branch relation، lifecycle، unique key، reservation status، timezone semantics و exclusion constraint isolation.
+- prerequisite: TEN-P0-RES-002 تا تعیین مدل و مالکیت Table اجرا/تفسیر قطعی نمی‌شود.
+- approval لازم: Reservation/Operations Owner، Data Owner، DB/Platform Owner و Security Reviewer.
+- status: OPEN / EVIDENCE BLOCKED.
+
+**ADR-P0-PAY-001 — Payments SQL/Prisma constraint parity**
+- پرسش تصمیم: چگونه parity بین SQL migration، Prisma schema و catalog واقعی برقرار شود بدون حذف constraint معتبر یا ساخت FK تکراری؟
+- گزینه‌ها:
+  - A) Prisma schema به شکل دقیق روابط مرکب موجود در SQL ارتقا یابد و migration diff بازبینی شود؛ گزینهٔ پیشنهادی مشروط به catalog واقعی.
+  - B) SQL به‌عنوان enforcement مرجع باقی بماند و اختلاف Prisma با توضیح فنی، تست و ownership ثبت شود.
+  - C) بازطراحی رابطه‌ها با migration مرحله‌ای؛ فقط در صورت اثبات ضرورت و با حفظ رفتار و داده.
+- خط قرمز: constraint موجود فقط به دلیل نام متفاوت حذف نشود؛ nullable semantics و رفتار ON DELETE/UPDATE حفظ شود؛ migration diff نباید drop ناخواسته تولید کند.
+- approval لازم: Payments/Finance Owner، DB/Platform Owner و Security Reviewer.
+- status: OPEN / EVIDENCE BLOCKED.
+
+#### 11.67.5 — قالب ثبت رأی و تصمیم مالک
+
+برای هر ADR، پیش از تغییر status باید یک record کامل با فیلدهای زیر ثبت شود:
+- `adr_id`, `decision_status`, `decision_owner_role`, `named_owner`
+- `evidence_refs`, `finding_ids`, `selected_option`, `rejected_options_and_reasons`
+- `scope`, `known_exceptions`, `data_impact`, `rollback_strategy`
+- `db_approval`, `security_approval`, `independent_review_ref`
+- `decided_at_utc`, `effective_source_sha`, `implementation_authorization_ref`
+
+مقادیر مجاز status: `OPEN`، `EVIDENCE_PENDING`، `OWNER_DECISION_PENDING`، `DESIGN_REVIEW`، `APPROVED_FOR_IMPLEMENTATION`، `REJECTED`، `DEFERRED` و `BLOCKED`. خالی‌بودن owner یا approval نباید با مقدار پیش‌فرض پر شود.
+
+#### 11.67.6 — اقدام‌های مجاز تا زمان دریافت evidence
+
+- ادامهٔ تحلیل source-level و نگهداری این صف تریاژ مجاز است.
+- تهیهٔ query/evidence checklist و draft گزینه‌های ADR مجاز است.
+- اجرای query روی دیتابیس زنده، گرفتن credential، تغییر schema، migration، backfill، quarantine عملیاتی، repair یا تغییر رفتار برنامه در این مرحله انجام نمی‌شود.
+- تا قبل از پذیرش package مرحلهٔ 11.66، هیچ موردی LIVE_CONFIRMED_DEFECT نمی‌شود.
+- تا قبل از owner decision و approvalهای لازم، هیچ ADR به APPROVED_FOR_IMPLEMENTATION نمی‌رود.
+- اجازهٔ اجرای کد/تغییرات فنی همچنان نیازمند مجوز صریح کاربر است؛ تأیید ADR به‌تنهایی جایگزین آن نیست.
+
+#### 11.67.7 — Definition of Done و نتیجه
+
+- [x] ریسک‌های source-level در شش دامنه به صف تریاژ مستقل نگاشت شدند.
+- [x] اثر بالقوه از نقص زندهٔ اثبات‌شده تفکیک شد.
+- [x] evidence لازم، queryهای مرجع و مالک تصمیم موردنیاز برای هر دامنه ثبت شد.
+- [x] شش ADR با گزینه‌ها، trade-offها و خطوط قرمز برای تصمیم owner آماده شدند.
+- [x] پیشنهادهای موقت به‌عنوان تصمیم مصوب معرفی نشدند.
+- [ ] evidence package مرحلهٔ 11.66 دریافت و پذیرفته شود.
+- [ ] findingهای واقعی با severity و scope مستند ثبت شوند.
+- [ ] ownerهای واقعی معرفی و تصمیم‌های ADR امضا شوند.
+- [ ] review مستقل و DB/Security approval تکمیل شود.
+- [ ] gate هر دامنه جداگانه تعیین تکلیف شود.
+
+**نتیجهٔ 11.67:** صف تریاژ و بستهٔ پیش‌نویس تصمیم شش ADR آماده است؛ اما تمام شش ADR همچنان OPEN/BLOCKED هستند و هیچ نقص زنده‌ای در این مرحله تأیید نشده است. blockerهای evidence مرحلهٔ 11.65 و وضعیت BLOCKED_INCOMPLETE مرحلهٔ 11.66 همچنان برقرارند.
+
+**گام بعدی 11.68:** P0 owner decision intake & evidence-gated remediation planning — فقط پس از دریافت evidence واقعی و معرفی ownerها؛ در غیر این صورت، تکمیل فهرست handoff و پیگیری blockerها بدون ساختن تصمیم یا finding فرضی.
+
+**محدودهٔ تغییر 11.67:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
