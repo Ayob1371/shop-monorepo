@@ -6378,3 +6378,139 @@ Reconciliation فقط پس از پذیرش هویت، مجوز، integrity، cov
 **گام بعدی 11.68:** P0 owner decision intake & evidence-gated remediation planning — فقط پس از دریافت evidence واقعی و معرفی ownerها؛ در غیر این صورت، تکمیل فهرست handoff و پیگیری blockerها بدون ساختن تصمیم یا finding فرضی.
 
 **محدودهٔ تغییر 11.67:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.68 — P0 owner decision intake & evidence-gated remediation planning
+
+**هدف:** تبدیل خروجی‌های 11.63 تا 11.67 به فرایند رسمی دریافت evidence، انتساب مسئولیت، اخذ تصمیم‌های دامنه‌ای و آماده‌سازی برنامهٔ اصلاح قابل اجرا؛ بدون جعل نام owner، تصمیم، یافتهٔ زنده یا مجوز اجرا.
+
+**وضعیت واقعی:** INTAKE FRAMEWORK READY / OWNER IDENTITIES & EVIDENCE NOT RECEIVED / REMEDIATION EXECUTION BLOCKED
+
+#### 11.68.1 — وضعیت ورودی واقعی و مبنای کار
+
+- 11.63 قرارداد تحویل package، 11.64 معیارهای review و closure، 11.65 blocker register، 11.66 اعتبارسنجی package و 11.67 صف تریاژ/ADR را تعریف کرده‌اند؛ این مرحله آن‌ها را به جریان مسئولیت و برنامه‌ریزی متصل می‌کند.
+- در ورودی‌های قابل بررسی این checkpoint، package واقعی 12‌فایلی، snapshot manifest، checksum، catalog export، migration history، reconciliation report یا تصمیم امضاشدهٔ owner دریافت نشده است.
+- نام افراد و اختیار سازمانی هیچ‌یک از نقش‌ها در دسترس نیست؛ همهٔ named ownerها تا معرفی رسمی UNASSIGNED هستند.
+- بنابراین هیچ ADR تصویب نشده، هیچ LIVE_CONFIRMED finding ایجاد نشده و هیچ remediation برای اجرا مجاز نیست. «دریافت نشدن در این checkpoint» به معنی نبود constraint، داده یا مشکل در محیط مقصد نیست.
+- وضعیت 11.66 همچنان BLOCKED_INCOMPLETE و blockerهای 11.65 باز می‌مانند. صف شش‌گانهٔ 11.67 صرفاً source-level triage است.
+
+#### 11.68.2 — ماتریس مسئولیت و اختیار
+
+| نقش | مسئولیت و اختیار مورد انتظار | وضعیت نام فرد |
+|---|---|---|
+| Product/Project Owner | تعیین اولویت محصول، پذیرش scope و ریسک کسب‌وکار؛ صدور مجوز مستقل اجرای تغییرات پس از تکمیل approvalها | UNASSIGNED |
+| Domain Owners | تصمیم معنای عملیاتی و حسابداری هر دامنه، استثناها و معیار پذیرش | UNASSIGNED برای همهٔ دامنه‌ها |
+| Data Owner | تعیین مالکیت داده، سیاست نگهداری/حریم خصوصی، مجازبودن snapshot و قواعد quarantine | UNASSIGNED |
+| DB/Platform Owner | صحت catalog و migration، امکان‌پذیری constraint/rollout، backup و rollback/forward plan | UNASSIGNED |
+| Security Reviewer | ارزیابی tenant isolation، least privilege، redaction، threat و دسترسی | UNASSIGNED |
+| Independent Reviewer | بازبینی مستقل evidence، تصمیم و طرح اصلاح؛ نباید صرفاً همان نویسندهٔ remediation باشد | UNASSIGNED |
+| Engineering Implementer | برآورد، طراحی فنی و اجرای تغییر فقط پس از gate و مجوز صریح | UNASSIGNED |
+
+Domain Ownerهای موردنیاز: Inventory/Stock، Accounting & Finance/Ledger، Purchasing/Supplier/Invoice، Orders/Customer/Shift/Branch، Reservation/Restaurant Operations و Payments/Treasury. یک نفر می‌تواند چند نقش داشته باشد فقط اگر اختیار رسمی و تعارض منافع/استقلال review مستند شده باشد؛ برای P0، Independent Reviewer باید استقلال واقعی خود را نشان دهد.
+
+**تفکیک اختیار:** تصویب ADR توسط Domain/Data/DB/Security ownerها، مجوز اجرای کد نیست. تأیید Product/Project Owner نیز جایگزین approval تخصصی، امنیتی یا دیتابیس نمی‌شود. اجرای تغییر فنی به هر دو مجموعهٔ approval و مجوز صریح کاربر نیاز دارد.
+
+#### 11.68.3 — جریان intake و انتقال وضعیت
+
+1. **Role appointment:** نام، سمت، حوزه، اختیار تصمیم، محدودهٔ مسئولیت، جانشین و تاریخ اعتبار هر role به‌صورت قابل‌ردیابی ثبت شود. نام حدسی یا تأیید شفاهی ثبت‌نشده پذیرفته نیست.
+2. **Evidence acceptance:** package مطابق 11.63 و مراحل A تا J در 11.66 بررسی شود؛ تا رسیدن به ACCEPTED_FOR_REVIEW، هیچ count یا live finding مبنای تصمیم قرار نگیرد.
+3. **Finding mapping:** هر finding معتبر به query، artifact، run ID، scope، classification و ADR مرتبط در 11.64/11.67 نگاشت شود. QUERY_FAILED، coverage ناقص یا UNKNOWN به‌عنوان zero یا clean بسته نمی‌شود.
+4. **Owner decision:** برای هر ADR گزینهٔ انتخابی، گزینه‌های ردشده و دلیل، scope، exception، اثر داده، ریسک، rollback/forward strategy و approvals ثبت شود.
+5. **Independent review:** reviewer مستقل evidence و تصمیم را بررسی و نتیجه، ایرادها و reference دقیق را ثبت کند. تغییرات درخواست‌شده باید پیش از عبور gate اعمال و دوباره review شوند.
+6. **Gate transition:** فقط وقتی evidence، owner، approvals، design، آزمون و rollback لازم کامل است، status به مرحلهٔ بعد منتقل شود. هر نقص، status را BLOCKED یا NEEDS_RERUN نگه می‌دارد.
+
+وضعیت‌های تصمیم/اجرا از هم جدا هستند: EVIDENCE_PENDING، EVIDENCE_ACCEPTED، OWNER_DECISION_PENDING، DESIGN_REVIEW، APPROVED_FOR_IMPLEMENTATION، IMPLEMENTATION_AUTHORIZED، IMPLEMENTED، VERIFIED، CLOSED، به‌علاوهٔ BLOCKED، REJECTED و DEFERRED. APPROVED_FOR_IMPLEMENTATION به‌تنهایی مجوز شروع تغییر نیست.
+
+#### 11.68.4 — ماتریس تصمیم شش ADR
+
+| ADR / Domain Owner لازم | پرسش دقیق تصمیم | evidence الزامی | شرط توقف؛ بدون فرض پیش‌فرض |
+|---|---|---|---|
+| ADR-P0-STK-001 / Inventory Owner | آیا Stock باید با FK مرکب به Ingredient و Warehouse هم-Shop متصل شود و کلیدهای یکتا/tuple موردنیاز چیست؟ | STK-001، CAT-003/004/005، CMP-001، duplicate/orphan/cross-Shop diagnostics با scope کامل و migration history مرتبط | تا روشن‌شدن وضعیت parent tuple، duplicateها، constraint واقعی و امکان rollout، FK یا backfill طراحی اجرایی نمی‌شود. |
+| ADR-P0-LED-001 / Accounting & Finance Owner | مدل نهایی انتساب tenant برای LedgerEntry چیست و آیا Shop از توافق معتبر Voucher و Account قابل تعیین است؟ | LED-001، catalog/FK/index، migration history، null/conflict population و تطبیق تراز/سند | تا توافق والدها و سیاست حسابداری/immutability روشن نشود، shopId یا backfill فرض نمی‌شود؛ اختلاف و null قرنطینهٔ تصمیمی می‌ماند. |
+| ADR-P0-INV-001 / Purchasing + Finance Owner | Supplier هویت سراسری با پروفایل Shop است یا موجودیت tenant-owned؛ PurchaseInvoice چگونه مالکیت می‌گیرد؟ | INV-001، Supplier/Warehouse ownership و catalog، migration history، دادهٔ redacted و نیازهای عملیاتی خرید | تا مدل Supplier و توافق مالکیت Supplier/Warehouse تصویب نشود، افزودن shopId/backfill انجام نمی‌شود؛ global unique بودن invoiceNumber بدون تصمیم مستقل تغییر نمی‌کند. |
+| ADR-P0-ORD-001 / Orders Owner | semantics سفارش‌های بدون Shop/Customer/Shift و سیاست branchless، Customer shared identity و detach چیست؟ | ORD-001/002، catalog و migration، null/conflict distribution، مسیرهای read/write و workerها | تا سیاست guest/customer/shift/branch و رفتار SET NULL/RESTRICT تعیین نشود، الزام‌کردن nullableها یا backfill ممنوع است. |
+| ADR-P0-RES-001 / Reservation & Operations Owner | Table/Area موجودیت tenant-owned صریح است یا resource registry؛ isolation رزرو و overlap چگونه اعمال شود؟ | RES-001، تصمیم مدل Table پیش از RES-002، CAT-003/004/005/006، extension/operator class و آزمون concurrency/timezone | تا prerequisite Table و semantics زمان/status/branch/tenant مشخص نشود، RES-002 یا تغییر exclusion constraint قابل تصویب نیست. |
+| ADR-P0-PAY-001 / Payments & Finance Owner | parity بین SQL، Prisma و catalog با حفظ FK معتبر، nullable semantics و بدون duplicate چگونه برقرار شود؟ | PAY-001، CAT-003/004/005، MIG-001/002/003، source schema/migration و migration diff | تا catalog واقعی و تاریخچه migration بررسی نشود، constraint حذف/تکرار یا Prisma relation بازنویسی نمی‌شود. |
+
+هر ADR باید علاوه بر Domain Owner، approvalهای متناسب Data Owner، DB/Platform Owner و Security Reviewer را داشته باشد. Independent Reviewer باید reference بازبینی را ثبت کند. نبود هر نقش لازم، تصمیم را OPEN/BLOCKED نگه می‌دارد.
+
+#### 11.68.5 — قالب برنامهٔ remediation در سطح finding
+
+برای هر finding فقط پس از evidence acceptance یک plan مستقل ایجاد شود. حداقل فیلدها:
+
+- **Identity & proof:** finding_id، adr_id، domain، source refs، query IDs/version/hash، artifact refs، run ID، source SHA، classification، severity و rationale.
+- **Scope & impact:** محیط و schema/table/tenantهای مشمول، scope_complete، affected_count فقط از query موفق با scope کامل، نمونهٔ redacted، اثر بر tenant/data/financial integrity، blast radius و کاربران/فرایندهای متأثر.
+- **Diagnosis:** root cause اثبات‌شده، فرضیه‌های رد/تأییدنشده، invariant هدف، رفتار فعلی و رفتار مورد انتظار، وابستگی‌ها و مسیرهای read/write/worker.
+- **Design:** گزینهٔ انتخابی و ADR مرجع، راهکار پیشنهادی، محدودیت‌ها، استثناها، سازگاری backward/forward، مالک تصمیم و approvalها.
+- **Preconditions:** evidence معتبر، مالکیت داده تعیین‌شده، duplicate/orphan/conflict تعیین تکلیف، backup/restore test، ظرفیت/lock assessment، نسخهٔ برنامه و ترتیب deploy.
+- **Rollout phases:** EXPAND (افزودن سازگاری بدون حذف رفتار قدیمی)، BACKFILL فقط برای رکوردهای قابل‌اثبات، QUARANTINE برای نامعلوم/متعارض‌ها، ENFORCE پس از پاک‌سازی و validation، CONTRACT فقط پس از اثبات عدم استفاده از مسیر قدیمی.
+- **Execution safety:** dry-run report، تعداد رکوردهای candidate/eligible/quarantined/skipped، batch size، checkpoint/resume، idempotency key، transaction boundary، lock duration، timeout، replication/latency و معیار توقف.
+- **Recovery:** rollback واقعی و محدودیت آن، forward-fix، restore point، owner تصمیم‌گیر هنگام توقف، و روش جلوگیری از دو بار اعمال‌شدن batch. برای تغییرات داده‌ای، rollback نباید وعدهٔ بازگردانی دادهٔ مالی immutable با حذف/بازنویسی باشد.
+- **Verification:** acceptance tests، negative cross-Shop tests، دو-Shop integration، concurrency و race tests، migration replay/diff، reconciliation قبل/بعد، monitoring/alert و مدت observation.
+- **Sign-off:** Domain Owner، Data Owner، DB/Platform Owner، Security Reviewer، Independent Reviewer، implementation authorization ref و زمان UTC.
+
+هیچ affected_count=0 بدون query موفق و scope کامل ثبت نمی‌شود. مقدار نامعلوم باید UNKNOWN بماند، نه صفر.
+
+#### 11.68.6 — وابستگی‌ها و ترتیب پیشنهادی برنامه‌ریزی
+
+این ترتیب وابستگی است، نه مجوز اجرای migration:
+
+1. **Foundation gate:** معرفی ownerها، مجوز snapshot ایزولهٔ read-only، تحویل package و پذیرش 11.66. تا این مرحله هیچ live remediation plan از حالت template خارج نمی‌شود.
+2. **Shared tenant/data invariants:** تعیین semantics کلیدها و مالکیت tenant و الگوهای مشترک FK، index، audit و quarantine؛ Stock می‌تواند پس از evidence/ADR خودش وارد طراحی دقیق شود، اما نباید پیش از تعیین قرارداد مشترک به‌صورت منفرد enforce شود.
+3. **Ledger و Invoice:** تصمیم مالکیت و منبع انتساب قبل از افزودن shopId یا backfill. Ledger به علت immutability و تطبیق مالی نیازمند کنترل مستقل حسابداری است؛ Invoice به تصمیم Supplier و Warehouse وابسته است.
+4. **Orders:** پس از روشن‌شدن Customer identity، Shift ownership و branchless policy؛ مسیرهای POS، worker، گزارش و detach باید با هم بررسی شوند.
+5. **Reservation:** ابتدا مدل و مالکیت Table/Area، سپس prerequisite مربوط به RES-002 و طراحی exclusion/isolation. این مسیر به مدل resource و semantics عملیاتی وابسته است.
+6. **Payments parity:** می‌تواند پس از دریافت catalog و migration history به‌صورت تحلیل فنی موازی آماده شود؛ هر تغییر Prisma/SQL باید با DB owner هماهنگ و از duplicate/drop ناخواسته جلوگیری کند. اجرای آن نباید از تصمیم‌های مالی و rollout مشترک جدا شود.
+7. **Cross-domain rollout:** زمان‌بندی نهایی بر اساس dependency واقعی migrationها، deploy order، نسخهٔ برنامه، backup/restore و آزمون‌های یکپارچه تعیین شود؛ هیچ دامنه‌ای صرفاً به‌خاطر مستقل‌بودن ظاهری parallel اجرا نشود.
+
+#### 11.68.7 — Gateها و stop conditions غیرقابل‌چشم‌پوشی
+
+- evidence زنده دریافت نشده → live finding نداریم؛ فقط SOURCE_DESIGN_RISK/UNKNOWN.
+- owner رسمی معرفی نشده → ADR در OWNER_DECISION_PENDING/BLOCKED می‌ماند.
+- scope یا query coverage ناقص است → count صفر و ادعای clean ممنوع.
+- ADR و DB/Security approval کامل نیست → طراحی نهایی برای اجرا تأیید نشده است.
+- مجوز صریح کاربر برای تغییر فنی وجود ندارد → هیچ کد، schema، migration، backfill یا repair اجرا نمی‌شود.
+- dry-run، backup/restore و rollback/forward plan آزموده نشده → هیچ write operation یا rollout مجاز نیست.
+- دادهٔ مالی ثبت‌شده یا موجودی تاریخی مبهم/متعارض است → حدس، cascade، بازنویسی یا حذف ممنوع؛ quarantine و بررسی owner لازم است.
+- شکست query، timeout، permission error، snapshot ناقص یا hash mismatch → BLOCKED/REJECTED_INTEGRITY، نه موفقیت.
+- استقلال reviewer یا audit trail قابل اثبات نیست → gate بسته نمی‌شود.
+
+#### 11.68.8 — وضعیت واقعی این checkpoint
+
+| مورد | وضعیت ثبت‌شده |
+|---|---|
+| Evidence package دوازده‌فایلی | NOT_RECEIVED |
+| Snapshot identity / read-only provenance | NOT_RECEIVED |
+| Owner identities و authority | UNASSIGNED |
+| Owner decisions / امضای شش ADR | NOT_RECEIVED؛ همه OPEN/BLOCKED |
+| Independent review | NOT_STARTED |
+| Live findings و affected counts | NOT_VERIFIED / UNKNOWN |
+| Remediation plans | DRAFT_TEMPLATE_ONLY |
+| DB/Security approvals | NOT_RECEIVED |
+| مجوز صریح اجرای فنی | NOT_AUTHORIZED |
+| کد، schema، migration، داده و production | بدون تغییر در این مرحله |
+
+#### 11.68.9 — ایمنی، handoff و Definition of Done
+
+**اقدام مجاز فعلی:** فقط تحلیل source-level، آماده‌سازی قالب‌ها و ثبت وضعیت blockerها. دسترسی production، دریافت credential/secret، query زنده، تغییر داده، migration، backfill، quarantine عملیاتی و repair انجام نمی‌شود. اگر evidence تهیه می‌شود، فقط snapshot ایزوله و مجاز با read-only role و خروجی redacted طبق قرارداد 11.63/11.66 تحویل شود؛ credential یا dump حاوی PII خام در گفتگو یا PR قرار نگیرد.
+
+**Handoff لازم برای عبور:** معرفی رسمی roleها و نام مسئولان؛ package کامل و قابل‌اعتبارسنجی؛ تصمیم‌های هر ADR با گزینه و دلیل؛ approvalهای تخصصی؛ review مستقل؛ و سپس مجوز جداگانهٔ کاربر برای اجرای فنی.
+
+- [x] وضعیت واقعی نبود package و نبود owner decision در این checkpoint ثبت شد.
+- [x] نقش‌ها، حدود اختیار و تفکیک approval از implementation authorization تعریف شد.
+- [x] جریان intake تا gate و شرط انتقال status مشخص شد.
+- [x] پرسش، evidence، owner و stop condition هر شش ADR در ماتریس تصمیم ثبت شد.
+- [x] قالب remediation plan با فازهای rollout، dry-run، idempotency، recovery و verification تعریف شد.
+- [x] وابستگی‌ها و ترتیب برنامه‌ریزی دامنه‌ها ثبت شد.
+- [x] محدودیت read-only و عدم اجرای تغییرات فنی تصریح شد.
+- [ ] ownerهای واقعی معرفی و اختیارشان تأیید شود.
+- [ ] package واقعی طبق 11.66 پذیرفته شود.
+- [ ] شش ADR با evidence و approvalهای لازم تعیین تکلیف شوند.
+- [ ] remediation planهای مبتنی بر finding واقعی و review مستقل تصویب شوند.
+- [ ] مجوز صریح اجرای فنی جداگانه دریافت شود.
+
+**نتیجهٔ 11.68:** چارچوب intake مالکیت و برنامه‌ریزی اصلاحات آماده است؛ اما چون package و owner decision واقعی دریافت نشده، همهٔ شش ADR باز/مسدود، remediationها در حد template و اجرای فنی غیرمجاز باقی می‌ماند.
+
+**گام بعدی 11.69:** P0 remediation plan baseline & dependency/rollout sequencing — فقط پس از پذیرش evidence و تصمیم‌های owner؛ اگر ورودی‌ها همچنان نرسیده باشند، به‌روزرسانی blockerها و handoff بدون ساختن plan اجرایی فرضی.
+
+**محدودهٔ تغییر 11.68:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
