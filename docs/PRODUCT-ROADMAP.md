@@ -3611,3 +3611,174 @@ Nested create/update فقط وقتی امن است که Parent قبلاً Tenant
 - گام بعدی پیشنهادی **11.54 — Prisma schema relational integrity & same-tenant foreign-key audit** است: تطبیق تمام relationهای Tenant-owned، composite unique/FK، nullable tenant keys و migration drift. پیش از هر اصلاح اجرایی، inventory و تصمیم‌های مالک محصول باید تأیید شوند.
 
 **محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، router، service، worker، test، seed یا UI تغییر نکرده است. Phase 00 باز می‌ماند و PR بدون اجازهٔ صریح کاربر merge نمی‌شود.
+
+
+### 11.54 — Prisma schema relational integrity & same-tenant foreign-key audit
+
+**هدف:** ممیزی رابطه‌های واقعی Prisma و قیود SQL برای تعیین اینکه کدام اتصال‌های بین رکوردها در سطح PostgreSQL مانع ارجاع یک Shop به دادهٔ Shop دیگر می‌شوند. این مرحله فقط roadmap را تغییر می‌دهد؛ هیچ schema، migration یا کد اجرایی اصلاح نمی‌شود.
+
+#### 11.54.1 — دامنه، snapshot و محدودیت شواهد
+
+- شاخهٔ بررسی‌شده: `docs/accounting-phase-1-audit`، commit مبنا: `6ef8474310a77deedb2e58a7c8da3db11e320c61`.
+- Git tree کامل و `truncated=false`؛ 447 فایل tracked.
+- Schema اصلی: `packages/database/prisma/schema.prisma`؛ فایل در snapshot دارای 61 مدل و 26 enum است.
+- تاریخچهٔ migration شامل 24 پوشهٔ migration است: migration اولیه، قید هم‌پوشانی رزرو، و migrationهای افزایشی حسابداری، پرداخت، واحد مبلغ، مرجوعی، recipe revision، inventory deduction و Branch assignment.
+- فایل ریشهٔ `constraint.sql` نیز بررسی شد. محتوای آن در snapshot، قید exclusion رزرو را با همان نام و منطق migration مربوط به reservation overlap تکرار می‌کند؛ منبع مستقل و قابل اتکایی برای سایر FKها نیست.
+- بررسی از روی فایل‌های version-controlled انجام شد؛ اتصال به دیتابیس زنده یا introspection از PostgreSQL در این مرحله وجود نداشت. بنابراین دربارهٔ اینکه production یا هر محیط اجرا دقیقاً کدام migrationها را اعمال کرده، ادعایی نمی‌شود.
+- «FK موجود در Prisma» از «FK افزوده‌شده فقط در SQL migration» تفکیک شده است. قیود دستی SQL ممکن است در دیتابیس اعمال شوند، اما چون در مدل Prisma منعکس نشده‌اند، قرارداد schema/client و migration drift را ایجاد می‌کنند.
+- هیچ‌یک از پیشنهادهای این بخش به‌معنای مجوز اجرای migration نیست؛ قبل از تغییر باید داده‌های legacy، orphanها، nullable semantics و تصمیم‌های مالک محصول بررسی شوند.
+
+#### 11.54.2 — قاعدهٔ ارزیابی
+
+برای هر رابطه این موارد بررسی شدند:
+1. scalar field یا tuple استفاده‌شده در relation؛
+2. target unique key لازم برای ارجاع؛
+3. وجود یا نبود `shopId` در FK مرکب؛
+4. nullable بودن یکی از اجزای FK و امکان bypass شدن تطبیق در PostgreSQL با رفتار پیش‌فرض MATCH SIMPLE؛
+5. FKهای اضافه‌شده فقط در migration؛
+6. onDelete/onUpdate و اثر آن بر اسناد مالی، سوابق و lifecycle؛
+7. خطر ارجاع به رکورد Shop دیگر، رکورد بدون tenant یا دادهٔ orphan.
+
+**معیار مهم:** وجود `shopId` روی هر دو مدل یا مقایسهٔ آن در Service، به‌تنهایی same-Shop relation را در دیتابیس تضمین نمی‌کند. برای رابطهٔ tenant-owned معمولاً target باید `@@unique([shopId, id])` داشته باشد و child با `fields: [shopId, parentId], references: [shopId, id]` به آن متصل شود. استثناها باید صریحاً Global/Shared یا transitional تعریف شوند.
+
+#### 11.54.3 — ماتریس روابط و ریسک‌های تأییدشده
+
+| حوزه / Parent → Child | FK یا scalar فعلی | تضمین same-Shop در Prisma | وضعیت SQL migration | ریسک / اولویت |
+|---|---|---|---|---|
+| Shop → Order | `Order.shopId`؛ Branch relation مرکب با `(shopId, branchId)` | رابطهٔ مستقیم Order→Shop وجود ندارد؛ branch فقط وقتی هر دو مقدار non-null باشند تطبیق می‌شود | migration شعبه FK مرکب Branch را افزوده است | **P0**؛ Order بدون branch یا با branchId=null، FK مستقیم Shop ندارد؛ shopId نیز nullable است |
+| Customer → Order | `Order.customerId → Customer.id` | خیر؛ Customer و Order می‌توانند Shop متفاوت داشته باشند | FK سادهٔ اولیه | **P0**؛ customer ownership و wallet/loyalty باید مشخص شود |
+| Shift → Order | `Order.shiftId → Shift.id` | خیر؛ `shopId` در tuple نیست | FK سادهٔ اولیه، SET NULL | **P0**؛ اتصال سفارش به شیفت Shop دیگر در سطح FK رد نمی‌شود |
+| Order → OrderItem | `orderId → Order.id` | خیر؛ فقط parent ID | FK ساده با ON DELETE CASCADE؛ unique `(orderId,id)` برای رابطهٔ بعدی افزوده شده | **P1**؛ cascade حذف اقلام سفارش و روابط فرزند را تحت تأثیر قرار می‌دهد |
+| MenuItem/ProductVariant → OrderItem | `menuItemId` و `productVariantId` به id تنها | خیر؛ OrderItem فاقد shopId و FKها simple هستند | migration هویت کاتالوگ FK ساده افزوده است | **P0**؛ امکان اتصال line سفارش به کاتالوگ Shop دیگر یا global/tenant نامشخص |
+| Shop → Reservation | `Reservation.shopId` nullable | فقط Shop FK ساده؛ مالکیت Table/Customer اثبات نمی‌شود | FK ساده با ON DELETE SET NULL | **P0**؛ tableId و customerId scalar بدون relation/FK هستند؛ مدل Table/Area وجود ندارد |
+| Shop → Shift | `Shift.shopId` nullable | Shop FK ساده؛ cashierId بدون FK و branch/register وجود ندارد | FK ساده با ON DELETE SET NULL | **P1**؛ مالکیت cashier و شعبه/صندوق enforce نمی‌شود |
+| Shop → Warehouse | `Warehouse.shopId` required، Branch composite اختیاری | relation مستقیم Shop ندارد؛ branch composite فقط در صورت branchId غیرnull | migration فقط FK `(shopId,branchId) → Branch(shopId,id)` می‌سازد | **P0**؛ Warehouse بدون Branch می‌تواند shopId فاقد Shop معتبر داشته باشد |
+| Ingredient → Stock / StockMovementLog | `ingredientId → Ingredient.id`؛ childها shopId دارند | خیر؛ هیچ composite same-Shop relation | FK سادهٔ اولیه برای Ingredient؛ StockMovementLog فاقد warehouse FK | **P0**؛ Stock می‌تواند Ingredient و Warehouse متعلق به Shopهای متفاوت را به هم وصل کند |
+| Warehouse → Stock | `warehouseId → Warehouse.id` | خیر؛ فقط id | FK سادهٔ اولیه | **P0**؛ shopId روی Stock به دو parent bind نشده است |
+| Ingredient → RecipeIngredient / RecipeRevisionIngredient | `ingredientId → Ingredient.id` | خیر؛ Recipe نیز tenant key ندارد | FK ساده | **P1**؛ recipe می‌تواند ingredient خارج از Shop یا revision نامرتبط بگیرد |
+| Recipe/MenuItem → Recipe | `menuItemId → MenuItem.id` | خیر؛ MenuItem.shopId nullable و FK id-only | FK ساده و unique menuItemId | **P1**؛ یکپارچگی tenant recipe وابسته به Service است |
+| Product → ProductVariant | `productId → Product.id` | خیر؛ Product و Variant دارای shopId nullable هستند | FK ساده با CASCADE | **P1**؛ اختلاف Shop بین Product و Variant قابل رد نیست |
+| Shop → Product / Category | Product.shopId بدون Shop relation؛ Category فاقد tenant key | سیاست global/tenant روشن نیست | FK مستقیم برای Product.shopId وجود ندارد؛ Product.categoryId به Category id وصل است | **P1**؛ hybrid catalog و shared-category policy باید تعیین شود |
+| Branch → Warehouse / Order / JournalVoucher | tuple `(shopId,branchId)` | بله، relation مرکب در Prisma برای هر سه تعریف شده؛ Branch دارای `@@unique([shopId,id])` است | سه migration مربوطه FK مرکب ایجاد می‌کنند | <badge color="success">تأیید شد</badge> الگوی مثبت؛ nullable بودن branchId عمدی/legacy است و باید policy داشته باشد |
+| Shop → ChartOfAccount | `ChartOfAccount.shopId` nullable | Shop FK ساده؛ parent self relation با `parentId → id` ساده است | FK Shop و parent در init | **P1**؛ hierarchy می‌تواند بین حساب global و tenant یا دو Shop عبور کند؛ global template policy لازم |
+| ChartOfAccount → LedgerEntry | `accountId → ChartOfAccount.id` | خیر؛ LedgerEntry فاقد shopId | FK ساده RESTRICT | **P0**؛ حساب دفترکل Voucher یک Shop می‌تواند از ChartOfAccount Shop دیگر انتخاب شود |
+| JournalVoucher → LedgerEntry | `voucherId → JournalVoucher.id` | خیر؛ فقط id | FK ساده CASCADE | **P0**؛ child entry tenant را از voucher به‌صورت DB-level تثبیت نمی‌کند؛ cascade حذف سند posted باید بازبینی شود |
+| FiscalYear → FiscalPeriod | `(shopId,fiscalYearId)` | بله، composite relation؛ FiscalYear دارای unique `(shopId,id)` | composite FK در accounting foundation | <badge color="success">تأیید شد</badge> |
+| FiscalPeriod → VoucherSequence | `(shopId,fiscalPeriodId)` | بله، composite relation | composite FK در accounting foundation | <badge color="success">تأیید شد</badge> |
+| FiscalPeriod → JournalVoucher | `fiscalPeriodId → FiscalPeriod.id` | خیر؛ JournalVoucher.shopId در FK نیست | migration اولیه FK ساده ایجاد کرده است | **P0**؛ Voucher می‌تواند به Period Shop دیگر اشاره کند |
+| Branch → JournalVoucher | `(shopId,branchId)` | بله، composite relation | migration branch assignment | مثبت؛ ولی shopId خود JournalVoucher nullable است و branchless policy نیازمند تصمیم است |
+| ChartOfAccount → ShopAccountingAccountMapping | `(shopId,chartOfAccountId)` | بله، composite relation | migration mapping نیز composite FK دارد | <badge color="success">تأیید شد</badge> |
+| FinancialAccount → Payment / Settlement / TreasuryMovement | Prisma در برخی relationها فقط accountId را مدل می‌کند | در schema خیر | migration payments علاوه بر FK ساده، composite same-Shop FKهای دستی افزوده است | **P0 drift**؛ SQL قوی‌تر از Prisma است؛ باید relationهای مرکب در schema و client contract هم‌راستا شوند |
+| Payment → PaymentAttempt / PaymentAllocation / Refund | `(shopId,paymentId)` | بله برای Attempt، Allocation و Refund | composite FK در migration payments | <badge color="success">تأیید شد</badge>؛ از الگوهای قابل تعمیم |
+| Order → PaymentAllocation | Prisma فقط `orderId → Order.id` | خیر در schema | migration payments یک FK مرکب دستی `(shopId,orderId) → Order(shopId,id)` نیز می‌سازد | **P0 drift**؛ قید DB از مدل Prisma قوی‌تر است |
+| Settlement / Payment / Refund → SettlementLine | در Prisma هر سه relation با id ساده‌اند | خیر | migration payments برای هر سه composite same-Shop FK دستی دارد | **P0 drift**؛ schema باید با SQL هماهنگ شود |
+| Refund / PaymentAllocation → RefundAllocation | `(shopId,refundId)` و `(shopId,paymentAllocationId)` | بله، composite | migration refund allocation composite FK دارد | <badge color="success">تأیید شد</badge> |
+| Order → SalesReturn → SalesReturnLine | SalesReturn به Order با `(shopId,orderId)`؛ line به return با `(shopId,salesReturnId,orderId)` | بله؛ line به OrderItem با `(orderId,orderItemId)` | migration sales return همین composite FKها را ایجاد می‌کند | مثبت؛ OrderItem tuple تضمین می‌کند line متعلق به همان order باشد؛ Shop از مسیر SalesReturn→Order به آن متصل می‌شود |
+| Supplier → PurchaseInvoice | `supplierId → Supplier.id`؛ Supplier.shopId nullable | خیر | FK ساده؛ PurchaseInvoice فاقد shopId است | **P0**؛ invoice و supplier/warehouse ممکن است متعلق به Shopهای متفاوت باشند؛ Global/Tenant supplier حل نشده |
+| Warehouse → PurchaseInvoice / PurchaseInvoiceItem | `warehouseId → Warehouse.id` | خیر؛ PurchaseInvoice shopId ندارد و item نیز shopId ندارد | FKهای ساده | **P0**؛ فاکتور خرید tenant key ندارد و چند warehouse/ingredient می‌توانند ناسازگار باشند |
+| Customer → LoyaltyTransaction / VipSubscription | customerId تنها؛ LoyaltyTransaction.orderId scalar بدون FK | خیر | FK ساده Customer با CASCADE؛ برای orderId FK دیده نشد | **P0**؛ امتیاز/اشتراک به Shop و سفارش متصل به همان مشتری enforce نمی‌شود |
+| Customer/Product → Review | `customerId`, `productId` به id تنها؛ Review.shopId nullable | خیر | FKهای ساده با CASCADE | **P1**؛ review می‌تواند Shop/Customer/Product نامتجانس داشته باشد |
+| User → Session | `userId → User.id` | رابطهٔ global identity است، نه tenant resource | FK ساده با CASCADE | قابل قبول به‌عنوان account-level session؛ actorId فاقد FK و Shop membership/session scope وجود ندارد |
+| Shop → owner User | `Shop.ownerId → User.id` | فقط مالکیت مستقیم Shop | FK ساده RESTRICT | Owner FK موجود است؛ اما invariant عضویت ACTIVE/OWNER برای owner وجود ندارد |
+| AuditLog / DomainEvent / Rating | entityId، targetId، orderId و userId عمدتاً scalar/polymorphic | FK و tenant tuple عمومی ندارند | در init برای AuditLog/DomainEvent/Ratings FK مربوطه دیده نشد | **P1**؛ باید retention، tenant attribution و polymorphic target allow-list تعریف شود |
+
+#### 11.54.4 — یافته‌های P0 و P1
+
+**P0 — جلوگیری از پیوند cross-Shop در داده‌های عملیاتی و مالی**
+1. **Order core:** `Order.shopId` nullable و بدون FK مستقیم Shop است؛ `customerId` و `shiftId` به id تنها متصل‌اند. FK مرکب branch فقط برای Orderهای دارای هر دو مقدار Shop و Branch عمل می‌کند. باید Shop FK و composite same-Shop relation برای Customer/Shift طراحی شود؛ legacy unassigned جداگانه مدیریت شود.
+2. **Inventory:** `Warehouse.shopId` و `Ingredient.shopId` required هستند اما FK مستقیم به Shop در schema/initial migration ندارند. Stock فقط با id به Ingredient و Warehouse وصل می‌شود؛ shopId child به هیچ‌یک از parentها bind نشده است. StockMovementLog نیز warehouse relation ندارد. این مجموعه بالاترین ریسک اتصال موجودی بین Shopهاست.
+3. **Purchasing:** PurchaseInvoice فاقد shopId است؛ Supplier اختیاری/nullable و Warehouse/Ingredient با id تنها وصل‌اند. PurchaseInvoiceItem نیز parent invoice، ingredient و warehouse را بدون tenant tuple نگه می‌دارد. invoiceNumber به‌صورت global unique تعریف شده و ممکن است نیاز به تغییر سیاست داشته باشد.
+4. **General Ledger:** LedgerEntry.shopId ندارد و voucher/account هر دو id-only هستند؛ JournalVoucher.fiscalPeriodId نیز به‌صورت simple FK تعریف شده، با اینکه FiscalPeriod tenant-scoped است. cross-Shop account یا period در سطح FK رد نمی‌شود.
+5. **Payments migration drift:** migration پرداخت برای FinancialAccount، PaymentAllocation→Order، SettlementLine→Settlement/Payment/Refund و TreasuryMovement accountها composite FKهای اضافه دارد که Prisma relationهای مربوطه هنوز در چند مورد فقط id-only مدل شده‌اند. باید schema، generated client و migration history به یک قرارداد واحد برسند.
+6. **Reservation/CRM:** Reservation.tableId و customerId بدون FK هستند؛ LoyaltyTransaction.orderId نیز scalar بدون FK است. customer، order، review، wallet و loyalty مدل مالکیت هم‌فروشگاهی یکپارچه ندارند.
+7. **nullable FK semantics:** در tupleهای nullable مانند Order(shopId,branchId) یا JournalVoucher(shopId,branchId)، وجود NULL باعث می‌شود FK مرکب با MATCH SIMPLE معمولاً تطبیق parent را مطالبه نکند. این برای legacy branchless می‌تواند عمدی باشد، اما نباید به‌عنوان اثبات Shop ownership تعبیر شود.
+
+**P1 — مدل مالکیت و یکپارچگی تکمیلی**
+1. **مالکیت Shop و عضویت:** در schema فعلی `User.shops` سمت معکوس رابطهٔ یک‌به‌چند `Shop.ownerId` است، نه جدول membership و نه implicit many-to-many. هیچ مدل ShopMembership، MembershipBranchGrant یا MembershipWarehouseGrant در schema snapshot وجود ندارد. مالک Shop FK دارد، اما ACTIVE OWNER membership invariant وجود ندارد.
+2. **Catalog:** Category و UnitOfMeasure عملاً shared/global به نظر می‌رسند؛ Product و ProductVariant shopId nullable دارند ولی relation مستقیم Shop ندارند؛ MenuItem به Shop وصل است ولی nullable. باید Global template و Tenant-owned catalog از هم تفکیک شوند.
+3. **Customer identity:** Customer.shopId nullable و walletBalance/loyaltyPoints داخل همان Customer است. اگر مشتری بین چند رستوران مشترک باشد، کیف پول و امتیاز نباید بدون ledger و owner scope واحد در یک رکورد مبهم مشترک شوند.
+4. **Accounting hierarchy:** ChartOfAccount.shopId nullable و parentId ساده است؛ حساب global template و حساب tenant باید دو مفهوم روشن باشند. parent/child hierarchy نباید بدون policy از یک Shop به Shop دیگر عبور کند.
+5. **Audit:** AuditLog، DomainEvent و Rating target polymorphic دارند یا بدون tenant FK هستند؛ باید actor/tenant attribution و نگهداری append-only مشخص شود. حذف کاربر یا Shop نباید سوابق مالی/امنیتی را بی‌صدا حذف کند.
+
+#### 11.54.5 — قیود مثبت قابل حفظ و نقاط migration drift
+
+**الگوهای مثبت تأییدشده**
+- Branch دارای `@@unique([shopId,id])` است و Warehouse، Order و JournalVoucher رابطهٔ مرکب Branch دارند؛ سه migration مربوطه نیز FK مرکب هم‌نام ایجاد می‌کنند.
+- FiscalYear→FiscalPeriod و FiscalPeriod→VoucherSequence در Prisma و SQL هر دو composite same-Shop هستند.
+- ShopAccountingAccountMapping→ChartOfAccount در Prisma و migration composite است.
+- PaymentAttempt، PaymentAllocation→Payment، Refund→Payment و RefundAllocation→Refund/PaymentAllocation در Prisma composite هستند.
+- SalesReturn→Order و SalesReturnLine→SalesReturn/OrderItem با tupleهای مرکب، ارتباط return line با همان order را تقویت می‌کنند.
+- ON DELETE RESTRICT برای اسناد مالی و حساب‌های مرتبط، در بسیاری از migrationهای جدید الگوی مناسبی برای حفظ تاریخچه است.
+
+**موارد SQL قوی‌تر از Prisma**
+- Payments foundation در SQL برای FinancialAccount→ChartOfAccount، Payment→FinancialAccount، PaymentAllocation→Order، Settlement→FinancialAccount، SettlementLine→Settlement/Payment/Refund و TreasuryMovement→FinancialAccount composite same-Shop FK افزوده است؛ اما چند relation متناظر در schema همچنان با scalar ID ساده تعریف شده‌اند.
+- این تفاوت به معنی نبودن constraint در هر دیتابیسی که migration را اجرا کرده نیست؛ به معنی ناسازگاری قرارداد Prisma با قیود دستی migration و احتمال ناهماهنگی در introspection، migration بعدی و نگهداری schema است.
+- Migrationهای Branch assignment با schema فعلی هم‌راستا هستند.
+- migrationهای Sales Return و RefundAllocation نیز composite relationهای متناظر را در schema نشان می‌دهند.
+- `constraint.sql` قید overlap رزرو را تکرار می‌کند؛ باید مشخص شود در فرآیند deployment صرفاً فایل مرجع/legacy است یا جداگانه اجرا می‌شود. اجرای مجدد فایل با DROP/ADD می‌تواند خارج از migration history drift ایجاد کند.
+- constraintهای PostgreSQL مانند exclusion constraint، CHECKها، partial unique indexها و FKهای دستی ممکن است کامل در Prisma schema قابل بیان نباشند؛ باید registry جداگانه و قابل تطبیق با migration history داشته باشند.
+
+#### 11.54.6 — پیشنهاد معماری قیود هدف (نیازمند تصویب، نه تصمیم قطعی)
+
+1. **Tenant root:** هر رکورد tenant-owned با `shopId NOT NULL` باید FK مستقیم به Shop داشته باشد؛ nullable legacy باید دارای وضعیت انتقال/پاک‌سازی مشخص باشد، نه اینکه به‌عنوان حالت دائمی fail-open باقی بماند.
+2. **Composite identity:** هر parent tenant-owned که childهای tenant-owned به آن اشاره می‌کنند، `@@unique([shopId,id])` داشته باشد. child باید `shopId` را در relation tuple وارد کند. FK ساده فقط برای global identity/resourceهای واقعاً shared قابل قبول است.
+3. **Inventory:** Stock باید به Ingredient و Warehouse با `(shopId,ingredientId)` و `(shopId,warehouseId)` وصل شود؛ StockMovementLog نیز Warehouse و Ingredient و sourceWarehouse را با همان tenant bind کند. uniqueness عملیاتی مانند `(shopId,warehouseId,ingredientId)` پس از بررسی duplicateهای legacy تعیین شود.
+4. **Purchasing:** تصمیم یکی از این دو مدل لازم است: Supplier کاملاً tenant-owned با shopId اجباری، یا Global Supplier identity به‌همراه ShopSupplier profile/link. در هر دو حالت PurchaseInvoice باید shopId داشته باشد و به Supplier/ Warehouse با tuple معتبر متصل شود؛ PurchaseInvoiceItem باید همان Shop را از invoice، ingredient و warehouse حفظ کند.
+5. **Orders/restaurant floor:** Customer، Shift و Table باید به Order با same-Shop tuple متصل شوند. Reservation باید به Shop، Table و Customer متصل شود. Branch null به‌معنای «بدون انتساب شعبه» است، نه «تمام شعب»؛ دسترسی چندشعبه‌ای فقط از grant معتبر resolve شود.
+6. **Ledger:** LedgerEntry باید Shop scope را از Voucher به‌صورت DB-level به ارث ببرد و ChartOfAccount هم با همان Shop تطبیق شود. JournalVoucher.fiscalPeriod باید با `(shopId,fiscalPeriodId)` composite شود. سلسله‌مراتب ChartOfAccount یا کاملاً در همان Shop باشد یا در یک Global Template immutable با clone/link مشخص.
+7. **Payments:** composite SQLهای موجود باید در Prisma schema هم بازتاب پیدا کنند یا به‌صورت رسمی در registry قیود دستی نگهداری شوند؛ ترجیح معماری، هم‌راستایی Prisma relation و migration است. هر payment/refund/settlement/allocation/movement باید به همان Shop، Order و FinancialAccount محدود باشد.
+8. **CRM:** اگر Customer مشترک بین رستوران‌هاست، مدل پیشنهادی تفکیک Global Person/Identity از ShopCustomer، ShopWallet و ShopLoyaltyLedger است. balance نباید یک فیلد mutable جهانی برای چند tenant باشد. این تصمیم نیازمند بررسی محصول و حریم خصوصی است.
+9. **Catalog:** Shared category/unit/template باید صریحاً global و read-only/template باشند؛ دادهٔ عملیاتی menu/product/variant/recipe هر Shop باید tenant-owned و composite-bound باشد. nullable shopId بدون معنای قراردادی پذیرفته نشود.
+10. **Membership/grants:** ShopMembership با unique `(userId,shopId)`، lifecycle و tenantRole؛ Branch/Warehouse grants به membership وصل شوند. owner creation/transfer باید ownerId و ACTIVE OWNER membership را atomic نگه دارد. هیچ global warehouseIds/sections یا Manager bypass جایگزین این رابطه نباشد.
+11. **Audit and lifecycle:** AuditLog و رویدادهای مالی append-only با tenant/actor attribution؛ حذف Shop یا account مالی با RESTRICT/soft-delete و retention policy، نه cascade روی ledger/audit. Cascade فقط برای دادهٔ واقعاً وابسته و غیرتاریخی مثل childهای draft/temporary با policy صریح مجاز باشد.
+12. **Delete actions:** حفظ ON DELETE RESTRICT برای اسناد posted، پرداخت، settlement، refund، inventory evidence و audit. OrderItem→Order CASCADE، Voucher→LedgerEntry CASCADE و Customer→LoyaltyTransaction/Review CASCADE باید با lifecycle واقعی و نیاز نگهداری سوابق تطبیق داده شوند؛ حذف فیزیکی سند posted نباید از مسیر cascade ممکن باشد.
+
+#### 11.54.7 — تست‌های پذیرش اجباری قبل از migration اجرایی
+
+- [ ] دو Shop مستقل A و B با Branch، Warehouse، Ingredient، Customer، Shift، Account، Voucher، Payment و Supplier fixture واقعی PostgreSQL ساخته شوند.
+- [ ] درج/به‌روزرسانی Stock در Shop A با Warehouse یا Ingredient متعلق به B توسط composite FK رد شود.
+- [ ] انتقال Order A به Customer/Shift/Table متعلق به B در DB رد شود؛ branchId=null فقط در حالت policy-approved پذیرفته شود.
+- [ ] Reservation برای Table یا Customer متعلق به Shop دیگر رد شود و exclusion overlap همچنان فقط رزروهای متعارض را طبق scope مصوب منع کند.
+- [ ] PurchaseInvoice/Item نتواند Supplier، Warehouse یا Ingredient خارج از Shop خود را مصرف کند.
+- [ ] LedgerEntry نتواند Voucher متعلق به A را با Account متعلق به B ترکیب کند؛ Voucher نتواند FiscalPeriod متعلق به B را ارجاع دهد.
+- [ ] Payment، allocation، refund، settlement line و treasury movement با FinancialAccount/Order/Payment متعلق به B رد شوند.
+- [ ] nested create/update و connect/connectOrCreate/disconnect/deleteMany با ID متعلق به Shop دیگر، حتی در payload معتبر از نظر TypeScript، در transaction رد شوند.
+- [ ] دو درخواست همزمان برای delete/update و تغییر tenant، uniqueness، idempotency و conditional update رفتار قطعی داشته باشند.
+- [ ] Shop/Branch deletion، owner transfer، membership revoke و retention اسناد posted/audit با onDelete policy تست شوند.
+- [ ] داده‌های legacy با shopId یا parent نامشخص ابتدا inventory و quarantine شوند؛ هیچ backfill خودکار از روی حدس، first-Shop یا شناسهٔ تنها انجام نشود.
+- [ ] schema diff و migration replay از دیتابیس خالی، سپس upgrade از snapshot legacy، و تطبیق constraint registry با `pg_constraint`/`pg_indexes` در محیط آزمایش اجرا شود.
+- [ ] تست‌ها PostgreSQL واقعی را به کار ببرند؛ mock transaction به‌تنهایی برای اثبات FK و isolation کافی نیست.
+
+#### 11.54.8 — تصمیم‌های باز محصول/داده
+
+- Supplier: Global identity یا tenant-owned supplier؟
+- Customer: مشتری مستقل هر Shop، یا هویت سراسری با پروفایل/کیف پول/امتیاز مستقل هر Shop؟
+- Catalog: Category/UnitOfMeasure/محصولات پایه global هستند یا tenant-owned؟ چه چیزی قابل clone است؟
+- Branchless records: رفتار Order، JournalVoucher، Warehouse و Shift بدون Branch دقیقاً چیست؟
+- PurchaseInvoice: آیا سند legacy باید tenant key backfill داشته باشد و invoice number در سطح Shop unique شود؟
+- ChartOfAccount: global template، حساب tenant، یا هر دو با lifecycle مستقل؟
+- Audit/DomainEvent: چه رویدادهایی global و چه رویدادهایی tenant-scoped هستند و retention آن‌ها چیست؟
+- حذف Shop و انتقال مالکیت: archive/soft-delete، retention مالی و owner membership چگونه enforce می‌شود؟
+
+#### 11.54.9 — چک‌لیست مرحله
+
+- [x] Schema اصلی و مدل‌های tenant-sensitive بررسی شدند.
+- [x] هر 24 migration موجود در snapshot شناسایی و قیود FK/composite مهم بررسی شدند.
+- [x] `constraint.sql` با migration مربوط به reservation overlap مقایسه شد.
+- [x] روابط مثبت Branch/Warehouse، FiscalYear/Period، Payments subset، RefundAllocation و SalesReturn شناسایی شدند.
+- [x] تفاوت schema-level و SQL-only constraints در Payments ثبت شد.
+- [x] نبود مستقیم Shop FK برای Warehouse/Ingredient و نبود tenant FKهای کلیدی Stock ثبت شد.
+- [x] ابهام Supplier، PurchaseInvoice، Customer/Loyalty، Reservation/Table، LedgerEntry و مالکیت Shop ثبت شد.
+- [ ] تعیین تکلیف تصمیم‌های باز Global vs Tenant توسط مالک محصول.
+- [ ] ساخت registry machine-readable از همه relationها و SQL-only constraints.
+- [ ] schema/migration diff کامل و تأیید PostgreSQL دو-Shop.
+- [ ] AST/nested-write inventory و تطبیق callsiteها با relation matrix.
+- [ ] طراحی و تصویب migration plan برای backfill/quarantine داده‌های legacy.
+
+#### 11.54.10 — جمع‌بندی و گام بعدی
+
+**نتیجه:** schema فعلی چند الگوی صحیح composite same-Shop دارد، اما پوشش آن یکنواخت نیست. Branch/Warehouse، FiscalYear/Period، بعضی رابطه‌های Payments، RefundAllocation و SalesReturn نقاط مثبت‌اند. در مقابل، Inventory، Purchasing، Ledger، Order/Reservation و CRM هنوز رابطه‌های ID-only یا tenant keyهای nullable/بدون FK دارند. بخشی از تضمین‌های پرداخت فقط در SQL migration وجود دارد و در Prisma relationها منعکس نشده است. در این وضعیت نمی‌توان tenant isolation را صرفاً با وجود shopId در مدل‌ها تأیید کرد.
+
+**گام بعدی پیشنهادی: 11.55 — Tenant relation remediation blueprint & legacy data migration plan**؛ ساخت registry واحد از relationها، اولویت‌بندی P0ها، تعیین سیاست Global/Tenant، طراحی backfill و quarantine، و تهیهٔ migration sequence بدون اجرای آن. پس از آن باید دو-Shop PostgreSQL acceptance tests و تأیید تصمیم‌های مالک محصول انجام شود.
+
+**محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، router، service، worker، test، seed یا UI تغییر نکرده است. Phase 00 باز می‌ماند؛ PR همچنان Draft است و بدون اجازهٔ صریح کاربر merge نمی‌شود.
