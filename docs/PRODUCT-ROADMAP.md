@@ -5981,3 +5981,114 @@ OPEN → EVIDENCE_PENDING → EVIDENCE_ACCEPTED → OWNER_DECISION_PENDING → D
 **گام بعدی 11.65:** P0 evidence readiness checkpoint & blocker register — بررسی وجود واقعی بستهٔ شواهد و کامل‌بودن manifest/query registry، ثبت blockerهای باقی‌مانده با owner و اقدام لازم؛ در صورت نبود evidence، حفظ gateهای BLOCKED و عدم تکرار مستندات قبلی.
 
 **محدودهٔ تغییر 11.64:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+### 11.65 — P0 evidence readiness checkpoint & blocker register
+
+**هدف:** اجرای یک checkpoint صریح روی قرارداد evidence intake مرحلهٔ 11.63 و ماتریس review مرحلهٔ 11.64؛ مشخص‌کردن اینکه چه چیزی واقعاً تحویل شده، چه چیزی صرفاً template/runbook است، و برای بازشدن هر gate چه اقدام و نقشی لازم است. این مرحله evidence جدید تولید نمی‌کند و نبود artifact را به‌عنوان نتیجهٔ موفق تلقی نمی‌کند.
+
+**وضعیت checkpoint:** BLOCKED — NO LIVE EVIDENCE PACKAGE RECEIVED
+
+**مبنای بررسی:**
+- آخرین commit بررسی‌شده پیش از این checkpoint: 7c1185a9cda7d11cee105970b2ef19b8371c4fe6.
+- CI شمارهٔ 527 برای همین SHA با conclusion موفق پایان یافته است؛ این فقط اجرای workflow روی commit را اثبات می‌کند و مدرک اتصال به محیط دیتابیس واقعی نیست.
+- PR شمارهٔ 1 در زمان این بررسی open، Draft و unmerged است.
+- در اطلاعات در دسترس این مرحله، هیچ فایل evidence package، run manifest واقعی، checksum manifest، catalog export، migration history زنده، reconciliation report یا owner decision امضاشده‌ای تحویل نشده است.
+- نتیجهٔ این بررسی «artifact در ورودی‌های فعلی دریافت نشده» است؛ نه اینکه در محیط مقصد هیچ constraint، migration یا داده‌ای وجود ندارد.
+
+#### 11.65.1 — تفکیک Deliverable از Template
+
+| Deliverable | وضعیت واقعی در checkpoint | معنای وضعیت |
+|---|---|---|
+| 11.59 query contract و registry | READY — SOURCE DOCUMENTATION | تعریف queryها موجود است؛ اجرای query اثبات نشده |
+| 11.60 source schema/catalog matrix | READY — SOURCE REVIEW | مقایسهٔ source انجام شده؛ catalog زنده هنوز نامعلوم است |
+| 11.61 live capture runbook | READY — NOT EXECUTED | روش capture تعریف شده؛ snapshot واقعی ارائه نشده |
+| 11.62 remediation decision gate | READY — OWNER DECISIONS OPEN | گزینه‌ها و gateها مستندند؛ ADRها امضا نشده‌اند |
+| 11.63 evidence intake package contract | READY — NO PACKAGE RECEIVED | ساختار و کنترل‌های پذیرش تعریف شده؛ فایل‌های واقعی دریافت نشده‌اند |
+| 11.64 review matrix and closure criteria | READY — NO LIVE FINDINGS CLOSED | معیار review موجود است؛ finding زنده هنوز تأیید یا بسته نشده |
+| 00-run-manifest.json واقعی | NOT RECEIVED | هویت run/snapshot قابل تأیید نیست |
+| 01-query-registry.json واقعی | NOT RECEIVED | وضعیت اجرای هر query اثبات نشده است |
+| 02 تا 06 catalog artifacts واقعی | NOT RECEIVED | constraint، FK، index و extension زنده UNKNOWN هستند |
+| 06-migration-history-redacted.json واقعی | NOT RECEIVED | تاریخچهٔ migration محیط مقصد UNKNOWN است |
+| 07-source-migration-manifest.json با hashهای run | NOT RECEIVED | تطبیق source/live در این run انجام نشده |
+| 08-reconciliation-report.json واقعی | NOT RECEIVED | هیچ نتیجهٔ reconciliation پذیرفته‌شده‌ای موجود نیست |
+| 09-artifact-checksums.txt واقعی | NOT RECEIVED | integrity بستهٔ تحویلی قابل بررسی نیست |
+| 10-owner-decisions.json امضاشده | NOT RECEIVED | تصمیم دامنه و approval رسمی موجود نیست |
+| 11-review-log.md واقعی | NOT RECEIVED | زنجیرهٔ review و پذیرش artifact ثبت نشده است |
+
+**قاعده:** وجود نام یک فایل در template، چک‌لیست یا مستندات به معنای تحویل آن فایل نیست. هیچ سطر NOT RECEIVED به zero، clean، pass یا NOT_APPLICABLE تبدیل نمی‌شود.
+
+#### 11.65.2 — Blocker Register
+
+| Blocker ID | موضوع | وضعیت / اثر | نقش لازم برای رفع | اقدام لازم برای خروج از blocker |
+|---|---|---|---|---|
+| P0-BLK-001 | snapshot و محیط هدف مشخص نیست | BLOCKED؛ تمام ادعاهای live نامعلوم | Data Owner + DB/Platform Owner | معرفی محیط و snapshot ایزوله/سازگار، تعیین scope، زمان، PostgreSQL version و مجوز read-only |
+| P0-BLK-002 | read-only access و provenance تأیید نشده | BLOCKED؛ صحت و مجازبودن capture قابل اثبات نیست | Data Owner + Security Reviewer | تأیید نقش فقط‌خواندنی، privilege scope، operator alias، approval reference و retention |
+| P0-BLK-003 | query bundle اجرا نشده/خروجی تحویل نشده | BLOCKED؛ هیچ affected_count قابل ثبت نیست | DB/Platform Owner | اجرای queryهای لازم از registry نسخه‌دار 11.59/11.61 روی snapshot مصوب و ثبت status جداگانه برای هر query |
+| P0-BLK-004 | catalog constraints/FK/index/extensions دریافت نشده | BLOCKED؛ اعتبار و definition قیود live نامعلوم | DB/Platform Owner | تحویل CAT-001 تا CAT-006 با ordered columns، actions، validation و index valid/ready |
+| P0-BLK-005 | migration history و checksum تطبیق نشده | BLOCKED؛ اختلاف source/live و state migrationها نامعلوم | DB/Platform Owner + Release Reviewer | تحویل MIG-001/002/003 و reconciliation دقیق تمام migrationهای source با محیط مقصد |
+| P0-BLK-006 | source/live reconciliation انجام نشده | BLOCKED؛ وضعیت واقعی شش حوزه تعیین نشده | DB Reviewer + Domain Owners | اجرای CMP-001 و ثبت هر اختلاف به‌صورت finding مستقل با artifact refs |
+| P0-BLK-007 | ownerهای دامنه و ADR sign-off موجود نیست | BLOCKED؛ سیاست‌های مالکیت داده حل‌نشده‌اند | Product/Domain Owners، Finance، Purchasing، Inventory، Orders، Reservation | تعیین نام/سمت تصمیم‌گیر، انتخاب گزینه، دلیل، exception، scope و approval timestamp/reference |
+| P0-BLK-008 | review امنیت و integrity بسته انجام نشده | BLOCKED؛ پذیرش evidence مجاز نیست | Security Reviewer + Evidence Reviewer | بررسی hash، redaction، دسترسی، کامل‌بودن scope، عدم وجود secret/PII و ثبت review log |
+| P0-BLK-009 | closure evidence حوزه‌ها وجود ندارد | BLOCKED؛ شش ADR قابل بستن نیستند | هر Domain Owner + DB/Security Reviewer | تکمیل معیارهای اختصاصی 11.64.4 و ثبت evidence نهایی، آزمون‌ها و exceptionهای مصوب |
+
+**اولویت رفع:** ابتدا BLK-001 و BLK-002؛ بدون محیط/مجوز معتبر، اجرای query مجاز نیست. سپس BLK-003 تا BLK-005؛ بعد reconciliation و تصمیم ownerها در BLK-006/007؛ در نهایت review و closure در BLK-008/009. این ترتیب مانع اجرای زودهنگام migration یا backfill بر پایهٔ دادهٔ نامطمئن می‌شود.
+
+#### 11.65.3 — شش Domain Gate در لحظهٔ checkpoint
+
+| حوزه | ADR | وضعیت evidence | وضعیت owner decision | Gate فعلی |
+|---|---|---|---|---|
+| Stock | ADR-P0-STK-001 | NOT RECEIVED | PENDING | BLOCKED |
+| LedgerEntry | ADR-P0-LED-001 | NOT RECEIVED | PENDING | BLOCKED |
+| PurchaseInvoice | ADR-P0-INV-001 | NOT RECEIVED | PENDING | BLOCKED |
+| Order | ADR-P0-ORD-001 | NOT RECEIVED | PENDING | BLOCKED |
+| Reservation | ADR-P0-RES-001 | NOT RECEIVED؛ RES-002 prerequisite نیز باز | PENDING | BLOCKED |
+| Payments | ADR-P0-PAY-001 | NOT RECEIVED | PENDING | BLOCKED |
+
+هیچ affected_count، تعداد orphan، تعداد cross-Shop row، تعداد constraint نامعتبر یا migration drift برای محیط زنده ثبت نمی‌شود؛ مقدار همهٔ این موارد UNKNOWN است تا query موفق با scope کامل و artifact پذیرفته‌شده در دسترس باشد.
+
+#### 11.65.4 — حداقل شرایط پذیرش بستهٔ ورودی
+
+بستهٔ تحویلی فقط در صورت عبور از تمام کنترل‌های زیر وارد EVIDENCE_ACCEPTED می‌شود:
+
+1. **Identity:** snapshot ID، محیط با alias غیرحساس، زمان UTC، نسخه PostgreSQL و source commit مشخص باشد.
+2. **Authorization:** نقش read-only، مجوز، operator alias و scope ثبت شده باشد؛ credential یا secret در artifactها نباشد.
+3. **Coverage:** query registry تمام queryهای موردنیاز، prerequisiteها، status و محدودیت‌ها را پوشش دهد؛ هیچ failure به zero تبدیل نشده باشد.
+4. **Integrity:** checksum هر artifact با manifest تطبیق کند و فایل ناقص/تغییریافته رد شود.
+5. **Semantics:** ترتیب ستون‌های FK، referenced tuple، delete/update action، validation state، index definition و migration checksum بررسی شود؛ صرف تطبیق نام کافی نیست.
+6. **Privacy:** خروجی‌ها حداقل‌سازی و redacted باشند؛ raw PII، token، secret یا دادهٔ مالی غیرضروری وارد PR/issue نشود.
+7. **Independent review:** reviewer مستقل نتیجهٔ identity، access، integrity، coverage و semantic review را ثبت کند.
+8. **Decision traceability:** هر finding به artifact/query و هر ADR به findingها، owner و approval مستند متصل باشد.
+
+اگر هر یک از این کنترل‌ها رد یا نامعلوم باشد، وضعیت بسته EVIDENCE_PENDING یا BLOCKED باقی می‌ماند و علت با شناسهٔ blocker ثبت می‌شود.
+
+#### 11.65.5 — پروتکل اقدام بعدی بدون دسترسی ناخواسته
+
+- Data Owner محیط و snapshot مناسب را معرفی و مجوز read-only را از مسیر سازمانی خود تأیید می‌کند.
+- DB/Platform Owner query bundle را فقط روی snapshot مصوب و در محدودهٔ مجاز اجرا می‌کند؛ اتصال مستقیم یا تغییر production در این مرحله جزو کار نیست.
+- خروجی‌ها با ساختار 11.63 و redaction profile مصوب بسته‌بندی می‌شوند.
+- Evidence Reviewer manifest، checksum، coverage و semantic integrity را بررسی می‌کند.
+- Domain Ownerها بر اساس findingهای واقعی ADRهای شش‌گانه را تصمیم‌گیری می‌کنند.
+- فقط پس از تکمیل design review، owner approval و security/DB approval، gate می‌تواند به APPROVED_FOR_IMPLEMENTATION برسد.
+- حتی پس از آن نیز هیچ کد، schema، migration یا داده‌ای بدون مجوز صریح کاربر تغییر نمی‌کند.
+
+**مسیر جایگزین در صورت عدم امکان snapshot:** blockerها باز می‌مانند. مستندات source-level می‌توانند برای تحلیل طراحی ادامه یابند، اما هیچ نتیجهٔ live، backfill plan قطعی یا migration readiness ادعا نمی‌شود.
+
+#### 11.65.6 — Definition of Done و نتیجه
+
+- [x] وضعیت templateها از artifact واقعی تفکیک شد.
+- [x] نبود evidence package واقعی در ورودی‌های این checkpoint صریح ثبت شد.
+- [x] 9 blocker با اثر، نقش لازم و اقدام خروج تعریف شد.
+- [x] وضعیت شش ADR و gateها ثبت شد.
+- [x] شرایط پذیرش evidence و ترتیب رفع blockerها تعیین شد.
+- [x] مسیر ایمن در صورت نبود snapshot مشخص شد.
+- [ ] snapshot و مجوز read-only واقعی دریافت شود.
+- [ ] evidence package واقعی تحویل و پذیرفته شود.
+- [ ] queryها و reconciliation با provenance کامل اجرا شوند.
+- [ ] owner decisions و reviewهای مستقل تکمیل شوند.
+- [ ] closure criteria هر حوزه با evidence واقعی پاس شود.
+
+**نتیجهٔ 11.65:** checkpoint مستند شد؛ readiness برای اجرای live هنوز BLOCKED است. این مرحله هیچ defect زنده‌ای را تأیید یا رد نکرده و هیچ ADR را نبسته است. اقدام بعدی به دریافت ورودی واقعی و مجاز از Data/DB Owner وابسته است.
+
+**گام بعدی 11.66:** P0 evidence package validation & reconciliation execution — فقط پس از دریافت artifactهای واقعی، اعتبارسنجی manifest/checksum/coverage و سپس reconciliation؛ اگر artifact هنوز موجود نباشد، به‌جای تکرار مستندات، blocker register به‌روزرسانی و مسیر دریافت evidence پیگیری شود.
+
+**محدودهٔ تغییر 11.65:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
