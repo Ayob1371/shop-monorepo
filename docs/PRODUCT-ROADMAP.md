@@ -6092,3 +6092,138 @@ OPEN → EVIDENCE_PENDING → EVIDENCE_ACCEPTED → OWNER_DECISION_PENDING → D
 **گام بعدی 11.66:** P0 evidence package validation & reconciliation execution — فقط پس از دریافت artifactهای واقعی، اعتبارسنجی manifest/checksum/coverage و سپس reconciliation؛ اگر artifact هنوز موجود نباشد، به‌جای تکرار مستندات، blocker register به‌روزرسانی و مسیر دریافت evidence پیگیری شود.
 
 **محدودهٔ تغییر 11.65:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
+
+
+### 11.66 — P0 evidence package validation & reconciliation execution
+
+**هدف:** اجرای مرحلهٔ پذیرش فنی بستهٔ evidence تعریف‌شده در 11.63، با معیارهای 11.64 و blocker register مرحلهٔ 11.65؛ بدون بازنویسی قراردادهای قبلی و بدون تبدیل نبود فایل به نتیجهٔ صفر.
+
+**وضعیت اجرا:** VALIDATION PROCEDURE READY / EXECUTION BLOCKED — NO PACKAGE RECEIVED
+
+**Checkpoint ورودی:**
+- آخرین head بررسی‌شده پیش از این مرحله: `ba927fb5d62592bc7d042340ecdbf789c2cc28fa`.
+- CI شمارهٔ 528 برای همین SHA با conclusion موفق ثبت شده است؛ این فقط نتیجهٔ workflow همان commit است و evidence دیتابیس یا migration history محیط مقصد محسوب نمی‌شود.
+- PR شمارهٔ 1 همچنان open، Draft و unmerged است.
+- در ورودی‌های در دسترس این مرحله، هیچ بستهٔ واقعی شامل manifest، query results، catalog export، migration history، checksums، reconciliation report یا owner decisions امضاشده دریافت نشده است.
+- بنابراین هیچ artifact واقعی برای hash verification، schema validation، semantic review یا source/live reconciliation قابل اجرا نیست. وضعیت فعلی به معنی «دریافت‌نشدن بسته در ورودی این مرحله» است، نه نبود constraint یا migration در دیتابیس مقصد.
+
+#### 11.66.1 — Intake inventory و وضعیت فایل‌ها
+
+| Artifact مورد انتظار | وضعیت فعلی | اعتبارسنجی قابل انجام |
+|---|---|---|
+| `00-run-manifest.json` | NOT_RECEIVED | NOT_RUN |
+| `01-query-registry.json` | NOT_RECEIVED | NOT_RUN |
+| `02-catalog-constraints.json` | NOT_RECEIVED | NOT_RUN |
+| `03-catalog-fk-columns.json` | NOT_RECEIVED | NOT_RUN |
+| `04-catalog-indexes.json` | NOT_RECEIVED | NOT_RUN |
+| `05-catalog-extensions.json` | NOT_RECEIVED | NOT_RUN |
+| `06-migration-history-redacted.json` | NOT_RECEIVED | NOT_RUN |
+| `07-source-migration-manifest.json` | NOT_RECEIVED | NOT_RUN |
+| `08-reconciliation-report.json` | NOT_RECEIVED | NOT_RUN |
+| `09-artifact-checksums.txt` | NOT_RECEIVED | NOT_RUN |
+| `10-owner-decisions.json` | NOT_RECEIVED | NOT_RUN |
+| `11-review-log.md` | NOT_RECEIVED | NOT_RUN |
+
+این inventory صرفاً وضعیت ورودی فعلی را ثبت می‌کند. فایل غایب، فایل خالی یا query اجرا‌نشده هرگز به معنای صفر ردیف، نبود مشکل یا موفقیت بررسی نیست. وضعیت NOT_RUN نیز با FAILED یا SUCCESS یکسان نیست.
+
+#### 11.66.2 — ترتیب validation
+
+| مرحله | کنترل | معیار عبور | نتیجهٔ فعلی |
+|---|---|---|---|
+| A | Intake و inventory | فهرست کامل artifactها، نسخه و اندازهٔ هر فایل | BLOCKED — package absent |
+| B | Manifest و هویت snapshot/source | schema معتبر، snapshot identity، زمان UTC، PostgreSQL version، source commit و schema/migration SHAهای قابل تطبیق | NOT_RUN |
+| C | Presence، size و format | همهٔ فایل‌های لازم موجود، قابل‌خواندن و مطابق format مورد انتظار | NOT_RUN |
+| D | Checksum integrity | hash هر artifact با manifest/checksum list برابر باشد؛ فایل checksum از hash کردن خودش مستثنا باشد و این قاعده صریح ثبت شود | NOT_RUN |
+| E | Query registry و coverage | همهٔ queryهای لازم، prerequisiteها، status، نسخه و محدودیت‌ها ثبت شده باشند | NOT_RUN |
+| F | Catalog semantic validation | تعریف واقعی constraintها، ترتیب ستون‌ها، actions، validation state، index validity و extension/operator class بررسی شود | NOT_RUN |
+| G | Migration history reconciliation | source migration set و checksumها با وضعیت ثبت‌شدهٔ محیط مقصد تطبیق داده شوند | NOT_RUN |
+| H | Security و redaction | provenance مجاز، read-only، نبود secret/PII خام و حداقل‌سازی داده | NOT_RUN |
+| I | Source/live reconciliation | خروجی‌های پذیرفته‌شده با ماتریس 11.60 و finding contract مرحلهٔ 11.64 تطبیق داده شوند | NOT_RUN |
+| J | Independent review و gate | owner decision، reviewer مستقل، approvalها و نتیجهٔ هر domain gate ثبت شود | BLOCKED |
+
+**قاعدهٔ checksum:** فایل `09-artifact-checksums.txt` خود را شامل checksum خودش نمی‌کند؛ مگر اینکه یک روش مستقل و صریح برای checksum-of-checksum تعریف و در manifest ثبت شده باشد. hash معتبر به‌تنهایی اصالت، مجوز، coverage یا صحت معنایی محتوا را اثبات نمی‌کند.
+
+#### 11.66.3 — قرارداد وضعیت query و قواعد coverage
+
+statusهای مجاز برای هر query:
+`SUCCESS`، `FAILED`، `TIMED_OUT`، `PERMISSION_DENIED`، `NOT_RUN` و `BLOCKED`.
+
+برای هر اجرا باید query ID و version/hash، run ID، status، زمان، scope، محدودیت‌ها و artifact نتیجه ثبت شود. فقط `SUCCESS` با scope کامل و خروجی قابل‌اعتبارسنجی می‌تواند مقدار count تولید کند.
+
+- `FAILED`، `TIMED_OUT`، `PERMISSION_DENIED`، `NOT_RUN` و `BLOCKED` هرگز `affected_count = 0` تولید نمی‌کنند.
+- اگر query prerequisite اجرا نشده باشد، query وابسته باید BLOCKED بماند.
+- نبود یک query یا ناقص‌بودن scope، coverage را ناقص می‌کند؛ نتیجهٔ صفر یا clean مجاز نیست.
+- برای هر query موفق نیز count باید با تعریف دقیق population، filter و scope همراه باشد؛ نمونه‌های شناسه‌دار فقط به‌صورت redacted و با دسترسی مجاز ارائه شوند.
+
+#### 11.66.4 — کنترل‌های معنایی catalog
+
+اعتبارسنجی catalog صرفاً با نام constraint انجام نمی‌شود. حداقل این موارد باید بررسی شوند:
+
+1. FK: ترتیب ستون‌های child و referenced tuple، schema/table/column، unique target، ON DELETE و ON UPDATE، deferrability و `convalidated`.
+2. Index: تعریف و ترتیب ستون‌ها، uniqueness، predicate، expression، access method و وضعیت `indisvalid` و `indisready`.
+3. Extension: نام و نسخهٔ extension و operator class/opfamily مورد استفاده در قیود، به‌ویژه prerequisiteهای Reservation.
+4. تشخیص تفاوت میان source-only، live-only، duplicate semantic FK، تعریف متفاوت و constraint موجود اما NOT VALID.
+5. هر تفاوت باید به artifact و query ID و finding مستقل متصل شود؛ تطبیق اسمی به‌تنهایی closure نیست.
+
+#### 11.66.5 — کنترل migration history
+
+- فهرست source باید دقیقاً با 24 migration directory موجود در source همان run تطبیق داده شود؛ manifest باید نام و checksum هر migration را ثبت کند.
+- وضعیت‌های جدول `_prisma_migrations`، از جمله finished، rolled back و failed، جداگانه بررسی شوند.
+- تطبیق بر اساس migration name به‌تنهایی کافی نیست؛ checksum، ترتیب، source commit و وضعیت اجرا باید بررسی شوند.
+- source manifest مرحلهٔ 11.60 یک مرجع source-level است؛ جایگزین خروجی زندهٔ محیط مقصد نیست.
+- migration مفقود، checksum متفاوت، اجرای نامعلوم یا history ناقص باید finding/blocker بسازد؛ هیچ migration خودکار repair، resolve یا اجرا نمی‌شود.
+
+#### 11.66.6 — نگاشت reconciliation به حوزه‌ها
+
+| حوزه | Queryهای دامنه | کنترل‌های مشترک | ADR / شرط تصمیم |
+|---|---|---|---|
+| Stock | TEN-P0-STK-001 | CAT-003/004/005، CMP-001، MIG در صورت ارتباط | ADR-P0-STK-001؛ تطبیق tupleهای Ingredient/Warehouse، duplicate/orphan و وضعیت FK/index |
+| LedgerEntry | TEN-P0-LED-001 | CAT-003/004/005، MIG-001/002/003، CMP-001 | ADR-P0-LED-001؛ توافق Shop والد Voucher و Account، null/conflict و حفظ immutability |
+| PurchaseInvoice | TEN-P0-INV-001 | CAT-003/004/005، MIG-001/002/003، CMP-001 | ADR-P0-INV-001؛ مالکیت Supplier، توافق Warehouse و حفظ سیاست unique شماره فاکتور |
+| Order | TEN-P0-ORD-001 و TEN-P0-ORD-002 | CAT-003/004/005، MIG-003، CMP-001 | ADR-P0-ORD-001؛ null semantics، Customer/Shift ownership و سیاست branchless |
+| Reservation | TEN-P0-RES-001؛ TEN-P0-RES-002 فقط پس از رفع prerequisite | CAT-003/004/005/006، CMP-001 | ADR-P0-RES-001؛ Table/Area ownership، extension/operator class و exclusion/index semantics |
+| Payments | TEN-P0-PAY-001 | CAT-003/004/005، MIG-001/002/003، CMP-001 | ADR-P0-PAY-001؛ parity بین SQL، Prisma و live و جلوگیری از duplicate semantic FK |
+
+Reconciliation فقط پس از پذیرش هویت، مجوز، integrity، coverage و semantic validity بسته آغاز می‌شود. هر finding باید حداقل شامل finding_id، domain، query_ids، artifact_refs، run_id، classification، severity و مبنای آن، affected_count در صورت مجازبودن، scope_complete، owner/reviewer، ADR، gate_status و closure evidence باشد.
+
+#### 11.66.7 — نتیجه‌های مجاز validation
+
+- `REJECTED_INTEGRITY`: hash mismatch، artifact دستکاری‌شده یا ناسازگاری integrity؛ بسته قرنطینه و برای پذیرش استفاده نمی‌شود.
+- `BLOCKED_INCOMPLETE`: فایل/manifest/query/prerequisite/scope/approval لازم غایب یا نامعلوم است.
+- `ACCEPTED_FOR_REVIEW`: کنترل‌های intake، identity، access، integrity، coverage و semantic اولیه پاس شده‌اند؛ این وضعیت به معنی reconciliation یا approval implementation نیست.
+- `RECONCILIATION_COMPLETE`: تمام reconciliationهای موردنیاز با evidence معتبر انجام شده و findings ثبت شده‌اند؛ هنوز owner decision و closure مستقل ممکن است باز باشد.
+- `DOMAIN_GATE_APPROVED`: فقط برای حوزه‌ای که evidence، owner decision/ADR، DB/Security review و معیارهای gate آن کامل شده باشد.
+
+**نتیجهٔ فعلی:** `BLOCKED_INCOMPLETE` — هیچ package واقعی برای بررسی دریافت نشده است. هیچ checksum تأیید نشده، هیچ query نتیجهٔ تازه‌ای نداده، هیچ source/live reconciliation اجرا نشده و هیچ finding زنده‌ای ایجاد یا بسته نشده است.
+
+#### 11.66.8 — قواعد ایمنی و رد پذیرش
+
+- manifest فاقد snapshot identity یا source SHA قابل‌تطبیق: BLOCKED.
+- checksum mismatch: REJECTED_INTEGRITY و قرنطینه؛ فایل جایگزین باید با run ID جدید ارائه شود.
+- query failure یا scope ناقص: UNKNOWN/BLOCKED، نه zero.
+- خروجی حاوی secret یا PII خام: رد/قرنطینه تا redaction مجاز و بازتولید امن.
+- checksum صحیح بدون provenance، coverage یا semantic review: برای پذیرش کافی نیست.
+- هیچ دسترسی مستقیم به production، دریافت credential/secret، تغییر داده، اجرای migration، backfill یا repair در این مرحله مجاز نیست.
+- هیچ gate یا ADR به‌صورت خودکار و بر اساس نبود finding بسته نمی‌شود.
+
+#### 11.66.9 — حداقل handoff لازم برای اجرای واقعی
+
+برای ادامهٔ اجرای validation، Data Owner و DB/Platform Owner باید یک بستهٔ redacted از snapshot ایزوله و مصوب، با مجوز read-only و provenance قابل‌تأیید، طبق 12 فایل فهرست‌شده در 11.66.1 تحویل دهند. بسته باید source commit و migration manifest همان run، query registry کامل، checksumها، محدودیت‌های scope و owner decisionهای مربوط را همراه داشته باشد. credential، connection string، token، secret یا dump حاوی PII خام درخواست یا در PR ثبت نمی‌شود.
+
+#### 11.66.10 — Definition of Done و گام بعد
+
+- [x] وضعیت واقعی ورودی بررسی و نبود package در این مرحله ثبت شد.
+- [x] inventory دوازده artifact و وضعیت validation هرکدام ثبت شد.
+- [x] مراحل A تا J و معیارهای عبور تعریف شدند.
+- [x] statusهای query و قواعد منع تبدیل failure به zero روشن شدند.
+- [x] کنترل semantic catalog، migration history و source/live mapping تعریف شد.
+- [x] نتیجهٔ فعلی به‌درستی BLOCKED_INCOMPLETE ثبت شد؛ هیچ اجرای ساختگی ادعا نشد.
+- [ ] بستهٔ واقعی و مجاز دریافت شود.
+- [ ] identity، access، integrity، coverage و semantic validation پاس شود.
+- [ ] reconciliation واقعی و findingهای مستند ایجاد شوند.
+- [ ] owner/ADR و review مستقل برای هر حوزه تکمیل شود.
+- [ ] domain gateها با evidence نهایی تعیین تکلیف شوند.
+
+**گام بعدی 11.67:** P0 findings triage & ADR decision preparation — پس از پذیرش بسته و ثبت findingهای واقعی؛ اگر بسته هنوز تحویل نشده باشد، فقط وضعیت blockerهای 11.65 به‌روزرسانی می‌شود و هیچ finding یا تصمیم فرضی ساخته نخواهد شد.
+
+**محدودهٔ تغییر 11.66:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نمی‌کند. PR شمارهٔ 1 باید Draft و unmerged باقی بماند.
