@@ -4110,3 +4110,190 @@ Nested create/update فقط وقتی امن است که Parent قبلاً Tenant
 **گام بعدی پیشنهادی: 11.56 — Tenant relation registry & read-only legacy diagnostics specification**؛ تکمیل فهرست relationهای تمام مدل‌ها، تعریف queryهای تشخیصی بدون تغییر داده، معیارهای شمارش orphan/duplicate/cross-Shop و قالب گزارش قبل از migration. پس از آن می‌توان تصمیم‌های مالک محصول را روی شواهد واقعی اعمال کرد.
 
 **محدودهٔ commit:** فقط `docs/PRODUCT-ROADMAP.md` تغییر می‌کند. هیچ schema، migration، backfill، router، service، worker، test، seed یا UI تغییر نکرده است. Phase 00 باز می‌ماند؛ PR همچنان Draft است و بدون اجازهٔ صریح کاربر merge نمی‌شود.
+
+
+## 11.56 — Tenant relation registry & read-only legacy diagnostics specification
+
+**مبنای بررسی:** شاخه `docs/accounting-phase-1-audit` در commit `6f35381ccadaeb470cd191d6c53d467971d3239c`. فایل `packages/database/prisma/schema.prisma` با blob SHA `92095b24798f6bc15e6ca51f8b305462df602a66` خوانده شد: 61 مدل، 26 enum و 88 خط دارای `@relation`. در tree این snapshot، 23 فایل `migration.sql` و فایل ریشه `constraint.sql` دیده شد. شش migration مرتبط با payments، sales returns و Branch assignment به‌صورت مستقیم بازبینی شدند؛ بازبینی line-by-line تمام 23 migration و تمام constraintهای تاریخی هنوز تکمیل نشده است. دیتابیس زنده یا snapshot قابل اتصال در دسترس نبود؛ بنابراین هیچ diagnostic query اجرا نشده و هیچ count واقعی از orphan/duplicate ادعا نمی‌شود.
+
+### 11.56.1 — قرارداد registry
+
+Registry مرجع واحد برای هر رابطهٔ FK و هر قید مستقل است. هر ردیف باید این ستون‌ها را داشته باشد:
+
+| ستون | معنی |
+|---|---|
+| `registry_id` | شناسهٔ پایدار مانند `REL-Stock-Ingredient` یا `SQL-Reservation-Overlap` |
+| `source_model`, `source_fields` | مدل و tuple ستون‌های فرزند |
+| `target_model`, `target_fields` | مدل و tuple ستون‌های مرجع |
+| `relation_name` | نام صریح Prisma relation در self/multiple relation |
+| `ownership_class` | TENANT / GLOBAL / PLATFORM / POLYMORPHIC / TRANSITIONAL_UNRESOLVED |
+| `tenant_key` | معمولاً `shopId`؛ یا NONE/DERIVED/UNRESOLVED |
+| `prisma_state` | MODELED / PARTIAL / ABSENT |
+| `database_state` | FK / UNIQUE / CHECK / EXCLUDE / INDEX / NONE / NOT_VERIFIED |
+| `migration_source` | مسیر migration و نام constraint/index واقعی |
+| `nullable_policy` | REQUIRED / OPTIONAL_WITH_DOMAIN_RULE / LEGACY_ONLY / UNKNOWN |
+| `delete_update_policy` | رفتار واقعی onDelete/onUpdate، نه فرض مطلوب |
+| `enforcement_layer` | DB_AND_PRISMA / DB_ONLY / PRISMA_ONLY / SERVICE_ONLY / NONE / UNKNOWN |
+| `legacy_evidence` | VERIFIED / AMBIGUOUS / ORPHAN / GLOBAL_CANDIDATE / UNASSIGNED |
+| `remediation`, `rollout_phase` | اقدام و مرحلهٔ امن اصلاح |
+| `test_ids`, `owner_decision` | آزمون و تصمیم باز مالک محصول |
+
+قالب تبادلی پیشنهادی برای خروجی بعدی CSV/JSON است؛ این بخش قرارداد داده را تعریف می‌کند، نه فایل جدید یا registry اجرایی. هر relation field باید یک ردیف مستقل داشته باشد؛ یک FK مرکب فقط یک ردیف با tuple مرتب‌شده است. یک constraint ممکن است هم‌زمان چند ردیف relation را پوشش دهد و باید با شناسهٔ constraint مشترک پیوند بخورد.
+
+### 11.56.2 — طبقه‌بندی و پوشش مدل‌ها
+
+طبقه‌بندی زیر **پیشنهاد اولیه بر اساس schema فعلی** است و تصمیم نهایی Global/Tenant محسوب نمی‌شود:
+
+| کلاس | مدل‌ها/دامنه‌های فعلی | وضعیت و نکته |
+|---|---|---|
+| TENANT | Shop-owned: Order, Reservation, Shift, MenuItem, Warehouse, Ingredient, Stock, StockMovementLog, InventoryDeduction*, ChartOfAccount, JournalVoucher, LedgerEntry, Branch, FiscalYear, FiscalPeriod, VoucherSequence, ShopAccounting*, FinancialAccount, Payment*, Refund*, Settlement*, TreasuryMovement, SalesReturn*, DeliveryConfig, Supplier/PurchaseInvoice*, Customer/LoyaltyTransaction, Review | بسیاری shopId دارند؛ nullable یا relationهای ID-only مانع enforcement کامل‌اند. |
+| GLOBAL candidate | User, Session, UnitOfMeasure, Category, SiteSetting | نیازمند تصویب مالکیت؛ global بودن UnitOfMeasure/Category در دامنهٔ عملیاتی باید صریح شود. |
+| PLATFORM candidate | LoginAudit, SupportTicket, TicketReply, ContestEntry, Rating, VipSubscription, Coupon, CouponRedemption | بعضی ممکن است دادهٔ مشتری/Shop باشند؛ platform بودن از نام مدل نتیجه نمی‌شود. |
+| POLYMORPHIC | AuditLog(entityType,entityId), DomainEvent(eventName,payload), Rating(targetType,targetId), TreasuryMovement(referenceType,referenceId), JournalVoucher(sourceType,sourceId) | FK عادی ندارد؛ allow-list، tenant attribution و resolver امن لازم است. |
+| TRANSITIONAL / UNRESOLVED | Product, ProductVariant, Recipe, RecipeIngredient, RecipeRevision*, Customer, Supplier, Shop.owner/ User.shops implicit relation, Shift, Reservation, Order | nullable shopId، هویت shared، رابطهٔ ID-only یا membership implicit؛ تا تصمیم و evidence قطعی نشود backfill ممنوع. |
+
+**فهرست رابطه‌های Prisma که باید در registry ردیف شوند (بر اساس relation fields موجود در schema):**
+
+- Order: branch(shopId,branchId)→Branch(shopId,id)، customerId→Customer، shiftId→Shift؛ OrderItem: orderId→Order، menuItemId→MenuItem، productVariantId→ProductVariant.
+- Reservation: shopId→Shop؛ Shift: shopId→Shop.
+- Session: userId→User؛ Shop: ownerId→User و User.shops↔Shop implicit many-to-many.
+- Product: categoryId→Category؛ ProductVariant: productId→Product؛ MenuItem: shopId→Shop؛ Recipe: menuItemId→MenuItem و currentRevisionId→RecipeRevision (named relation).
+- Warehouse: (shopId,branchId)→Branch؛ Ingredient: unitOfMeasureId→UnitOfMeasure؛ Stock: ingredientId→Ingredient و warehouseId→Warehouse؛ StockMovementLog: ingredientId→Ingredient و warehouseId→Warehouse. sourceWarehouseId در schema scalar است و relation field ندارد.
+- InventoryDeduction: orderItemId→OrderItem و recipeRevisionId→RecipeRevision؛ InventoryDeductionLine: deductionId→InventoryDeduction، revisionIngredientId→RecipeRevisionIngredient و ingredientId→Ingredient.
+- RecipeIngredient: recipeId→Recipe، ingredientId→Ingredient، variantId→ProductVariant؛ RecipeRevision: recipeId→Recipe؛ RecipeRevisionIngredient: revisionId→RecipeRevision و ingredientId→Ingredient.
+- ChartOfAccount: shopId→Shop و parentId→ChartOfAccount (self relation)؛ JournalVoucher: shopId→Shop، branch tuple→Branch، fiscalPeriodId→FiscalPeriod، reversalOfId→JournalVoucher (self relation)؛ LedgerEntry: voucherId→JournalVoucher و accountId→ChartOfAccount.
+- ShopAccountingSettings: shopId→Shop؛ ShopAccountingAccountMapping: shopId→Shop و chartOfAccountId→ChartOfAccount؛ Branch/FiscalYear/FiscalPeriod/VoucherSequence: روابط Shop و FiscalYear/FiscalPeriod باید با tupleهای مرکب بازبینی شوند.
+- FinancialAccount: shopId→Shop و chartOfAccountId→ChartOfAccount؛ Payment: shopId→Shop و financialAccountId→FinancialAccount؛ PaymentAttempt: paymentId→Payment؛ PaymentAllocation: paymentId→Payment و orderId→Order؛ Refund: paymentId→Payment؛ RefundAllocation: refundId→Refund و paymentAllocationId→PaymentAllocation.
+- SalesReturn: shopId→Shop و (shopId,orderId)→Order؛ SalesReturnLine: (shopId,salesReturnId,orderId)→SalesReturn و (orderId,orderItemId)→OrderItem.
+- Settlement: shopId→Shop و financialAccountId→FinancialAccount؛ SettlementLine: settlementId→Settlement، paymentId→Payment، refundId→Refund؛ TreasuryMovement: shopId→Shop و دو رابطهٔ نام‌دار from/to به FinancialAccount.
+- Supplier: shopId→Shop؛ PurchaseInvoice: supplierId→Supplier و warehouseId→Warehouse؛ PurchaseInvoiceItem: purchaseInvoiceId→PurchaseInvoice، ingredientId→Ingredient، warehouseId→Warehouse.
+- Customer: shopId→Shop؛ LoyaltyTransaction: customerId→Customer؛ Review: shopId→Shop، customerId→Customer، productId→Product؛ DeliveryConfig: shopId→Shop؛ VipSubscription: customerId→Customer؛ CouponRedemption: couponId→Coupon؛ TicketReply: ticketId→SupportTicket.
+
+این inventory از relation annotationهای Prisma استخراج شده، اما هنوز با introspection دیتابیس و کل تاریخچهٔ migration تطبیق نهایی نشده است. رابطه‌های implicit و scalarهای شبیه FK نیز باید در registry به‌عنوان رابطهٔ بدون enforcement صریح ثبت شوند؛ نبود `@relation` نباید به‌معنی نبود وابستگی دامنه‌ای تلقی شود.
+
+### 11.56.3 — نمونهٔ ردیف‌های registry و gapهای اثبات‌شده در schema
+
+| ID | Source → Target | کلاس | Prisma / DB مشاهده‌شده | نتیجه |
+|---|---|---|---|---|
+| REL-Stock-Ingredient | Stock(ingredientId)→Ingredient(id) | TENANT | Prisma ID-only؛ composite same-Shop در annotation دیده نمی‌شود | SERVICE_ONLY/UNKNOWN؛ P0 |
+| REL-Stock-Warehouse | Stock(warehouseId)→Warehouse(id) | TENANT | Prisma ID-only | SERVICE_ONLY/UNKNOWN؛ P0 |
+| REL-Warehouse-Branch | Warehouse(shopId,branchId)→Branch(shopId,id) | TENANT | Prisma composite؛ migration دارای FK مرکب | DB_AND_PRISMA برای این tuple |
+| REL-Order-Branch | Order(shopId,branchId)→Branch(shopId,id) | TENANT | Prisma composite؛ migration دارای FK مرکب | DB_AND_PRISMA؛ nullable branch policy باز |
+| REL-JV-Branch | JournalVoucher(shopId,branchId)→Branch(shopId,id) | TENANT | Prisma composite؛ migration دارای FK مرکب | DB_AND_PRISMA؛ shopId و branchId nullable باقی‌اند |
+| REL-PaymentAllocation-Order | PaymentAllocation(shopId,orderId)→Order(shopId,id) | TENANT | Prisma composite؛ migration پرداخت‌ها باید برای constraint name/action دقیق تکمیل تطبیق شود | PARTIAL/VERIFY |
+| REL-SalesReturn-Order | SalesReturn(shopId,orderId)→Order(shopId,id) | TENANT | Prisma composite؛ migration `SalesReturn_shopId_orderId_fkey` | DB_AND_PRISMA |
+| REL-LedgerEntry-Account | LedgerEntry(accountId)→ChartOfAccount(id) | TENANT | Prisma ID-only؛ shopId در LedgerEntry وجود ندارد | SERVICE_ONLY/UNKNOWN؛ P0 |
+| REL-LedgerEntry-Voucher | LedgerEntry(voucherId)→JournalVoucher(id) | TENANT | Prisma ID-only؛ shopId در LedgerEntry وجود ندارد | SERVICE_ONLY/UNKNOWN؛ P0 |
+| REL-PurchaseInvoice-Supplier | PurchaseInvoice(supplierId)→Supplier(id) | UNRESOLVED | Supplier.shopId nullable؛ PurchaseInvoice فاقد shopId | نیازمند تصمیم و مدل profile |
+| REL-PurchaseInvoice-Warehouse | PurchaseInvoice(warehouseId)→Warehouse(id) | TENANT | Prisma ID-only؛ فاکتور tenant key ندارد | بدون same-Shop DB proof |
+| REL-Order-Customer | Order(customerId)→Customer(id) | UNRESOLVED | Customer.shopId nullable؛ relation ID-only | shared identity/profile decision |
+| REL-AuditLog-Target | AuditLog(entityType,entityId) | POLYMORPHIC | scalar pair؛ FK ندارد | allow-list + tenant-aware resolver |
+| REL-DomainEvent-Target | DomainEvent(payload) | POLYMORPHIC | JSON payload؛ target schema نامشخص | versioned event contract و retention |
+
+### 11.56.4 — Migration/constraint parity: یافته‌های قابل اتکا و حدودها
+
+1. `constraint.sql` در root، extension `btree_gist` و exclusion constraint با نام `reservation_overlap_exclude` روی Reservation(tableId, tsrange(startTime,endTime)) دارد؛ شرط status برابر PENDING/CONFIRMED است. این قید خارج از schema Prisma است و tenant scope در exclusion key آن دیده نمی‌شود؛ اثر هم‌پوشانی بین Shopها و نیاز به shopId/table identity باید جداگانه بررسی شود. اجرای آن از مسیر migration history نیز باید اثبات شود.
+2. migration پرداخت `20261214060000_payments_foundation` CHECKهای amount/currency/idempotency، Settlement amount arithmetic و one-source check، TreasuryMovement shape check و partial unique indexها را ایجاد می‌کند. این‌ها به‌عنوان DB-only constraints در registry ثبت شوند؛ schema Prisma برای بسیاری از CHECKها representation ندارد.
+3. migration SalesReturn، composite FKهای Shop→Order و SalesReturnLine→SalesReturn/OrderItem و unique tuples را اضافه می‌کند؛ نمونهٔ مثبت DB/Prisma parity است.
+4. migrationهای Warehouse/Order/JournalVoucher branch composite FKها را با ON DELETE RESTRICT و ON UPDATE CASCADE اضافه می‌کنند؛ در schema relationهای مرکب متناظر دیده شدند.
+5. این بررسی، فهرست کامل همهٔ FK/unique/check/indexها در 23 migration نیست. قبل از ادعای parity، هر migration باید line-by-line parse شود و constraint name، columns، referenced columns، actions، predicate و source migration ثبت گردد. `constraint.sql` نیز تا وقتی در deploy/migration pipeline اثبات نشده، خارج از migration history و یک ریسک عملیاتی است.
+
+### 11.56.5 — قرارداد diagnosticهای read-only
+
+تمام queryهای آینده فقط روی replica/snapshot یا محیط کنترل‌شده اجرا شوند؛ کاربر DB باید SELECT-only باشد. queryها نباید temp table، function، DDL، UPDATE یا backfill اجرا کنند. قبل از اجرا، schema version و search_path ثبت شود. هر خروجی باید `query_id`, `snapshot_id`, `executed_at`, `row_count`, `sample_ids`, `severity` و `query_version` داشته باشد. نمونه‌ها محدود و قابل redaction باشند.
+
+| Query ID | دامنه و روش تشخیص (همه SELECT-only) | خروجی لازم | شدت / اقدام |
+|---|---|---|---|
+| DIAG-01 | Shop rootها: Shop.idهای نامعتبر برای Shop-owned rowها؛ شمارش رکوردهای دارای shopId NULL در هر جدول با ستون واقعی shopId | table, null_count, orphan_count, sample ids | P0 برای جدول‌هایی که tenant key باید اجباری باشد؛ quarantine |
+| DIAG-02 | duplicate parent tupleها: GROUP BY روی target tupleهای registry مانند (shopId,id)، (shopId,code)، (shopId,fiscalYearId,periodNo) | tuple,count,ids | P0؛ توقف migration تا حل |
+| DIAG-03 | orphan FK: LEFT JOIN از هر source به target با همان tuple دقیق FK | source table/id, missing target tuple | P0 برای FK اجباری؛ عدم حدس در backfill |
+| DIAG-04 | cross-Shop relation: join بر id و مقایسه source.shopId با target.shopId در Stock/Ingredient/Warehouse، Order/Customer/Shift، PaymentAllocation/Order و Ledger | source_shop,target_shop,source_id,target_id | بحرانی؛ هیچ cross-Shop قابل قبول نیست |
+| DIAG-05 | nullable tenant keys: شمارش NULL و non-NULL به تفکیک مدل، وضعیت و بازه زمانی | table,null_count,total_count,created range | P0/P1 طبق policy؛ null legacy فقط quarantine |
+| DIAG-06 | duplicate target key (shopId,id): برای هر مدل tenant-owned که tuple target لازم دارد | shopId,id,count | P0؛ constraint قابل افزودن نیست |
+| DIAG-07 | PurchaseInvoice بدون shopId (ستون فعلاً در Prisma نیست): مالکیت را فقط از Supplier/Warehouse evidence گزارش کن؛ query نباید ستون غایب فرض کند | invoice id, supplierId, warehouseId, evidence conflicts | P0؛ عدم تعیین خودکار shop |
+| DIAG-08 | LedgerEntry shop mismatch: از JournalVoucher.shopId و ChartOfAccount.shopId استخراج؛ accountهای global/null را جدا از mismatch واقعی گزارش کن | voucher shop, account shop, entry id | بحرانی؛ posted ledger را تغییر نده |
+| DIAG-09 | Stock/Warehouse/Ingredient: برای هر Stock، Shopهای Ingredient و Warehouse را مقایسه؛ Stock.shopId باید با هر دو برابر باشد | stock id, three shop ids | بحرانی؛ توقف |
+| DIAG-10 | Order/Customer/Reservation: Order.shopId با Customer.shopId و Shift.shopId؛ Reservation.shopId با Customer.shopId و مالک واقعی Table پس از تعیین مدل Table | ids و scope mismatch | P0؛ Reservation فعلی tableId به‌تنهایی owner قابل اثبات نیست |
+| DIAG-11 | SQL-only vs Prisma parity: فهرست constraintهای catalog با migration registry مقایسه شود؛ ابتدا صرفاً report | constraint name, definition, source migration, prisma coverage | P0 اگر FK حیاتی غایب؛ بازبینی drift |
+| DIAG-12 | Membership/branch/warehouse grants: schema فعلی ShopMembership و MembershipBranchGrant/MembershipWarehouseGrant ندارد؛ گزارش به‌صورت NOT_PRESENT در schema registry، نه query به جدول ناموجود | model presence, legacy User.warehouseIds usage | P1؛ طراحی بعد از تصمیم محصول |
+| DIAG-13 | invoiceNumber duplicate scope: PurchaseInvoice.invoiceNumber global uniqueness ندارد و @@unique نیز دیده نشد؛ GROUP BY invoiceNumber و سپس (shop candidate,invoiceNumber) با evidence فقط | duplicate groups, supplier/warehouse conflicts | P1؛ تعیین issuer/scope پیش از افزودن unique |
+| DIAG-14 | branchless policy: count Order.branchId IS NULL و JournalVoucher.branchId IS NULL؛ تفکیک shopId NULL از branchId NULL | table, shop_null_count, branch_null_count | P1؛ branchless صرفاً طبق policy |
+| DIAG-15 | polymorphic orphan: AuditLog.entityType/entityId، Rating.targetType/targetId، JournalVoucher.sourceType/sourceId، TreasuryMovement.referenceType/referenceId و DomainEvent payload؛ resolve فقط برای typeهای allow-list شده | unresolved type, missing target, shop attribution | P1؛ unknown type quarantine/report |
+
+### 11.56.6 — SQL templateهای مرجع (نام‌ها مطابق schema فعلی)
+
+این‌ها الگوهای query هستند، نه queryهای اجراشده. برای هر مدل/رابطه باید نسخهٔ registry-specific تولید شود؛ نمونه‌ها به‌عمد SELECT-only هستند:
+
+```sql
+-- DIAG-09: cross-Shop stock references
+SELECT s.id AS stock_id, s."shopId" AS stock_shop,
+       i."shopId" AS ingredient_shop, w."shopId" AS warehouse_shop
+FROM "Stock" s
+LEFT JOIN "Ingredient" i ON i.id = s."ingredientId"
+LEFT JOIN "Warehouse" w ON w.id = s."warehouseId"
+WHERE i.id IS NULL OR w.id IS NULL
+   OR s."shopId" IS DISTINCT FROM i."shopId"
+   OR s."shopId" IS DISTINCT FROM w."shopId";
+
+-- DIAG-08: LedgerEntry tenant mismatch (NULL/global candidates separate)
+SELECT le.id, jv."shopId" AS voucher_shop, coa."shopId" AS account_shop
+FROM "LedgerEntry" le
+JOIN "JournalVoucher" jv ON jv.id = le."voucherId"
+JOIN "ChartOfAccount" coa ON coa.id = le."accountId"
+WHERE jv."shopId" IS DISTINCT FROM coa."shopId";
+
+-- DIAG-10: Order relations
+SELECT o.id, o."shopId", c."shopId" AS customer_shop, sh."shopId" AS shift_shop
+FROM "Order" o
+LEFT JOIN "Customer" c ON c.id = o."customerId"
+LEFT JOIN "Shift" sh ON sh.id = o."shiftId"
+WHERE (o."customerId" IS NOT NULL AND
+       (c.id IS NULL OR o."shopId" IS DISTINCT FROM c."shopId"))
+   OR (o."shiftId" IS NOT NULL AND
+       (sh.id IS NULL OR o."shopId" IS DISTINCT FROM sh."shopId"));
+
+-- DIAG-13: invoice number duplicates (no assumed shopId column)
+SELECT "invoiceNumber", COUNT(*) AS row_count,
+       array_agg(id ORDER BY id) AS invoice_ids
+FROM "PurchaseInvoice"
+GROUP BY "invoiceNumber"
+HAVING COUNT(*) > 1;
+
+-- DIAG-14: nullable branch policy counts
+SELECT 'Order' AS model, COUNT(*) FILTER (WHERE "shopId" IS NULL) AS null_shop,
+       COUNT(*) FILTER (WHERE "branchId" IS NULL) AS null_branch
+FROM "Order"
+UNION ALL
+SELECT 'JournalVoucher', COUNT(*) FILTER (WHERE "shopId" IS NULL),
+       COUNT(*) FILTER (WHERE "branchId" IS NULL)
+FROM "JournalVoucher";
+```
+
+برای DIAG-01/03/05/06 queryهای تولیدی باید از registry ساخته شوند تا ستون فرضی وارد نشود؛ به‌خصوص PurchaseInvoice فعلاً shopId ندارد، و برای Reservation هنوز مدل Table/owner relation در schema وجود ندارد. هیچ dynamic SQL یا اسم جدول برگرفته از ورودی کاربر مجاز نیست.
+
+### 11.56.7 — اولویت اصلاح بر اساس شواهد schema
+
+- **P0:** Stock→Ingredient/Warehouse؛ LedgerEntry→Voucher/Account؛ Order→Customer/Shift؛ PurchaseInvoice→Supplier/Warehouse؛ Payment/Settlement composite parity؛ Reservation table/customer ownership؛ tenant roots با nullable shopId.
+- **P1:** Supplier/Customer identity decision؛ invoiceNumber scope؛ AuditLog/DomainEvent attribution؛ polymorphic allow-list؛ branchless policy؛ Shop owner و implicit User.shops به membership صریح.
+- **P2:** Global template classification برای Category/UnitOfMeasure/Coupon و shared catalog؛ Retention و archive lifecycle برای Support/Rating/Contest.
+- هیچ P0 با service check تنها بسته تلقی نمی‌شود؛ exception فقط با risk acceptance مکتوب مالک محصول و تاریخ انقضا قابل ثبت است.
+
+### 11.56.8 — معیار تکمیل و چک‌لیست
+
+- [x] تعداد 61 مدل، 26 enum و 88 relation annotation از schema snapshot استخراج شد.
+- [x] تمام 61 مدل در طبقه‌بندی اولیهٔ مالکیت لحاظ شدند؛ موارد unresolved صریحاً علامت خوردند.
+- [x] relation fieldهای موجود در Prisma در inventory گروه‌بندی شدند؛ scalar pseudo-FK و implicit many-to-many نیز ثبت شدند.
+- [x] 15 diagnostic scope و معیار خروجی/شدت تعریف شد؛ پنج SQL template نمونه صرفاً read-only ثبت شد.
+- [x] constraint.sql، payment foundation، SalesReturn و سه migration Branch assignment بررسی شدند.
+- [ ] تمام 23 migration.sql و تمام SQL constraintها line-by-line استخراج و به registry نگاشت شوند.
+- [ ] تمام @@id/@id/@@unique/@unique/@@index و relation actions با catalog دیتابیس واقعی تطبیق داده شوند.
+- [ ] migration history و deploy pipeline ثابت کند constraint.sql واقعاً کجا اجرا می‌شود.
+- [ ] registry machine-readable نهایی با 100% relation/constraint coverage ساخته و بازبینی شود.
+- [ ] diagnosticهای SELECT-only روی snapshot واقعی اجرا و counts/checksum ثبت شوند.
+- [ ] تصمیم‌های Supplier/Customer/global catalog/branchless/retention توسط مالک محصول تصویب شوند.
+- [ ] هیچ orphan/cross-Shop برای روابط اجباری باقی نماند؛ ابهام‌ها quarantine شوند.
+- [ ] طراحی migrationهای کوچک P0 پس از تکمیل registry و sign-off آغاز شود.
+
+**نتیجه:** ساختار Prisma به اندازه‌ای روشن است که می‌توان خطرهای اصلی را به relationهای مشخص پیوند داد، اما هنوز نمی‌توان ادعا کرد تمام constraintهای SQL و Prisma با هم parity دارند یا دادهٔ واقعی پاک است. گام بعدی 11.57 باید «Migration-to-schema constraint parity ledger» باشد: بازبینی کامل 23 migration، ثبت تمام FK/unique/check/exclusion/indexها و تعیین وضعیت هر قید در Prisma، SQL و deploy path. همچنان هیچ migration یا diagnostic روی دیتابیس اجرا نمی‌شود.
+
+**محدودهٔ تغییر:** فقط همین roadmap به‌روزرسانی می‌شود؛ schema، migration، router، service، worker، test، seed و UI بدون تغییر باقی می‌مانند. Phase 00 باز است و PR تا اجازهٔ صریح مالک محصول Draft و unmerged می‌ماند.
