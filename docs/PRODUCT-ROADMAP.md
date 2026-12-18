@@ -4704,3 +4704,139 @@ WHERE c.id IS NULL
 **گام بعدی 11.59:** «P0 diagnostic execution contract & evidence register»؛ تبدیل هر preflight به query ID نسخه‌دار، خروجی شمارشی و طبقه‌بندی evidence/quarantine، سپس اجرای فقط‌خواندنی روی snapshot کنترل‌شده. اگر snapshot یا اتصال read-only واقعی در دسترس نباشد، مرحله به‌عنوان آماده‌سازی مستند باقی می‌ماند و هیچ داده‌ای حدس زده نمی‌شود.
 
 **محدودهٔ تغییر این commit:** فقط `docs/PRODUCT-ROADMAP.md`. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 باید Draft و unmerged باقی بماند.
+
+
+## 11.59 — P0 diagnostic execution contract & evidence register
+
+**مبنای مستند:** ادامهٔ 11.58 روی شاخه docs/accounting-phase-1-audit. این مرحله قرارداد اجرای diagnosticها را قابل تکرار و قابل ممیزی می‌کند؛ نه نتیجهٔ اجرای آن‌ها. در این نشست هیچ connection string، credential یا PostgreSQL snapshot قابل اجرا ارائه نشده است؛ بنابراین هیچ query روی دیتابیس واقعی/آزمایشی اجرا نشده و هیچ count، orphan، mismatch یا وضعیت نصب constraint ادعا نمی‌شود.
+
+### 11.59.1 — وضعیت اجرا و مرز ادعا
+
+- وضعیت این مرحله: **QUERY CONTRACT READY / EXECUTION BLOCKED — NO SNAPSHOT ATTACHED**.
+- منبع schema برای query authoring: Prisma schema و migrationهای ثبت‌شده در 11.57 و 11.58؛ پیش از اجرای هر بسته، SHA واقعی schema و migration directory از snapshot هدف باید دوباره ثبت شود.
+- اجرای query تنها روی snapshot immutable یا replica مورد تأیید، با role فقط‌خواندنی و بدون دسترسی به production primary مجاز است.
+- اجرای EXPLAIN ANALYZE، functionهای تغییردهنده، temporary table، DDL، SET ROLE با privilege بالاتر، یا هر دستور نوشتنی در بسته diagnostic ممنوع است.
+- خروجی‌های سطح رکورد باید حداقلی و کنترل‌شده باشند؛ گزارش اصلی count و classification است، نه export داده شخصی/مالی.
+- نتیجهٔ query روی snapshot فقط همان snapshot را توصیف می‌کند؛ نه وضعیت لحظه‌ای production و نه تضمین عدم ورود داده نامعتبر پس از زمان snapshot.
+
+### 11.59.2 — قرارداد Run Manifest
+
+هر اجرای مجاز باید یک manifest تغییرناپذیر با این فیلدها داشته باشد:
+
+| فیلد | الزام |
+|---|---|
+| run_id | شناسه یکتای تصادفی برای یک اجرای کامل |
+| started_at_utc / completed_at_utc | زمان UTC شروع و پایان |
+| repository / branch / commit_sha | شناسه دقیق source code |
+| schema_sha256 | hash فایل Prisma schema همان snapshot |
+| migration_set_sha256 | hash مرتب‌شده نام و محتوای تمام migrationها و فایل constraint مستقل |
+| database_snapshot_id | شناسه backup/snapshot؛ بدون درج credential یا URL حساس |
+| postgres_version | نسخه دقیق PostgreSQL |
+| snapshot_taken_at_utc | زمان snapshot |
+| isolation | REPEATABLE READ و READ ONLY برای تمام queryهای یک بسته |
+| execution_role | نام role فقط‌خواندنی و تأییدشده |
+| query_bundle_version | مقدار ثابت tenant-p0-diagnostics/1.0.0 |
+| query_id / query_sha256 | شناسه و hash دقیق متن هر query اجراشده |
+| duration_ms / rows_returned | زمان و تعداد ردیف خروجی |
+| result_sha256 | hash فایل خروجی canonical‌شده |
+| operator / approval_ref | اجراکننده و مرجع مجوز |
+| limitations | محدودیت‌های snapshot، داده‌های redacted و queryهای اجرا نشده |
+
+**Canonicalization:** خروجی aggregate بر اساس query_id و کلیدهای گروه‌بندی مرتب شود؛ timestampهای متغیر، شناسه‌های اجرای موقت و ترتیب نامعین ردیف‌ها نباید checksum را ناپایدار کنند. hash صرفاً تمامیت فایل را نشان می‌دهد و صحت معنایی داده را اثبات نمی‌کند.
+
+### 11.59.3 — Query registry نسخه 1.0.0
+
+| Query ID | هدف و محدوده | دسته‌های خروجی الزامی | نوع خروجی |
+|---|---|---|---|
+| TEN-P0-STK-001 | Stock → Ingredient/Warehouse | MATCH, ORPHAN_INGREDIENT, ORPHAN_WAREHOUSE, CROSS_TENANT_INGREDIENT, CROSS_TENANT_WAREHOUSE | count به تفکیک دسته؛ نمونه محدود برای بررسی |
+| TEN-P0-LED-001 | LedgerEntry → JournalVoucher/ChartOfAccount | MATCH_CANDIDATE, ORPHAN_VOUCHER, ORPHAN_ACCOUNT, VOUCHER_NULL_TENANT, ACCOUNT_NULL_TENANT, TENANT_MISMATCH | count به تفکیک دسته؛ candidate به‌معنی اثبات مجوز posting نیست |
+| TEN-P0-INV-001 | PurchaseInvoice → Supplier/Warehouse | MATCH_CANDIDATE, ORPHAN_SUPPLIER, ORPHAN_WAREHOUSE, SUPPLIER_NULL_TENANT, TENANT_MISMATCH | count؛ shopId از خود PurchaseInvoice خوانده نشود |
+| TEN-P0-ORD-001 | Order → Customer | MATCH, NULL_ORDER_TENANT, NULL_CUSTOMER_TENANT, ORPHAN_CUSTOMER, CROSS_TENANT, BOTH_NULL_TENANT | count؛ رابطه اختیاری customerId=NULL جداگانه شمرده شود |
+| TEN-P0-ORD-002 | Order → Shift | MATCH, NULL_ORDER_TENANT, NULL_SHIFT_TENANT, ORPHAN_SHIFT, CROSS_TENANT, BOTH_NULL_TENANT | count؛ رابطه اختیاری shiftId=NULL جداگانه شمرده شود |
+| TEN-P0-RES-001 | Reservation → Customer | MATCH_CANDIDATE, ORPHAN_CUSTOMER, RESERVATION_NULL_TENANT, CUSTOMER_NULL_TENANT, CROSS_TENANT | count؛ هیچ مالکیتی برای tableId استنتاج نشود |
+| TEN-P0-RES-002 | Reservation overlap / Table ownership | BLOCKED_UNTIL_TABLE_MODEL_AND_OWNER_DECISION | اجرا نشود تا مدل Table، منبع مالکیت و تعریف exclusion هدف تصویب شوند |
+| TEN-P0-PAY-001 | SQL/Prisma FK parity برای Payments | PRESENT_VALIDATED, PRESENT_NOT_VALIDATED, MISSING, DEFINITION_MISMATCH, DUPLICATE_SEMANTIC_FK, PRISMA_RELATION_MISSING | شمارش و جزئیات نام constraint؛ از داده تراکنش export نشود |
+| TEN-P0-DEP-001 | Migration/deploy ownership برای constraint.sql | PRISMA_MIGRATION_PRESENT, ROOT_ARTIFACT_PRESENT, DEPLOY_REFERENCE_FOUND, DEPLOY_REFERENCE_NOT_FOUND, HISTORY_UNKNOWN | evidence از فایل‌ها و migration history snapshot؛ عدم مشاهده reference در یک workflow به معنی عدم اجرا در تمام محیط‌ها نیست |
+
+**قواعد تفسیر:**
+- MATCH_CANDIDATE فقط یعنی شواهد ساختاری موجود با هم تعارض آشکار ندارند؛ مجوز backfill یا اثبات مالکیت قطعی نیست.
+- اگر parent وجود ندارد، ردیف ORPHAN است؛ نباید هم‌زمان به‌عنوان MATCH یا صرفاً NULL طبقه‌بندی شود.
+- NULL در FK اختیاری با NULL در tenant key متفاوت است. هر دو جدا شمرده شوند.
+- برای رابطه‌های دارای دو parent (Stock، LedgerEntry، PurchaseInvoice)، وضعیت هر parent مستقل ثبت شود؛ یک parent سالم، parent دیگر را معتبر نمی‌کند.
+- cross-tenant بر اساس مقایسه صریح tenant key دو طرف تعریف می‌شود؛ اگر یکی از طرفین NULL باشد، نتیجه NULL/AMBIGUOUS است، نه cross-tenant و نه match.
+- مجموع دسته‌های mutually-exclusive باید با جمعیت واجد شرایط همان رابطه reconcile شود؛ رکوردهای فاقد relation اختیاری در denominator رابطهٔ برقرارشده وارد نشوند.
+
+### 11.59.4 — تعریف evidence و quarantine
+
+هر مورد نیازمند بررسی باید یک Evidence Record داشته باشد:
+
+| فیلد | شرح |
+|---|---|
+| evidence_id | شناسه یکتا و غیرقابل استفاده مجدد |
+| run_id / query_id | منشأ تشخیص |
+| entity_type / entity_id | مدل و شناسه رکورد؛ در خروجی عمومی redact شود |
+| relation_key | نام ثابت رابطه مطابق registry |
+| classification | یکی از دسته‌های مصوب |
+| observed_parent_ids | شناسه‌های parent مشاهده‌شده |
+| observed_tenant_ids | tenantهای مشاهده‌شده؛ فقط در مخزن محدودشده |
+| evidence_source | رویداد immutable، audit، migration map یا سند تأییدشده |
+| evidence_hash | hash مدرک اصلی یا reference کنترل‌شده آن |
+| decision | UNREVIEWED, ACCEPTED, REJECTED, NEEDS_MORE_EVIDENCE |
+| reviewer / reviewed_at | مسئول و زمان بررسی |
+| reason | دلیل تصمیم، اجباری برای هر تصمیم نهایی |
+| remediation_ref | مرجع تغییر مصوب؛ خالی تا زمان تصویب |
+
+**Quarantine policy:**
+- quarantine در این مرحله یک وضعیت گزارش/بازبینی است؛ هیچ جدول عملیاتی یا رکورد اصلی تغییر نمی‌کند.
+- مورد ambiguous، orphan یا tenant mismatch هرگز با انتخاب parent اول، قدیمی‌ترین رکورد، اولین Shop، نام یا شماره تماس رفع نمی‌شود.
+- تصمیم ACCEPTED فقط پس از مشاهده مدرک قابل بازبینی و تأیید مسئول مجاز ثبت می‌شود.
+- موارد مالی posted و گردش موجودی حتی پس از پذیرش evidence نیز فقط با migration/اصلاح جداگانه و audit trail قابل اصلاح‌اند.
+- تا پیش از طراحی مدل quarantine رسمی، هیچ جدول جدیدی به دیتابیس اضافه نمی‌شود؛ register می‌تواند در artifact کنترل‌شده و دسترسی‌محدود نگهداری شود.
+
+### 11.59.5 — پروتکل اجرای read-only
+
+1. مالک محیط، snapshot ID، زمان snapshot و مجوز اجرا را تأیید کند؛ production primary ممنوع.
+2. snapshot در محیط ایزوله restore شود؛ restore test و PostgreSQL version ثبت شود.
+3. role فقط‌خواندنی فقط به schema/tableهای لازم SELECT داشته باشد؛ دسترسی به sequence، write، DDL و functionهای با اثر جانبی داده نشود.
+4. یک session با BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY آغاز شود؛ timeoutهای statement و lock محدود و ثبت شوند.
+5. hash source و query bundle قبل از اجرا ثبت شود؛ فقط Query IDهای مجاز اجرا شوند.
+6. ابتدا شمارش کل و سپس aggregate دسته‌ها اجرا شود؛ نمونه رکوردها محدود، با دسترسی کنترل‌شده و بدون PII غیرضروری باشند.
+7. query ناموفق، timeout یا permission denied به‌عنوان FAILED ثبت شود؛ خروجی ناقص هرگز به‌عنوان صفر violation گزارش نشود.
+8. پس از اجرای تمام queryها، reconciliation تعداد ردیف‌ها و hash خروجی انجام شود؛ session بدون هیچ write بسته شود.
+9. manifest و خروجی‌ها immutable ذخیره شوند؛ هیچ شناسه محرمانه یا connection string در Git commit نشود.
+10. نتیجه با محدودیت snapshot و زمان آن گزارش شود؛ تا اجرای مجدد روی snapshot تازه، وضعیت production نامعلوم می‌ماند.
+
+### 11.59.6 — معیارهای پذیرش گزارش
+
+- [ ] همه queryهای قابل اجرا دارای query_id، نسخه، hash و owner هستند.
+- [ ] Queryهای BLOCKED دلیل روشن و شرط بازگشایی دارند.
+- [ ] مجموع classificationها با denominator رابطه reconcile می‌شود.
+- [ ] تعداد orphan، mismatch، NULL و ambiguous جداگانه گزارش شده است.
+- [ ] برای هر query ناموفق، خروجی صفر فرض نشده است.
+- [ ] هر candidate backfill به Evidence Record متصل است؛ candidate بدون مدرک قابل قبول نیست.
+- [ ] هیچ PII یا جزئیات پرداخت در گزارش عمومی GitHub قرار نگرفته است.
+- [ ] snapshot ID، schema SHA، migration SHA و PostgreSQL version قابل بازتولید هستند.
+- [ ] catalog constraintها با نام، definition و validated status ثبت شده‌اند.
+- [ ] هیچ migration یا اصلاح داده‌ای از روی گزارش diagnostic به‌صورت خودکار اجرا نشده است.
+- [ ] گزارش نهایی توسط مالک فنی و مسئول داده بازبینی و امضا شده است.
+
+### 11.59.7 — وضعیت واقعی این نشست و موارد مسدودکننده
+
+- [x] Query IDها و scope تشخیصی P0 تعریف شدند.
+- [x] طبقه‌بندی MATCH / ORPHAN / CROSS_TENANT / NULL / AMBIGUOUS تفکیک شد.
+- [x] قرارداد Run Manifest، hash و reproducibility تعریف شد.
+- [x] پروتکل اجرای read-only و fail-closed ثبت شد.
+- [x] Reservation Table diagnostics تا تصویب مدل و owner صریحاً BLOCKED شد.
+- [x] سیاست عدم export اطلاعات شخصی/مالی غیرضروری ثبت شد.
+- [ ] دریافت snapshot کنترل‌شده PostgreSQL و metadata آن.
+- [ ] تأیید role فقط‌خواندنی و اجرای Query Bundle روی snapshot.
+- [ ] ثبت count واقعی و evidence hash برای هر query.
+- [ ] مقایسه catalog زنده با registry migration/Prisma.
+- [ ] بازبینی و sign-off گزارش توسط مالک فنی/داده.
+- [ ] تصویب ADRهای مالکیت Customer، Supplier، ChartOfAccount، LedgerEntry، PurchaseInvoice و Reservation.
+
+**نتیجهٔ 11.59:** بسته تشخیصی اکنون قرارداد نسخه‌دار و قابل ممیزی دارد، اما execution آن به‌دلیل نبود snapshot/دسترسی read-only در این مرحله انجام نشده است. هیچ عددی برای تعداد رکوردهای ناسالم، هیچ claim درباره وضعیت production و هیچ backfill پیشنهادی به‌عنوان نتیجه واقعی ثبت نشده است.
+
+**گام بعدی 11.60:** «P0 schema/catalog evidence matrix»؛ تطبیق دقیق هر relation و constraint میان Prisma schema، migration source و catalog یک snapshot واقعی، با ثبت نام constraint، ستون‌ها، delete action و validated state. تا زمان فراهم‌شدن snapshot، این مرحله صرفاً می‌تواند source-level matrix را تکمیل کند و catalog واقعی همچنان UNKNOWN می‌ماند.
+
+**محدودهٔ تغییر این commit:** فقط docs/PRODUCT-ROADMAP.md. هیچ schema، migration، router، service، worker، test، seed، UI یا دیتابیس تغییر نکرده است. PR شماره 1 همچنان باید Draft و unmerged باقی بماند.
