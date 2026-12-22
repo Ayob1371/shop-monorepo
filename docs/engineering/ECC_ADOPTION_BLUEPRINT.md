@@ -19,6 +19,20 @@ The repository README describes the product as the restaurant operations and com
 
 These are observations from the current `main` branch, not assumptions from earlier project summaries. Re-check them before any implementation task because the repository can change.
 
+## 1.1 Initial tooling audit (verified from `main`)
+
+The following repository-level tooling details were checked after the initial assessment:
+
+- Root scripts expose `build: next build`, `lint: next lint`, `test: vitest run`, and `dev`; there is no dedicated root `typecheck` script.
+- The current CI invokes TypeScript directly with `pnpm exec tsc --noEmit`, generates Prisma Client, and runs Vitest. It does not invoke the root lint or build scripts.
+- Vitest is configured for Node and includes only `modules/**/__tests__/**/*.test.ts`.
+- An ESLint flat config exists at the root and composes Next.js Core Web Vitals and TypeScript presets.
+- No root `prettier.config.js` was found at the checked path. This is not proof that no formatting convention exists elsewhere; inspect editor settings and repository guidance before choosing a formatter.
+- The workspace is declared in both the root package manifest and `pnpm-workspace.yaml`; CI pins pnpm 10 and Node.js 22.
+- The root `lint` script points to `next lint`. Because this project uses Next.js 16, verify that command against the installed CLI before treating lint as a working quality gate; do not silently replace it during ECC setup.
+
+These are static configuration observations. They do not establish that build, lint, or all tests currently pass. Execute the commands in CI or a controlled development environment before marking them green.
+
 ## 2. Adoption principles
 
 1. **Keep ECC selective.** Do not install or copy its entire catalog of agents and skills. Load only capabilities relevant to this repository and the current task.
