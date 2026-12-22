@@ -33,6 +33,33 @@ The following repository-level tooling details were checked after the initial as
 
 These are static configuration observations. They do not establish that build, lint, or all tests currently pass. Execute the commands in CI or a controlled development environment before marking them green.
 
+## 1.2 Extended Phase 0 audit (verified from the ECC branch)
+
+A second repository pass inspected the recursive file tree, representative module manifests, the existing order test suite, Prisma migrations, README onboarding guidance, and the CI run associated with the current ECC branch head.
+
+- The repository contains one discovered Vitest suite: `modules/orders/src/__tests__/orders.test.ts`. It covers selected order/shift/reservation validation and security cases. The file begins with `// @ts-nocheck`, so its assertions are useful but it should not be treated as evidence of broad typed test coverage.
+- The configured Vitest include pattern is narrower than a general monorepo test convention: it discovers only `modules/**/__tests__/**/*.test.ts`. The current tree search found that one suite under that pattern.
+- Prisma migrations are present. The inspected migration set contains an initial migration and a reservation-overlap exclusion constraint migration; schema changes must continue to use reviewed migration files rather than relying on `db push` as a production change process.
+- Representative module manifests (orders and inventory) expose local `type-check` scripts, while the database package exposes Prisma generate/migrate and type-check scripts. Root CI currently typechecks the repository directly rather than invoking every workspace package script independently.
+- The only workflow file currently present under `.github/workflows` is `ci.yml`. No repository-level formatter config, Dependabot config, CodeQL workflow, or dedicated secret/dependency scanning workflow was found in the recursive tree checked for this audit. This is a bounded repository-tree observation, not a claim about external GitHub account settings.
+- Root `README.md` currently documents a fixed demo administrator login. Treat that as a security-sensitive onboarding issue: do not copy the credential into agent instructions, examples, prompts, or test fixtures; before any public/production use, replace the fixed credential flow with a safe, environment-specific bootstrap process and verify whether the documented account/password remains valid. This ECC audit records the finding but does not change authentication or seed behavior.
+- GitHub Actions run **#537** for the current branch commit completed successfully. Its only job, `typecheck + test`, completed dependency installation, Prisma Client generation, TypeScript checking, and Vitest successfully. This is a real CI result for those checks only; it does not establish that build, lint, formatting, security scanning, migration deployment, or runtime behavior pass.
+
+### Phase 0 evidence and remaining gaps
+
+| Area | Evidence | Status |
+|---|---|---|
+| Product / stack / module map | README and repository tree inspected | Complete (static) |
+| Agent guidance | `AGENTS.md` and `CLAUDE.md` inspected; generated Next.js block preserved | Complete |
+| Scripts / workspace / lockfile | Root and representative workspace manifests inspected | Complete (static) |
+| Tests | Vitest config and sole discovered suite inspected | Partial; coverage and quality need expansion |
+| Lint / formatting | ESLint config found; root lint command needs Next.js 16 runtime verification; no formatter config found | Partial |
+| Database migrations | Two migrations and migration lock found | Partial; migration SQL review and clean-database replay not executed |
+| Security / secrets automation | No dedicated repository workflow/config found; README bootstrap credential concern recorded | Gap |
+| Runtime verification | CI #537 typecheck + test succeeded | Partial; build/lint/security/runtime not covered |
+
+Phase 0 is therefore **not yet 100% complete**. The static inventory is substantially complete, but runtime verification, broader test coverage review, migration replay validation, and the security/quality-gate decision remain open.
+
 ## 2. Adoption principles
 
 1. **Keep ECC selective.** Do not install or copy its entire catalog of agents and skills. Load only capabilities relevant to this repository and the current task.
@@ -106,7 +133,10 @@ For every non-trivial task:
 - [x] Read current README, package scripts, workspace configuration, root agent instructions, CI workflow and Prisma schema.
 - [x] Identify the product's actual current domain and stack.
 - [x] Record ECC adoption principles and repository-specific mapping.
-- [ ] Inspect all existing test, lint, formatting, security and migration conventions before adding automation.
+- [x] Inspect the repository tree, current test convention, lint configuration, formatting/security workflow files, and existing Prisma migration inventory.
+- [ ] Verify lint/build behavior in the actual Node 22 + pnpm 10 environment; CI currently covers typecheck and tests only.
+- [ ] Review test coverage and migration replay against a disposable clean database.
+- [ ] Decide and remediate the fixed demo-admin bootstrap credential before public/production onboarding.
 
 ### Phase 1 — Durable project instructions
 - [ ] Extend repository guidance without removing the Next.js-generated block.
