@@ -32,3 +32,24 @@ describe('RBACService warehouse scope', () => {
     expect(() => RBACService.enforceScope('MANAGER', [], {})).not.toThrow();
   });
 });
+
+describe('RBACService finance permissions', () => {
+  it('allows managers to read and write tenant finance data', () => {
+    expect(RBACService.hasPermission('MANAGER', 'FINANCE_READ')).toBe(true);
+    expect(RBACService.hasPermission('MANAGER', 'FINANCE_WRITE')).toBe(true);
+  });
+
+  it('denies finance access to support and cashier roles', () => {
+    expect(RBACService.hasPermission('SUPPORT', 'FINANCE_READ')).toBe(false);
+    expect(RBACService.hasPermission('SUPPORT', 'FINANCE_WRITE')).toBe(false);
+    expect(RBACService.hasPermission('CASHIER', 'FINANCE_READ')).toBe(false);
+    expect(RBACService.hasPermission('CASHIER', 'FINANCE_WRITE')).toBe(false);
+  });
+
+  it('grants all finance permissions to shop admins and platform super admins', () => {
+    expect(RBACService.hasPermission('ADMIN', 'FINANCE_READ')).toBe(true);
+    expect(RBACService.hasPermission('ADMIN', 'FINANCE_WRITE')).toBe(true);
+    expect(RBACService.hasPermission('SUPER_ADMIN', 'FINANCE_READ')).toBe(true);
+    expect(RBACService.hasPermission('SUPER_ADMIN', 'FINANCE_WRITE')).toBe(true);
+  });
+});
