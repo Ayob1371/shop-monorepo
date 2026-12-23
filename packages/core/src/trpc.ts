@@ -7,6 +7,7 @@ import superjson from 'superjson';
 import { ZodError } from 'zod';
 import { Context } from './context';
 import { SCOPE_TO_PERMISSION, getRolePermissions } from './rbac';
+import { hasTenantAccess } from './tenant';
 
 const t = initTRPC.context<Context>().create({
   transformer: superjson,
@@ -44,7 +45,7 @@ export const authedProcedure = t.procedure.use(({ ctx, next }) => {
  */
 export const tenantProcedure = authedProcedure.use(({ ctx, next }) => {
   const user = ctx.user!;
-  if (!user.shopId || (!user.membershipId && user.role !== 'SUPER_ADMIN')) {
+  if (!hasTenantAccess(user)) {
     throw new TRPCError({
       code: 'FORBIDDEN',
       message: 'An active membership in the selected shop is required.',
