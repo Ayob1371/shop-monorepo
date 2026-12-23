@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `30fd94ad06df3aa05f9891e01fd26f6779fe28df`  
+**Reviewed source commit:** `1b2919da72779ed1d45aabcf222259e6894e70a4`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -365,3 +365,17 @@ Remediation:
 **Verification for sections 19–20:** CI run [#51431063323](https://github.com/Ayob1371/shop-monorepo/actions/runs/51431063323) completed successfully on commit `30fd94ad06df3aa05f9891e01fd26f6779fe28df`. It includes the delivery permission migration, lockfile changes, finance/order/delivery updates, Prisma validation and generation, empty-database migration replay, schema drift check, TypeScript, and all configured unit tests.
 
 **Remaining limitation:** the current CI unit-test command does not provide broad integration coverage. Delivery and orders still need a full endpoint/service matrix, and the repository still needs production build/lint, security scanning, two-tenant adversarial integration tests, and agent runtime validation before Phase 00 can close.
+
+
+## 21. Reservation customer tenant ownership
+
+The reservation creation path already scopes overlap detection and reservation creation by `shopId`, but it previously accepted any `customerId` without verifying that the customer belonged to the selected shop.
+
+Remediation:
+- Before checking availability or creating a reservation, the service now looks up the customer by both `customerId` and active `shopId`.
+- A missing or cross-shop customer is rejected with a typed forbidden error.
+- A regression test verifies the exact tenant predicate and confirms no reservation is created after denial.
+
+**Verification:** CI run [#51431474404](https://github.com/Ayob1371/shop-monorepo/actions/runs/51431474404) completed successfully on commit `1b2919da72779ed1d45aabcf222259e6894e70a4`. Migration replay, drift check, Prisma generation, typecheck, and all configured unit tests passed.
+
+**Newly confirmed schema blocker:** the current Prisma schema has no restaurant-table model. `Reservation.tableId` is a plain scalar without a relation or foreign key, and `Reservation.customerId` is also not a Prisma relation. The service now validates customer ownership, but it cannot prove that the supplied table ID exists or belongs to the selected shop. A tenant-owned restaurant-table model and a safe migration/backfill plan are required before reservation workflows can be considered production-ready. The no-show worker and reservation lifecycle also remain in the broader worker audit.
