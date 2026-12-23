@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed commit:** `c344b9858cfe6e797380eb9e65f9c0b5dfdd2c29`  
+**Reviewed source commit:** `3161a67697b760b6d437a807da56936407b48fa5`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -305,3 +305,20 @@ The drift check treats Prisma's comment-only empty migration output as no drift,
 **What it does not prove:** production-data compatibility, correctness of every tenant authorization path, complete integration/security coverage, production build or lint success, staff membership provisioning, branch scope enforcement, or runtime validation of ECC/Codex agents.
 
 The CI verification workstream is now **PASSING on the recorded head**. Phase 00 remains **OPEN** until the remaining security, router/service/worker, two-tenant adversarial, build/lint, and runtime acceptance items have reproducible evidence.
+
+
+## 17. Finance authorization and tenant-query remediation
+
+A focused finance security remediation is now present on the branch:
+
+- Added dedicated `FINANCE_READ` and `FINANCE_WRITE` values to the Prisma `Permission` enum with an additive migration.
+- Added both permissions to the tenant-local `MANAGER` role. `ADMIN` and platform `SUPER_ADMIN` continue to receive them through `ALL_PERMISSIONS`. Cashier, waiter, kitchen, inventory manager, support, and customer roles do not receive finance permissions by default.
+- Finance voucher creation now uses the auth module's permission-aware, tenant-bound procedure with `FINANCE_WRITE`.
+- Trial-balance access now uses the same guard with `FINANCE_READ`.
+- The finance module declares its dependency on `@shop/module-auth`, and the pnpm lockfile importer was updated.
+- Trial-balance aggregation now filters both chart accounts and their posted vouchers by the active `shopId`; a focused unit test asserts the tenant predicate on both levels.
+- Stale comments claiming finance models lacked `shopId` were corrected.
+
+**Verification:** CI run [#51429480680](https://github.com/Ayob1371/shop-monorepo/actions/runs/51429480680) completed successfully on commit `a6f33942f80b18613b8fbd6181d34814090bc810`, including schema validation, clean PostgreSQL migration replay, drift check, Prisma generation, typecheck and unit tests. The additional trial-balance service test and final comment cleanup were committed afterward and require the next CI run on the newer head.
+
+**Remaining finance limitations:** this is a bounded router/service remediation, not a complete finance audit. All other code paths that create or mutate `JournalVoucher`, `LedgerEntry`, or `ChartOfAccount` must be enumerated and checked for the same permission and tenant constraints. Finance permissions are currently role-matrix based; per-user permission overrides are not implemented.
