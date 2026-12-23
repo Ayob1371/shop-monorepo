@@ -11,7 +11,7 @@ vi.mock('../infrastructure/prisma', () => ({
   prisma: {
     $transaction: vi.fn(),
     shift: { findUnique: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), update: vi.fn(), create: vi.fn() },
-    order: { findUniqueOrThrow: vi.fn(), update: vi.fn() },
+    order: { findUniqueOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
     reservation: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
     domainEvent: { create: vi.fn() },
