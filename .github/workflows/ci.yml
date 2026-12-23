@@ -12,6 +12,7 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: '1'
   DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_ci?schema=public
+  SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_shadow?schema=public
 
 jobs:
   verify:
@@ -55,6 +56,19 @@ jobs:
 
       - name: Replay migrations on disposable PostgreSQL
         run: pnpm exec prisma migrate deploy --schema=packages/database/prisma/schema.prisma
+
+      - name: Create Prisma shadow database
+        run: createdb -h 127.0.0.1 -U postgres shop_shadow
+        env:
+          PGPASSWORD: postgres
+
+      - name: Check migration-to-schema drift
+        run: >-
+          pnpm exec prisma migrate diff
+          --from-migrations packages/database/prisma/migrations
+          --to-schema-datamodel packages/database/prisma/schema.prisma
+          --shadow-database-url "$SHADOW_DATABASE_URL"
+          --exit-code
 
       - name: Generate Prisma client
         run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
