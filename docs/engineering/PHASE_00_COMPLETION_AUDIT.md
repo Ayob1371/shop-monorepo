@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `0dd8751958e50d58d4196d9b53ff00fb0664d66f`  
+**Reviewed source commit:** `a6c6a39ac28a964940d55c527aa7afe3cd9f58b2`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -431,3 +431,36 @@ Remediation:
 **Verification:** CI run [#51433296323](https://github.com/Ayob1371/shop-monorepo/actions/runs/51433296323) completed successfully on commit `0dd8751958e50d58d4196d9b53ff00fb0664d66f`. Prisma migration replay, schema drift check, client generation, typecheck, and unit tests all passed.
 
 **Remaining analytics limitations:** the tests assert query construction but do not validate real multi-tenant datasets, large-data aggregation correctness, or report authorization against every role. Build/lint and two-tenant integration evidence remain open.
+
+
+## 25. Catalog recipe tenant ownership
+
+The catalog recipe service previously used unscoped variant lookups and accepted arbitrary ingredient IDs when replacing a recipe. A shop-scoped variant could therefore be linked to an ingredient owned by another shop. Direct product lookup also had a nullable-shop fallback that could become an unscoped query if called outside its router guard.
+
+Remediation:
+- Recipe variant reads and writes now fail closed without an active `shopId` and query variants by both ID and shop.
+- Recipe writes verify every ingredient ID belongs to the same shop before deleting existing recipe rows or inserting replacements.
+- Recipe reads reject legacy recipe rows that reference ingredients from another shop.
+- Direct recipe-detail lookup now requires a shop and scopes through the recipe's menu item.
+- Product creation and lookup fail closed without an active shop; product lookup no longer substitutes an undefined tenant filter.
+- Added regression tests for cross-shop recipe variants, ingredient writes, and ingredient reads.
+
+**Verification:** CI run [#51434116737](https://github.com/Ayob1371/shop-monorepo/actions/runs/51434116737) completed successfully on commit `a6c6a39ac28a964940d55c527aa7afe3cd9f58b2`, including typecheck and all configured unit tests.
+
+## 26. Critical blocker — legacy Aram router
+
+A static review of `server/aram/aramRouter.ts` (approximately 1,400 lines) found multiple high-risk paths that are not safe for a multi-tenant production release. No partial code patch was applied because the public customer, loyalty, coupon, support, staff, POS, and kitchen workflows require a coordinated tenancy and identity design.
+
+Confirmed issues include:
+
+- Its custom `requirePermission` checks a role matrix through `authedProcedure` rather than the tenant-bound permission procedure. `OPS_STAFF` and section gates also use authentication-only procedures.
+- Public menu reads are not scoped to the host shop. Public dine-in order submission hardcodes `shopId: 'aram-main'` and selects the first kitchen warehouse globally.
+- Public order status uses order ID alone; staff kitchen/POS reads and mutations use order ID alone and omit active `shopId` predicates.
+- Shift opening/closing in this router does not consistently bind shifts to the active shop.
+- Staff list, creation, password reset, update, deletion, customer listing, section access, account locking, activity, and login-audit queries operate on global users/logs rather than the active shop's memberships. The create endpoint currently accepts `SUPER_ADMIN` as a requested role.
+- Public club status accepts a phone number and returns loyalty points, subscription details, and recent transactions without verifying possession of that phone number.
+- Public loyalty earning trusts caller-supplied amount and order ID rather than verifying a paid order in the active shop.
+- Public support ticket lookup/reply uses phone number or ticket ID without a verified customer session/token; this permits ticket-data exposure and unauthorized replies.
+- Ratings, coupons, contest entries, and several related operations are not consistently scoped to the host shop. Coupon usage is also not atomically bounded against concurrent redemptions.
+
+**Release decision:** this router is a **critical Phase 00 blocker**. It must not be considered tenant-safe or production-ready. Before enabling it for multiple restaurants, the router needs a coordinated redesign using `ctx.shop.id` for public host-bound operations, tenant-bound procedures for staff, explicit membership-scoped staff management, verified customer identity for private loyalty/support data, and shop-scoped reads/writes for orders, shifts, ratings, coupons, and inventory. The related data models must also be reviewed for tenant keys and constraints. A full endpoint matrix and two-tenant adversarial tests are required before this blocker can close.
