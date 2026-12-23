@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `1b2919da72779ed1d45aabcf222259e6894e70a4`  
+**Reviewed source commit:** `9adacff980f2ba5583a3a24cd7e4ed1817e43e8b`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -379,3 +379,19 @@ Remediation:
 **Verification:** CI run [#51431474404](https://github.com/Ayob1371/shop-monorepo/actions/runs/51431474404) completed successfully on commit `1b2919da72779ed1d45aabcf222259e6894e70a4`. Migration replay, drift check, Prisma generation, typecheck, and all configured unit tests passed.
 
 **Newly confirmed schema blocker:** the current Prisma schema has no restaurant-table model. `Reservation.tableId` is a plain scalar without a relation or foreign key, and `Reservation.customerId` is also not a Prisma relation. The service now validates customer ownership, but it cannot prove that the supplied table ID exists or belongs to the selected shop. A tenant-owned restaurant-table model and a safe migration/backfill plan are required before reservation workflows can be considered production-ready. The no-show worker and reservation lifecycle also remain in the broader worker audit.
+
+
+## 22. Shift opening authorization
+
+The orders router previously allowed any authenticated user with an active shop context to open a cashier shift. This included tenant roles such as support, kitchen, waiter, and inventory staff that should not automatically operate the cash drawer.
+
+Remediation:
+- Added the dedicated `SHIFT_OPEN` permission to the Prisma enum through an additive migration.
+- Granted it to `CASHIER` and `MANAGER`; shop `ADMIN` and platform `SUPER_ADMIN` inherit it via `ALL_PERMISSIONS`.
+- Changed the `openShift` endpoint to use the auth module's permission-aware, tenant-bound procedure.
+- Added role-matrix tests for allowed and denied roles.
+- The route continues to require a resolved active shop before calling the service.
+
+**Verification:** CI run [#51432054103](https://github.com/Ayob1371/shop-monorepo/actions/runs/51432054103) completed successfully on commit `9adacff980f2ba5583a3a24cd7e4ed1817e43e8b`. All migrations replayed on disposable PostgreSQL, the drift gate passed, Prisma Client generation and TypeScript succeeded, and the configured unit tests passed.
+
+**Remaining orders limitation:** this is a narrow shift-opening guard, not a complete orders authorization model. Reservation table ownership is still unprovable until a tenant-owned table model is added, and all routes, services, and workers still require a complete call-site audit.
