@@ -3,7 +3,7 @@ import { router, scopedProcedure } from './trpc';
 import { CatalogService } from '../services/CatalogService';
 import { RecipeService } from '../services/RecipeService';
 import { PluginRegistry } from '../domain/pluginRegistry';
-import { ProductNotFoundError, PluginError, RecipeNotFoundError } from '../domain/errors';
+import { ProductNotFoundError, PluginError, RecipeNotFoundError, IngredientNotFoundError } from '../domain/errors';
 import { TRPCError } from '@trpc/server';
 import { ZodError } from 'zod';
 
@@ -13,6 +13,7 @@ const recipeService = new RecipeService();
 function mapDomainError(err: unknown): never {
   if (err instanceof ProductNotFoundError) throw new TRPCError({ code: 'NOT_FOUND', message: err.message });
   if (err instanceof RecipeNotFoundError) throw new TRPCError({ code: 'NOT_FOUND', message: err.message });
+  if (err instanceof IngredientNotFoundError) throw new TRPCError({ code: 'NOT_FOUND', message: err.message });
   if (err instanceof PluginError) throw new TRPCError({ code: 'BAD_REQUEST', message: err.message });
   if (err instanceof ZodError) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid input.', cause: err });
   if (err instanceof TRPCError) throw err;
