@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   recipeIngredientDeleteMany: vi.fn(),
   recipeUpdate: vi.fn(),
   recipeFindUnique: vi.fn(),
+  recipeFindFirst: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -15,6 +16,7 @@ vi.mock('@shop/database', () => ({
   prisma: {
     productVariant: { findFirst: mocks.productVariantFindFirst },
     ingredient: { findMany: mocks.ingredientFindMany },
+    recipe: { findFirst: mocks.recipeFindFirst },
     $transaction: mocks.transaction,
   },
 }));
@@ -30,6 +32,16 @@ describe('RecipeService tenant isolation', () => {
         findUnique: mocks.recipeFindUnique,
         update: mocks.recipeUpdate,
       },
+    }));
+  });
+
+  it('scopes direct recipe detail lookup to the active shop', async () => {
+    mocks.recipeFindFirst.mockResolvedValueOnce(null);
+    const service = new RecipeService();
+
+    await expect(service.getRecipeDetails('recipe-shop-b', 'shop-a')).rejects.toThrow(RecipeNotFoundError);
+    expect(mocks.recipeFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'recipe-shop-b', menuItem: { shopId: 'shop-a' } },
     }));
   });
 
