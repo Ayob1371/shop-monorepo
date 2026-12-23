@@ -1,21 +1,31 @@
 import { PrismaClient } from '@prisma/client';
 import { hash } from '@node-rs/argon2';
 
-// پیکربندی Argon2 هماهنگ با ARGON2_CONFIG ماژول auth
+// Local development bootstrap only. Never use this script in production.
 const ARGON2 = { memoryCost: 19456, timeCost: 2, parallelism: 1 };
 const prisma = new PrismaClient();
 
 async function main() {
-  const passwordHash = await hash('Admin@12345', ARGON2);
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('seed-admin is disabled in production.');
+  }
+
+  const initialPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (!initialPassword || initialPassword.length < 16) {
+    throw new Error('Set SEED_ADMIN_PASSWORD to a unique password of at least 16 characters.');
+  }
+
+  const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@shop.local';
+  const passwordHash = await hash(initialPassword, ARGON2);
 
   const admin = await prisma.user.upsert({
-    where: { email: 'admin@shop.local' },
+    where: { email },
     update: {},
     create: {
-      email: 'admin@shop.local',
-      name: 'Super Admin',
+      email,
+      name: 'Shop Owner',
       passwordHash,
-      role: 'SUPER_ADMIN',
+      role: 'ADMIN',
       warehouseIds: [],
     },
   });
@@ -30,8 +40,21 @@ async function main() {
     },
   });
 
-  console.log('✓ Admin:', admin.email, '(password: Admin@12345)');
+  await prisma.shopMembership.upsert({
+    where: { userId_shopId: { userId: admin.id, shopId: shop.id } },
+    update: { role: 'OWNER', status: 'ACTIVE' },
+    create: {
+      userId: admin.id,
+      shopId: shop.id,
+      role: 'OWNER',
+      status: 'ACTIVE',
+      warehouseIds: [],
+    },
+  });
+
+  console.log('✓ Development owner:', admin.email);
   console.log('✓ Shop:', shop.name, '-', shop.domain);
+  console.log('Password is not printed. Keep SEED_ADMIN_PASSWORD private.');
 }
 
 main()
