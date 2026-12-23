@@ -32,13 +32,11 @@ export const purchasingRouter = router({
       address: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      // NOTE: مدل Supplier هنوز shopId ندارد؛ تا فاز اسکیما تامین‌کننده‌ها
-      // سراسری می‌مانند (مستند در گزارش ممیزی)
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
       try {
-        const supplier = await prisma.supplier.create({ data: input });
+        const supplier = await prisma.supplier.create({ data: { ...input, shopId: ctx.user.shopId } });
         return { id: supplier.id, name: supplier.name };
       } catch (error) {
         throw new TRPCError({
