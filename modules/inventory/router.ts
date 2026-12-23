@@ -3,12 +3,13 @@ import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 
 // Workspace Internal Imports
-import { router, protectedProcedure } from '@shop/core';
+import { router } from '@shop/core';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { inventoryQueue } from './queue';
 import { prisma } from '@shop/database';
 // Main Logic Implementation
 export const inventoryRouter = router({
-  enqueueOrderDeduction: protectedProcedure
+  enqueueOrderDeduction: protectedProcedure(Permission.INVENTORY_ADJUST, (input: { kitchenWarehouseId: string }) => ({ warehouseId: input.kitchenWarehouseId }))
     .input(
       z.object({
         menuItemId: z.string(),
@@ -20,6 +21,15 @@ export const inventoryRouter = router({
     .mutation(async ({ input, ctx }) => {
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
+
+      // Defense in depth: the warehouse must be owned by this shop.
+      const warehouseExists = await prisma.warehouse.findFirst({
+        where: { id: input.kitchenWarehouseId, shopId: ctx.user.shopId },
+        select: { id: true },
+      });
+      if (!warehouseExists) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Warehouse not found in this shop.' });
       }
 
       // دفاع مستأجری: سفارش مرجع باید متعلق به همین فروشگاه باشد
@@ -48,7 +58,7 @@ export const inventoryRouter = router({
       };
     }),
 
-  getDeductionStatus: protectedProcedure
+  getDeductionStatus: protectedProcedure(Permission.INVENTORY_READ)
     .input(z.object({ referenceId: z.string().uuid() }))
     .query(async ({ input, ctx }) => {
       if (!ctx.user.shopId) {
