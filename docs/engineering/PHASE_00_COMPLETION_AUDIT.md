@@ -198,3 +198,14 @@ The branch now contains an explicit `ShopMembership` foundation:
 - The new schema/migration must pass a fresh CI run, Prisma validation, and disposable PostgreSQL replay before it can be considered verified.
 
 **Current conclusion:** Phase 00 remains OPEN. The membership data model is now staged additively, but tenant-context enforcement, membership-scoped RBAC, warehouse enforcement, router-wide audit, adversarial tests, migration replay, build/lint gates, credential remediation, and agent runtime validation remain outstanding.
+
+## 12. Disposable migration CI gate added
+
+The CI workflow now provisions an ephemeral PostgreSQL 16 service and adds two gates before client generation/typecheck/tests:
+
+1. `prisma validate` against `packages/database/prisma/schema.prisma`.
+2. `prisma migrate deploy` against the disposable CI database, replaying the complete migration chain from an empty database.
+
+This is intentionally a CI-only database; it does not point to any user or production database. The workflow update is committed, but its first run on the updated workflow must complete successfully before migration replay is marked verified. The older run #560 used the previous workflow definition and cannot certify this new gate.
+
+The existing `lint` script remains `next lint` while the repository uses Next.js 16.3.1; this CLI compatibility has not been validated, so lint is not yet added as a required CI step. Production build is also still outstanding.
