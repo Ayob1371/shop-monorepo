@@ -2,9 +2,13 @@ import { prisma } from '@shop/database';
 import { RecipeNotFoundError, IngredientNotFoundError } from '../domain/errors';
 
 export class RecipeService {
-  async getRecipeDetails(recipeId: string) {
-    const recipe = await prisma.recipe.findUnique({
-      where: { id: recipeId },
+  async getRecipeDetails(recipeId: string, shopId: string | null) {
+    if (!shopId) {
+      throw new RecipeNotFoundError(recipeId);
+    }
+
+    const recipe = await prisma.recipe.findFirst({
+      where: { id: recipeId, menuItem: { shopId } },
       include: {
         ingredients: {
           include: {
@@ -14,7 +18,7 @@ export class RecipeService {
       },
     });
 
-    if (!recipe) {
+    if (!recipe || recipe.ingredients.some((item) => item.ingredient.shopId !== shopId)) {
       throw new RecipeNotFoundError(recipeId);
     }
 
