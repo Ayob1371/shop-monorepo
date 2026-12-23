@@ -11,7 +11,7 @@ vi.mock('../infrastructure/prisma', () => ({
   prisma: {
     $transaction: vi.fn(),
     shift: { findUnique: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), update: vi.fn(), create: vi.fn() },
-    order: { findUniqueOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
+    order: { findUniqueOrThrow: vi.fn(), findFirstOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
     reservation: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
     auditLog: { create: vi.fn() },
     domainEvent: { create: vi.fn() },
@@ -44,6 +44,20 @@ describe('Orders Module Security & Logic', () => {
     await expect(reservationService.createReservation({
       tableId: 'T1', customerId: 'C1', startTime: new Date(), durationHours: 2
     })).rejects.toThrow(ReservationConflictError);
+  });
+
+  it('should prevent another cashier from discounting an order in the same shop', async () => {
+    vi.mocked(prisma.order.findFirstOrThrow).mockResolvedValueOnce({
+      id: 'ORDER_A',
+      shift: { cashierId: 'CASHIER_B' },
+    } as any);
+
+    await expect(orderService.applyDiscount('SHOP_A', 'ORDER_A', 'CASHIER_A', 10)).rejects.toThrow(ForbiddenError);
+    expect(prisma.order.findFirstOrThrow).toHaveBeenCalledWith({
+      where: { id: 'ORDER_A', shopId: 'SHOP_A' },
+      include: { items: true, shift: true },
+    });
+    expect(prisma.order.update).not.toHaveBeenCalled();
   });
 
   it('should prevent negative manual discount via Service validation', async () => {
