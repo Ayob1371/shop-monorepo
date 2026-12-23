@@ -69,12 +69,25 @@ jobs:
             --to-schema-datamodel packages/database/prisma/schema.prisma \
             --shadow-database-url "$SHADOW_DATABASE_URL" \
             --script > /tmp/schema-drift.sql
-          if [ -s /tmp/schema-drift.sql ]; then
-            echo "::group::Generated additive schema migration (diagnostic)"
+          # Prisma emits a comment even when there is no schema drift.
+          # Fail only when the generated script contains executable SQL.
+          if grep -Eqv '^[[:space:]]*(--.*)?
+
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
+      - name: Unit tests
+        run: pnpm test -- --passWithNoTests
+ /tmp/schema-drift.sql; then
+            echo "::group::Generated schema drift SQL (diagnostic)"
             cat /tmp/schema-drift.sql
             echo "::endgroup::"
             exit 2
           fi
+          echo "No migration-to-schema drift detected."
 
       - name: Generate Prisma client
         run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
