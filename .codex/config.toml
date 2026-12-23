@@ -1,14 +1,12 @@
 #:schema https://developers.openai.com/codex/config-schema.json
 
 # Project-local multi-agent configuration.
-# Models are intentionally not pinned; each agent inherits the active Codex model.
-# All specialist agents start read-only. No automatic merge, deployment, or production access.
-
-[features]
-multi_agent = true
+# Custom agents inherit the parent session's model, sandbox, approvals, and tools.
+# Select read-only permissions for the parent session when performing audits.
 
 [agents]
-max_threads = 4
+enabled = true
+max_concurrent_threads_per_session = 4
 max_depth = 1
 
 [agents.product_strategist]
