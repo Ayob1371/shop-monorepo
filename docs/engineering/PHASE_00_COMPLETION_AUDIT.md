@@ -242,3 +242,11 @@ The legacy global warehouse bypass for `MANAGER` was removed. A manager must now
 ### Verification status after these edits
 
 The successful run #562 predates the seed-script, README, package-script, RBAC, and new test changes in this section. A fresh CI run on the latest branch head is required to validate them. The phase remains OPEN: active-shop context, membership-based role evaluation, branch/warehouse enforcement across all routes, full router/service audit, two-tenant adversarial tests, production build/lint, credential lifecycle review, and agent runtime validation remain outstanding.
+
+## 14. Legacy database enum drift discovered and corrected
+
+A comparison of the current Prisma `SystemRole` enum with the original initial SQL migration found that the application schema includes `KITCHEN` and `SUPPORT`, while the initial database migration did not create those two enum values. The previous clean replay could still succeed because Prisma's `migrate deploy` does not compare the resulting database schema with the current Prisma data model.
+
+An additive migration now adds both missing PostgreSQL enum values with `IF NOT EXISTS`. The CI workflow has also been strengthened with a separate shadow database and `prisma migrate diff --from-migrations ... --to-schema-datamodel ... --exit-code` gate. This is intended to detect future drift between the checked-in migration history and the Prisma schema.
+
+The enum correction and drift gate are committed but require a fresh CI run. The prior successful run #562 predates this discovery and does not validate this latest migration or the drift comparison. If the new drift gate reports additional differences, each must be investigated and reconciled rather than bypassed.
