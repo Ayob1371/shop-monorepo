@@ -53,3 +53,19 @@ describe('RBACService finance permissions', () => {
     expect(RBACService.hasPermission('SUPER_ADMIN', 'FINANCE_WRITE')).toBe(true);
   });
 });
+
+describe('RBACService delivery permissions', () => {
+  it('allows tenant managers to manage delivery configuration', () => {
+    expect(RBACService.hasPermission('MANAGER', 'DELIVERY_MANAGE')).toBe(true);
+  });
+
+  it('denies delivery configuration management to support and cashier roles', () => {
+    expect(RBACService.hasPermission('SUPPORT', 'DELIVERY_MANAGE')).toBe(false);
+    expect(RBACService.hasPermission('CASHIER', 'DELIVERY_MANAGE')).toBe(false);
+  });
+
+  it('grants delivery management to shop admins and platform super admins', () => {
+    expect(RBACService.hasPermission('ADMIN', 'DELIVERY_MANAGE')).toBe(true);
+    expect(RBACService.hasPermission('SUPER_ADMIN', 'DELIVERY_MANAGE')).toBe(true);
+  });
+});
