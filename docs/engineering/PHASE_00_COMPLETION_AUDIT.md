@@ -250,3 +250,28 @@ A comparison of the current Prisma `SystemRole` enum with the original initial S
 An additive migration now adds both missing PostgreSQL enum values with `IF NOT EXISTS`. The CI workflow has also been strengthened with a separate shadow database and `prisma migrate diff --from-migrations ... --to-schema-datamodel ... --exit-code` gate. This is intended to detect future drift between the checked-in migration history and the Prisma schema.
 
 The enum correction and drift gate are committed but require a fresh CI run. The prior successful run #562 predates this discovery and does not validate this latest migration or the drift comparison. If the new drift gate reports additional differences, each must be investigated and reconciled rather than bypassed.
+
+## 15. Active tenant resolution and procedure enforcement
+
+### Implemented on the working branch
+
+- Removed the implicit `user.shops[0]` active-shop fallback entirely.
+- A tenant is selected only from the request host, or explicitly via `x-active-shop-id` on localhost. The localhost header is only a selection hint; it does not grant access.
+- Host and local shop resolution now accept only shops whose status is `ACTIVE`.
+- After authentication, the context queries the unique `(userId, shopId)` membership and accepts it only when its status is `ACTIVE`.
+- Non-members receive no tenant `shopId`, no membership ID, no warehouse allow-list, and the effective role `CUSTOMER`, regardless of their legacy global staff role.
+- Membership roles drive tenant permissions. `OWNER` maps to the existing `ADMIN` permission matrix; `VIEWER` maps to `CUSTOMER`; known staff roles retain their matching matrix roles.
+- Only the explicit platform `SUPER_ADMIN` retains its platform-wide role. Even it needs an explicitly resolved active shop before using tenant-scoped procedures.
+- Added a core `tenantProcedure` guard requiring both an active selected shop and a verified membership (or explicit platform super-admin status).
+- Core `scopedProcedure` and auth module permission-bearing `protectedProcedure` now use this tenant guard. Auth-only `authedProcedure` remains available for non-tenant identity/session operations.
+- Added pure unit tests for role mapping and fail-closed tenant access decisions.
+
+### Important compatibility / migration gate
+
+The only automatically backfilled memberships are proven shop owners. Existing staff users with only legacy global roles or implicit `User.shops` links will now be denied tenant-protected operations until explicit memberships are provisioned. This is intentional fail-closed behavior; it avoids granting staff access to every shop or guessing their role. A controlled staff reconciliation/import workflow is still required before broad rollout.
+
+### CI status
+
+The previous fully successful run #562 does not include these new context and procedure changes. The latest run for the membership helper tests was #573 and was superseded/cancelled by subsequent commits. The latest commit therefore requires a fresh completed CI run. The disposable PostgreSQL and schema-drift gates must pass on that exact head before these changes are considered verified.
+
+**Phase 00 remains OPEN.** Outstanding work includes staff membership provisioning and branch scope design, exhaustive router/service/worker review, two-tenant adversarial integration tests, complete build/lint/security gates, and Codex/ECC runtime validation.
