@@ -11,12 +11,27 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: '1'
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_ci?schema=public
 
 jobs:
   verify:
-    name: typecheck + test
+    name: schema + migrations + typecheck + test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shop_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shop_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,6 +49,12 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schema
+        run: pnpm exec prisma validate --schema=packages/database/prisma/schema.prisma
+
+      - name: Replay migrations on disposable PostgreSQL
+        run: pnpm exec prisma migrate deploy --schema=packages/database/prisma/schema.prisma
 
       - name: Generate Prisma client
         run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
