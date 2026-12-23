@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `9adacff980f2ba5583a3a24cd7e4ed1817e43e8b`  
+**Reviewed source commit:** `6f6fb0926cb5e98368ff332408bc55dca3d0d482`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -395,3 +395,23 @@ Remediation:
 **Verification:** CI run [#51432054103](https://github.com/Ayob1371/shop-monorepo/actions/runs/51432054103) completed successfully on commit `9adacff980f2ba5583a3a24cd7e4ed1817e43e8b`. All migrations replayed on disposable PostgreSQL, the drift gate passed, Prisma Client generation and TypeScript succeeded, and the configured unit tests passed.
 
 **Remaining orders limitation:** this is a narrow shift-opening guard, not a complete orders authorization model. Reservation table ownership is still unprovable until a tenant-owned table model is added, and all routes, services, and workers still require a complete call-site audit.
+
+
+## 23. Inventory deduction permission and worker tenant boundaries
+
+The inventory router previously used the core authentication-only `protectedProcedure` for both stock deduction and status lookup. The deduction route did not apply the inventory permission matrix or warehouse allow-list at the procedure boundary, and it did not verify that the supplied warehouse belonged to the active shop. The worker's recipe lookup also did not require the menu item itself to belong to the same shop.
+
+Remediation:
+- The inventory router now uses the auth module's permission-aware, tenant-bound procedure.
+- Enqueuing stock deduction requires `INVENTORY_ADJUST` and checks the requested warehouse against the membership warehouse allow-list.
+- The router also confirms the warehouse and referenced order belong to the active shop before queueing.
+- Reading deduction status requires `INVENTORY_READ` and filters the order by active `shopId`.
+- The worker-side service revalidates warehouse ownership before processing.
+- Recipe lookup now requires the recipe's menu item and its ingredients to belong to the same shop.
+- Cross-shop warehouse errors are treated as permanent business failures rather than retried system failures.
+- Added unit tests for cross-shop warehouse rejection and menu-item/ingredient tenant predicates.
+- Added the auth module workspace dependency and updated the lockfile.
+
+**Verification:** CI run [#51432737637](https://github.com/Ayob1371/shop-monorepo/actions/runs/51432737637) completed successfully on commit `6f6fb0926cb5e98368ff332408bc55dca3d0d482`. Schema validation, all migration replays, drift detection, Prisma Client generation, TypeScript, and configured unit tests passed.
+
+**Remaining inventory limitations:** the test suite validates the service predicates but does not start a real Redis/BullMQ worker or execute a full order-to-stock integration flow. Warehouse membership provisioning, worker retry/failure behavior, idempotency under duplicate jobs, and all inventory direct-query paths remain part of the full audit.
