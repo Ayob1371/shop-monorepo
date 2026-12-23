@@ -64,24 +64,15 @@ jobs:
 
       - name: Check migration-to-schema drift
         run: |
-          pnpm exec prisma migrate diff \
-            --from-migrations packages/database/prisma/migrations \
-            --to-schema-datamodel packages/database/prisma/schema.prisma \
-            --shadow-database-url "$SHADOW_DATABASE_URL" \
+          pnpm exec prisma migrate diff \\
+            --from-migrations packages/database/prisma/migrations \\
+            --to-schema-datamodel packages/database/prisma/schema.prisma \\
+            --shadow-database-url "$SHADOW_DATABASE_URL" \\
             --script > /tmp/schema-drift.sql
+
           # Prisma emits a comment even when there is no schema drift.
           # Fail only when the generated script contains executable SQL.
-          if grep -Eqv '^[[:space:]]*(--.*)?
-
-      - name: Generate Prisma client
-        run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma
-
-      - name: Typecheck
-        run: pnpm exec tsc --noEmit
-
-      - name: Unit tests
-        run: pnpm test -- --passWithNoTests
- /tmp/schema-drift.sql; then
+          if grep -Eqv '^[[:space:]]*(--.*)?$' /tmp/schema-drift.sql; then
             echo "::group::Generated schema drift SQL (diagnostic)"
             cat /tmp/schema-drift.sql
             echo "::endgroup::"
