@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `3161a67697b760b6d437a807da56936407b48fa5`  
+**Reviewed source commit:** `3d078ccf75349acb17d6ce8b2c2de7765aa1392e`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -322,3 +322,20 @@ A focused finance security remediation is now present on the branch:
 **Verification:** CI run [#51429480680](https://github.com/Ayob1371/shop-monorepo/actions/runs/51429480680) completed successfully on commit `a6f33942f80b18613b8fbd6181d34814090bc810`, including schema validation, clean PostgreSQL migration replay, drift check, Prisma generation, typecheck and unit tests. The additional trial-balance service test and final comment cleanup were committed afterward and require the next CI run on the newer head.
 
 **Remaining finance limitations:** this is a bounded router/service remediation, not a complete finance audit. All other code paths that create or mutate `JournalVoucher`, `LedgerEntry`, or `ChartOfAccount` must be enumerated and checked for the same permission and tenant constraints. Finance permissions are currently role-matrix based; per-user permission overrides are not implemented.
+
+
+## 18. Shift-close cross-tenant IDOR remediation
+
+A further orders-module review found that `closeShift` previously loaded and updated a shift by ID alone. Although it checked cashier ownership, a user with memberships in multiple shops could potentially close their own shift while another shop was selected.
+
+The route and service are now fail-closed and tenant-scoped:
+
+- The router rejects shift-close requests without an active `ctx.user.shopId`.
+- The service now requires `shopId` and finds the shift using both `shiftId` and `shopId`.
+- The cash-sales aggregate filters by both `shiftId` and `shopId`.
+- The final shift update includes both `id` and `shopId`.
+- The orders test now covers a cashier attempting to close a shift from another shop and verifies that aggregation and update are not reached.
+
+**Verification:** CI run [#51430377798](https://github.com/Ayob1371/shop-monorepo/actions/runs/51430377798) completed successfully on commit `3d078ccf75349acb17d6ce8b2c2de7765aa1392e`. Schema validation, all migrations replayed on disposable PostgreSQL, drift check, Prisma Client generation, TypeScript, and unit tests all passed. An earlier run for the same change failed only because the test mock omitted an `order.aggregate` spy; the fixture was corrected and the subsequent full run passed.
+
+**Remaining orders limitations:** other order operations and the complete reservation/shift/worker call graph still require a procedure-by-procedure tenant and permission audit. The existing orders test file still contains `@ts-nocheck`, so these passing tests do not establish full static type coverage of its test code.
