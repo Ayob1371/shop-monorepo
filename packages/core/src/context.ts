@@ -137,12 +137,13 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
         mobile: true,
         name: true,
         role: true,
+        active: true,
         warehouseIds: true,
         tokenVersion: true,
         walletBalance: true,
       },
     });
-    if (!user || user.tokenVersion !== payload.tokenVersion) {
+    if (!user || !user.active || user.tokenVersion !== payload.tokenVersion) {
       return { user: null, shop, reqInfo };
     }
 
