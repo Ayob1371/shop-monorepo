@@ -24,3 +24,19 @@ config_file = "agents/product-manager.toml"
 [agents.product_designer]
 description = "Creates evidence-based UX journeys, information architecture, wireframe specifications, and UI interaction states."
 config_file = "agents/product-designer.toml"
+
+[agents.solution_architect]
+description = "Maps architecture, integration boundaries, reliability, and technical trade-offs."
+config_file = "agents/solution-architect.toml"
+
+[agents.restaurant_accounting_expert]
+description = "Analyzes restaurant workflows, inventory, costing, cashiering, and accounting rules."
+config_file = "agents/restaurant-accounting-expert.toml"
+
+[agents.qa_engineer]
+description = "Designs risk-based tests and independently verifies release quality."
+config_file = "agents/qa-engineer.toml"
+
+[agents.security_reviewer]
+description = "Reviews application security, privacy, authorization, and supply-chain risks."
+config_file = "agents/security-reviewer.toml"
