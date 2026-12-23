@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RecipeService } from '../services/RecipeService';
-import { IngredientNotFoundError, RecipeNotFoundError } from '../domain/errors';
+import { RecipeService } from '../src/services/RecipeService';
+import { IngredientNotFoundError, RecipeNotFoundError } from '../src/domain/errors';
 
 const mocks = vi.hoisted(() => ({
   productVariantFindFirst: vi.fn(),
