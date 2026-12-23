@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@shop/core": "workspace:*",
+    "@shop/module-auth": "workspace:*",
     "@shop/database": "workspace:*",
     "@trpc/server": "^11.0.0",
     "zod": "^3.23.8"
