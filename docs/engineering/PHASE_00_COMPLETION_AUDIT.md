@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `a6c6a39ac28a964940d55c527aa7afe3cd9f58b2`  
+**Reviewed source commit:** `fb2b9c5012f67ca310627e281eb419c6fc339715`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -464,3 +464,21 @@ Confirmed issues include:
 - Ratings, coupons, contest entries, and several related operations are not consistently scoped to the host shop. Coupon usage is also not atomically bounded against concurrent redemptions.
 
 **Release decision:** this router is a **critical Phase 00 blocker**. It must not be considered tenant-safe or production-ready. Before enabling it for multiple restaurants, the router needs a coordinated redesign using `ctx.shop.id` for public host-bound operations, tenant-bound procedures for staff, explicit membership-scoped staff management, verified customer identity for private loyalty/support data, and shop-scoped reads/writes for orders, shifts, ratings, coupons, and inventory. The related data models must also be reviewed for tenant keys and constraints. A full endpoint matrix and two-tenant adversarial tests are required before this blocker can close.
+
+
+## 27. Aram router — bounded operational tenant remediation
+
+A bounded first remediation was applied to the Aram-specific router without claiming the entire plugin is fixed:
+
+- Replaced its custom global-role permission check with the auth module's tenant-bound permission procedure.
+- Changed staff/section operational gates to require tenant context.
+- Public menu reads now use the host-resolved `ctx.shop.id`.
+- Public dine-in order submission now derives `shopId` from the host, filters menu items and kitchen warehouse by that shop, and no longer writes the hardcoded `aram-main` tenant.
+- Public order status and receipt lookup now filter by host shop.
+- Kitchen and POS order lists, order transitions, payment, discount, finalization, and shift open/close now filter or write by the active shop.
+- Aram inventory overview, movement, ingredient, and warehouse queries now use the active shop; the `aram-main` fallback was removed from stock writes.
+- Menu-name lookups are tenant-filtered.
+
+**Verification:** CI run [#51434669404](https://github.com/Ayob1371/shop-monorepo/actions/runs/51434669404) completed successfully on commit `fb2b9c5012f67ca310627e281eb419c6fc339715`. Schema validation, migration replay, drift, Prisma generation, typecheck, and unit tests passed.
+
+**Critical blocker remains open:** the Aram router still contains globally scoped staff-management queries and customer features. In particular, club status/loyalty earning, public support ticket lookup/replies, ratings, coupons/contest entries, site settings/courtyard configuration, pulse counts, and staff management are not fully shop-scoped or protected by verified customer identity. Several underlying models (`Rating`, `Coupon`, `ContestEntry`, `SupportTicket`, `SiteSetting`, `CourtyardSpace`) lack tenant keys. The staff-create path still accepts a `SUPER_ADMIN` role and does not provision a shop membership. The router must remain a critical Phase 00 blocker until its data model, identity verification, and every endpoint are redesigned and covered by two-tenant adversarial tests.
