@@ -13,6 +13,7 @@ vi.mock('../infrastructure/prisma', () => ({
     shift: { findUnique: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), update: vi.fn(), create: vi.fn() },
     order: { findUniqueOrThrow: vi.fn(), findFirstOrThrow: vi.fn(), aggregate: vi.fn(), update: vi.fn() },
     reservation: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
+    customer: { findFirst: vi.fn() },
     auditLog: { create: vi.fn() },
     domainEvent: { create: vi.fn() },
   },
@@ -40,10 +41,23 @@ describe('Orders Module Security & Logic', () => {
   });
 
   it('should prevent concurrent reservations on the same table', async () => {
+    vi.mocked(prisma.customer.findFirst).mockResolvedValueOnce({ id: 'C1' } as any);
     vi.mocked(prisma.reservation.findFirst).mockResolvedValueOnce({ id: 'R1', tableId: 'T1' } as any);
     await expect(reservationService.createReservation({
       tableId: 'T1', customerId: 'C1', startTime: new Date(), durationHours: 2
-    })).rejects.toThrow(ReservationConflictError);
+    }, 'SHOP_A')).rejects.toThrow(ReservationConflictError);
+  });
+
+  it('should reject a reservation customer owned by another shop', async () => {
+    vi.mocked(prisma.customer.findFirst).mockResolvedValueOnce(null);
+    await expect(reservationService.createReservation({
+      tableId: 'T1', customerId: 'CUSTOMER_SHOP_B', startTime: new Date(), durationHours: 2
+    }, 'SHOP_A')).rejects.toThrow(ForbiddenError);
+    expect(prisma.customer.findFirst).toHaveBeenCalledWith({
+      where: { id: 'CUSTOMER_SHOP_B', shopId: 'SHOP_A' },
+      select: { id: true },
+    });
+    expect(prisma.reservation.create).not.toHaveBeenCalled();
   });
 
   it('should prevent another cashier from discounting an order in the same shop', async () => {
