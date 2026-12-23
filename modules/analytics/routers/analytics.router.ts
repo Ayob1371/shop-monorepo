@@ -62,7 +62,7 @@ export const analyticsRouter = router({
         return await analyticsService.getTopProducts({
           startDate: input.startDate,
           endDate: input.endDate
-        }, input.limit, ctx.user.shopId);
+        }, ctx.user.shopId, input.limit);
       } catch (error) {
         mapAnalyticsError(error);
       }
