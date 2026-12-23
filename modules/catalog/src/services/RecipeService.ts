@@ -41,7 +41,7 @@ export class RecipeService {
           include: {
             recipe: {
               include: {
-                ingredients: true,
+                ingredients: { include: { ingredient: true } },
               },
             },
           },
@@ -54,6 +54,9 @@ export class RecipeService {
     }
 
     const recipe = variant.recipe.recipe;
+    if (recipe.ingredients.some((item) => item.ingredient.shopId !== shopId)) {
+      throw new RecipeNotFoundError(variantId);
+    }
 
     return {
       id: recipe.id,
