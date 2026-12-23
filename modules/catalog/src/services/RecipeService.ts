@@ -1,5 +1,5 @@
 import { prisma } from '@shop/database';
-import { RecipeNotFoundError } from '../domain/errors';
+import { RecipeNotFoundError, IngredientNotFoundError } from '../domain/errors';
 
 export class RecipeService {
   async getRecipeDetails(recipeId: string) {
@@ -30,8 +30,12 @@ export class RecipeService {
   }
 
   async getRecipeForVariant(shopId: string | null, variantId: string) {
-    const variant = await prisma.productVariant.findUnique({
-      where: { id: variantId },
+    if (!shopId) {
+      throw new RecipeNotFoundError(variantId);
+    }
+
+    const variant = await prisma.productVariant.findFirst({
+      where: { id: variantId, shopId },
       include: {
         recipe: {
           include: {
@@ -46,12 +50,6 @@ export class RecipeService {
     });
 
     if (!variant || !variant.recipe || !variant.recipe.recipe) {
-      throw new RecipeNotFoundError(variantId);
-    }
-
-    // C1 fix: guard مستأجری — عدم تطابق به‌صورت 404 گزارش می‌شود تا
-    // وجودِ رکورد متعلق به فروشگاه‌های دیگر لو نرود
-    if (shopId && variant.shopId !== shopId) {
       throw new RecipeNotFoundError(variantId);
     }
 
@@ -76,9 +74,13 @@ export class RecipeService {
     preparationTime: number,
     expectedVersion?: number
   ) {
+    if (!shopId) {
+      throw new RecipeNotFoundError(variantId);
+    }
+
     return await prisma.$transaction(async (tx) => {
-      const variant = await tx.productVariant.findUnique({
-        where: { id: variantId },
+      const variant = await tx.productVariant.findFirst({
+        where: { id: variantId, shopId },
         include: { recipe: true },
       });
 
@@ -86,9 +88,15 @@ export class RecipeService {
         throw new RecipeNotFoundError(variantId);
       }
 
-      // C1 fix: guard مستأجری برای عملیات نوشتن
-      if (shopId && variant.shopId !== shopId) {
-        throw new RecipeNotFoundError(variantId);
+      const ingredientIds = ingredients.map((ingredient) => ingredient.inventoryItemId);
+      const ownedIngredients = await tx.ingredient.findMany({
+        where: { id: { in: ingredientIds }, shopId },
+        select: { id: true },
+      });
+      const ownedIngredientIds = new Set(ownedIngredients.map((ingredient) => ingredient.id));
+      const foreignIngredient = ingredientIds.find((ingredientId) => !ownedIngredientIds.has(ingredientId));
+      if (foreignIngredient) {
+        throw new IngredientNotFoundError(foreignIngredient);
       }
 
       const recipeId = variant.recipe.recipeId;
