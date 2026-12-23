@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `6f6fb0926cb5e98368ff332408bc55dca3d0d482`  
+**Reviewed source commit:** `0dd8751958e50d58d4196d9b53ff00fb0664d66f`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -415,3 +415,19 @@ Remediation:
 **Verification:** CI run [#51432737637](https://github.com/Ayob1371/shop-monorepo/actions/runs/51432737637) completed successfully on commit `6f6fb0926cb5e98368ff332408bc55dca3d0d482`. Schema validation, all migration replays, drift detection, Prisma Client generation, TypeScript, and configured unit tests passed.
 
 **Remaining inventory limitations:** the test suite validates the service predicates but does not start a real Redis/BullMQ worker or execute a full order-to-stock integration flow. Warehouse membership provisioning, worker retry/failure behavior, idempotency under duplicate jobs, and all inventory direct-query paths remain part of the full audit.
+
+
+## 24. Analytics cross-tenant report isolation
+
+The analytics router already required an active tenant and a read scope, but the shift-performance service explicitly queried shifts without `shopId`. Its comments acknowledged that it returned data across all tenants. Top-product analytics also treated `shopId` as optional and looked up product names without a tenant predicate.
+
+Remediation:
+- `getShiftPerformance` now requires `shopId` and filters both shifts and their included orders by that shop.
+- The router passes the active shop to the service.
+- `getTopProducts` now requires `shopId` rather than accepting an unscoped call.
+- Order-item aggregation and product-name lookup both filter by the active shop.
+- Added service tests asserting the tenant predicate on each query.
+
+**Verification:** CI run [#51433296323](https://github.com/Ayob1371/shop-monorepo/actions/runs/51433296323) completed successfully on commit `0dd8751958e50d58d4196d9b53ff00fb0664d66f`. Prisma migration replay, schema drift check, client generation, typecheck, and unit tests all passed.
+
+**Remaining analytics limitations:** the tests assert query construction but do not validate real multi-tenant datasets, large-data aggregation correctness, or report authorization against every role. Build/lint and two-tenant integration evidence remain open.
