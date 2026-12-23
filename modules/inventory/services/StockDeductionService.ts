@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 
 // Workspace Internal Imports
 import { prisma } from '@shop/database';
-import { RecipeNotFoundError, InsufficientStockError } from '../domain/errors';
+import { RecipeNotFoundError, InsufficientStockError, WarehouseNotFoundError } from '../domain/errors';
 
 // Main Logic Implementation
 export class StockDeductionService {
@@ -18,10 +18,19 @@ export class StockDeductionService {
   }) {
     const { shopId, menuItemId, orderQuantity, warehouseId, referenceId } = params;
 
+    const warehouse = await this.tx.warehouse.findFirst({
+      where: { id: warehouseId, shopId },
+      select: { id: true },
+    });
+    if (!warehouse) {
+      throw new WarehouseNotFoundError(warehouseId);
+    }
+
     const recipe = await this.tx.recipe.findFirst({
-      where: { 
+      where: {
         menuItemId,
-        ingredients: { some: { ingredient: { shopId } } }
+        menuItem: { shopId },
+        ingredients: { some: { ingredient: { shopId } } },
       },
       include: {
         ingredients: { include: { ingredient: true } },
