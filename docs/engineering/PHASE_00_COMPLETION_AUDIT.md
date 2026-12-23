@@ -103,3 +103,42 @@ This register joins the verifiable Phase 0 baseline requirements with the known 
 ## 7. Current conclusion
 
 The repository baseline has useful documentation and a successful CI run for typecheck and the current Vitest suite. However, the inspected source shows material gaps in explicit shop membership, active-tenant resolution, tenant-scoped role/warehouse authorization, and adversarial isolation evidence. Therefore Phase 00 is **still open** and must not be marked 100% complete. The next implementation work is the membership/tenant-context design and full sensitive-call-site inventory, followed by tested migrations and two-tenant verification.
+
+
+## 8. Additional router-level audit (same reviewed commit)
+
+A first-pass scan of all discovered top-level domain router files found the following authorization patterns. This is a router-level triage, not yet a full procedure-by-procedure review of every service and query.
+
+### Confirmed high-risk patterns
+
+- `modules/core-finance/routers/finance.router.ts` imports `protectedProcedure` from `@shop/core`. In the inspected core implementation, `protectedProcedure` is only an alias of `authedProcedure`; it checks for a live login but does not check a finance permission. The router then checks only that `ctx.user.shopId` exists before invoking voucher/trial-balance services. This means the router-level authorization boundary is weaker than its name suggests.
+- The same core `protectedProcedure` alias is used by the inspected CRM, purchasing, and inventory routers. Their procedures must not be considered permission-protected merely because they use the name `protectedProcedure`.
+- `modules/delivery/src/routers/delivery.router.ts` uses `authedProcedure` for management of delivery radius. No dedicated delivery-management permission is applied in the inspected route.
+- `modules/purchasing/routers/purchasing.router.ts` creates a supplier using `prisma.supplier.create({ data: input })` after checking only that a shop context exists. The inspected create path does not bind `shopId` from trusted context. This is consistent with the earlier supplier-ownership finding.
+- `modules/orders/src/routers/ordersRouter.ts` uses `authedProcedure` for several staff operations including finalize, shift, and discount workflows. Service-level checks may exist, but a complete role/permission matrix and adversarial tests are still required.
+- `server/aram/aramRouter.ts` contains a large set of procedures, including public procedures and direct Prisma operations. A public dine-in submit path writes a hard-coded `shopId: 'aram-main'`; other operations query or mutate records by IDs and need individual authorization/tenant review. The file is approximately 1,400 lines and cannot be certified from a keyword scan alone.
+- `modules/analytics/routers/analytics.router.ts` uses the core `scopedProcedure`, which checks role permissions but does not itself enforce shop scope. The router passes `ctx.user.shopId` to some service calls; each query and every aggregate/export path still needs verification.
+- `modules/catalog/src/routers/catalogRouter.ts` also uses `scopedProcedure` and passes `ctx.user.shopId` to the inspected services; service queries and related-record ownership must still be verified.
+- `modules/inventory/router.ts` includes explicit shop filters for the inspected order lookup paths. That is positive local evidence, but it does not prove all inventory services, worker jobs, or warehouse IDs are bound to the same tenant.
+
+### Router triage table
+
+| Router | Observed procedure base | Initial assessment |
+|---|---|---|
+| Analytics | core `scopedProcedure` | Role check exists; tenant predicates need per-query verification |
+| Catalog | module `scopedProcedure` | Role check exists; tenant predicates need service review |
+| Delivery | core `authedProcedure` | Management permission gap |
+| Finance | core `protectedProcedure` = auth only | Finance permission gap |
+| CRM | core `protectedProcedure` = auth only | Per-action permission gap |
+| Inventory | core `protectedProcedure` = auth only | Per-action permission gap; some explicit shop filters observed |
+| Orders | module `authedProcedure` | Staff role/permission gap unless service-level enforcement proves otherwise |
+| Purchasing | core `protectedProcedure` = auth only | Permission gap and supplier tenant-binding defect |
+| Restaurant operations (ARAM) | mixed public/custom staff gates | Requires dedicated procedure-by-procedure audit; hard-coded tenant identifier observed |
+
+### Immediate consequence
+
+Do not expose finance, purchasing, staff operations, delivery management, inventory mutations, or tenant-sensitive analytics to production users on the assumption that `protectedProcedure` means role authorization. First replace ambiguous procedure naming/contracts with explicit authentication, permission, active-shop membership, and branch/warehouse scope checks; then add tests that prove denial as well as success.
+
+## 9. Updated completion conclusion
+
+The router triage materially increases the confirmed security work. In particular, several routers import a core `protectedProcedure` that is authentication-only. The phase cannot be marked complete until these procedure boundaries and their underlying service queries are corrected and covered by cross-tenant and role-based tests. No application code was changed by this audit update.
