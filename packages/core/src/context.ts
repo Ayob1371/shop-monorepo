@@ -95,9 +95,9 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
   if (domain !== 'localhost') {
     const found = await prisma.shop.findUnique({
       where: { domain },
-      select: { id: true, domain: true },
+      select: { id: true, domain: true, status: true },
     });
-    if (found) shop = { id: found.id, domain: found.domain };
+    if (found?.status === 'ACTIVE') shop = { id: found.id, domain: found.domain };
   }
   // Local development may explicitly select a shop; this is never trusted
   // until the authenticated user has an ACTIVE membership in that shop.
