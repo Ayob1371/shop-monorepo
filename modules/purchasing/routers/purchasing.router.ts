@@ -1,4 +1,5 @@
-import { router, protectedProcedure } from '@shop/core';
+import { router } from '@shop/core';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { PurchasingService } from '../services/purchasing.service';
@@ -25,7 +26,7 @@ function mapPurchasingError(err: unknown): never {
 }
 
 export const purchasingRouter = router({
-  createSupplier: protectedProcedure
+  createSupplier: protectedProcedure(Permission.INVENTORY_MANAGE_SUPPLIER)
     .input(z.object({
       name: z.string(),
       phone: z.string().optional(),
@@ -46,7 +47,10 @@ export const purchasingRouter = router({
       }
     }),
 
-  createPurchaseInvoice: protectedProcedure
+  createPurchaseInvoice: protectedProcedure(
+    Permission.INVENTORY_ADJUST,
+    (input: { warehouseId: string }) => ({ warehouseId: input.warehouseId })
+  )
     .input(z.object({
       invoiceNumber: z.string(),
       supplierId: z.string(),
