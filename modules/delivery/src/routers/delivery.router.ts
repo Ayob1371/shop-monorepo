@@ -52,8 +52,8 @@ export const deliveryRouter = router({
       radiusKm: z.number().min(1).max(100),
     }))
     .mutation(async ({ ctx, input }) => {
-      // NOTE: مدل DeliveryConfig هنوز shopId ندارد (فاز اسکیما) — الان سراسری است؛
-      // در فاز اسکیما: shopId-scoped config + Permission اختصاصی DELIVERY_MANAGE
+      // DeliveryConfig is tenant-scoped; the dedicated permission guard
+      // above restricts configuration changes to authorized shop managers.
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
