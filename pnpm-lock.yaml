@@ -267,6 +267,9 @@ importers:
       '@shop/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@shop/module-auth':
+        specifier: workspace:*
+        version: link:../auth
       '@trpc/server':
         specifier: ^11.0.0
         version: 11.18.0(typescript@5.9.3)
