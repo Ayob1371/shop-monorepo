@@ -209,3 +209,36 @@ The CI workflow now provisions an ephemeral PostgreSQL 16 service and adds two g
 This is intentionally a CI-only database; it does not point to any user or production database. The workflow update is committed, but its first run on the updated workflow must complete successfully before migration replay is marked verified. The older run #560 used the previous workflow definition and cannot certify this new gate.
 
 The existing `lint` script remains `next lint` while the repository uses Next.js 16.3.1; this CLI compatibility has not been validated, so lint is not yet added as a required CI step. Production build is also still outstanding.
+
+## 13. Migration CI result and bootstrap / warehouse-scope hardening
+
+### Verified CI run #562
+
+Run [#562](https://github.com/Ayob1371/shop-monorepo/actions/runs/51423740603) completed successfully on commit `7effb5ec5b12be09b1018a91f6665ff8eac57083`. All of the following steps succeeded:
+
+- Dependency installation with frozen lockfile.
+- Prisma schema validation.
+- Full migration replay on a disposable PostgreSQL 16 database.
+- Prisma Client generation.
+- TypeScript typecheck.
+- Configured Vitest unit tests.
+
+This is the first recorded successful clean-database replay for the current migration chain. It validates the membership migration as authored at that commit; it does not prove production data compatibility or cross-tenant runtime authorization.
+
+### Fixed demo credential removed from bootstrap path
+
+- `seed-admin.ts` no longer embeds or prints a shared password.
+- The script now requires `SEED_ADMIN_PASSWORD` (minimum 16 characters), refuses to run when `NODE_ENV=production`, creates a local `ADMIN` account rather than a platform `SUPER_ADMIN`, and ensures the shop owner has an explicit `OWNER` membership.
+- The root package now exposes the documented `seed-admin` script.
+- README instructions identify it as local-development-only and require a unique supplied secret.
+- Existing accounts are not silently password-reset by rerunning the seed (`update: {}` remains intentional).
+
+### Warehouse-scope hardening
+
+The legacy global warehouse bypass for `MANAGER` was removed. A manager must now have the requested warehouse ID in the allow-list passed to `RBACService.enforceScope`; only the explicit platform `SUPER_ADMIN` role retains the legacy global bypass. A focused test suite was added for manager denial, allow-list success, cross-warehouse denial, and the platform override.
+
+**Compatibility note:** this is fail-closed behavior and may deny manager operations where the old global bypass was relied upon. Before enabling staff workflows broadly, migrate warehouse grants to explicit shop memberships and verify the active-shop predicate end-to-end. The new `ShopMembership.warehouseIds` is not yet wired into request context or all procedures.
+
+### Verification status after these edits
+
+The successful run #562 predates the seed-script, README, package-script, RBAC, and new test changes in this section. A fresh CI run on the latest branch head is required to validate them. The phase remains OPEN: active-shop context, membership-based role evaluation, branch/warehouse enforcement across all routes, full router/service audit, two-tenant adversarial tests, production build/lint, credential lifecycle review, and agent runtime validation remain outstanding.
