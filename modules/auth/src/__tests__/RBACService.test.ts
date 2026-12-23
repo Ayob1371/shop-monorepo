@@ -69,3 +69,22 @@ describe('RBACService delivery permissions', () => {
     expect(RBACService.hasPermission('SUPER_ADMIN', 'DELIVERY_MANAGE')).toBe(true);
   });
 });
+
+describe('RBACService shift permissions', () => {
+  it('allows cashiers and managers to open shifts', () => {
+    expect(RBACService.hasPermission('CASHIER', 'SHIFT_OPEN')).toBe(true);
+    expect(RBACService.hasPermission('MANAGER', 'SHIFT_OPEN')).toBe(true);
+  });
+
+  it('denies shift opening to waiter, kitchen, support and inventory roles', () => {
+    expect(RBACService.hasPermission('WAITER', 'SHIFT_OPEN')).toBe(false);
+    expect(RBACService.hasPermission('KITCHEN', 'SHIFT_OPEN')).toBe(false);
+    expect(RBACService.hasPermission('SUPPORT', 'SHIFT_OPEN')).toBe(false);
+    expect(RBACService.hasPermission('INVENTORY_MANAGER', 'SHIFT_OPEN')).toBe(false);
+  });
+
+  it('allows shop admins and platform super admins to open shifts', () => {
+    expect(RBACService.hasPermission('ADMIN', 'SHIFT_OPEN')).toBe(true);
+    expect(RBACService.hasPermission('SUPER_ADMIN', 'SHIFT_OPEN')).toBe(true);
+  });
+});
