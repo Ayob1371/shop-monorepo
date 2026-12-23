@@ -170,3 +170,31 @@ The first two PR CI attempts after the purchasing change failed during dependenc
 
 
 The lockfile follow-up was itself corrected after inspection: the first insertion landed in the analytics importer because the dependency block was structurally similar. The current lockfile has been re-read and verified to leave `modules/analytics` unchanged and add `@shop/module-auth` only under `modules/purchasing`. The current branch head is `0c5e6ed11573e5d5374edff8eeff4e4137fe2cac`; the earlier failed CI runs predate this corrected lockfile and must not be used as validation of the latest tree.
+
+## 11. CI confirmation and additive membership foundation
+
+### CI evidence update
+
+- PR workflow run #557 (run ID `51422654391`) completed successfully on the previously reviewed head `a3330eadb963c70efc98f68ab248e29e3cc5b4cc`.
+- The completed job ran dependency installation, Prisma Client generation, TypeScript checking, and the configured unit tests; every listed step succeeded.
+- This confirms the purchasing dependency/lockfile correction on that head. It does **not** validate the new membership schema/migration committed after that run, nor does it cover lint, production build, clean-database migration replay, or tenant-isolation integration tests.
+
+### New additive schema work
+
+The branch now contains an explicit `ShopMembership` foundation:
+
+- A user can have a distinct membership per shop, protected by a unique `(userId, shopId)` constraint.
+- Membership role and lifecycle status are separate from the legacy global `User.role`.
+- Memberships have a shop-local `warehouseIds` allow-list field, initially empty by default.
+- Membership rows are indexed by shop/status and user/status.
+- The migration backfills only the relationship that is unambiguously established by the current schema: `Shop.ownerId` becomes an active `OWNER` membership.
+- The migration deliberately does **not** infer staff roles from the legacy implicit `User.shops` many-to-many relation. Those rows require explicit reconciliation; silently assigning staff permissions would be unsafe.
+
+### Deliberate non-claims and next gates
+
+- The migration has been authored but has **not** been executed against PostgreSQL. SQL compatibility, `gen_random_uuid()` availability, clean replay, backfill counts, and schema drift remain unverified.
+- Runtime context still uses the legacy active-shop fallback and global role/warehouse fields. The new membership table is not yet the authorization source; do not treat this additive foundation as a tenant-isolation fix.
+- Before switching context to memberships, implement an explicit active-shop selection contract and verify active membership for both host-resolved and user-selected shops. Define a safe staff migration/reconciliation path first so existing staff are not silently locked out or over-granted.
+- The new schema/migration must pass a fresh CI run, Prisma validation, and disposable PostgreSQL replay before it can be considered verified.
+
+**Current conclusion:** Phase 00 remains OPEN. The membership data model is now staged additively, but tenant-context enforcement, membership-scoped RBAC, warehouse enforcement, router-wide audit, adversarial tests, migration replay, build/lint gates, credential remediation, and agent runtime validation remain outstanding.
