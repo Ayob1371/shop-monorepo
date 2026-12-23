@@ -1,0 +1,105 @@
+# Phase 00 — Completion Audit and Evidence Register
+
+**Status:** OPEN — not eligible for 100% completion  
+**Reviewed repository:** `Ayob1371/shop-monorepo`  
+**Reviewed branch:** `chore/ecc-adoption-blueprint`  
+**Reviewed commit:** `79f9e0b38b08c2f5d2eef36e913fb6e0c9ca83a4`  
+**PR:** #2 (open, draft; not merged)  
+**Review method:** GitHub source/tree inspection and existing GitHub Actions evidence. No local checkout, database connection, migration execution, or deployment was performed.
+
+## 1. Scope clarification
+
+The repository's `docs/engineering/ECC_ADOPTION_BLUEPRINT.md` defines an ECC **Phase 0 — Baseline audit** and later rollout phases. The broader project conversations also used a numbered Phase 00 work sequence (including 11.xx checkpoints). The full historical 11.xx checklist is not present in the current repository tree, so this document does not invent or renumber those historical steps.
+
+This register joins the verifiable Phase 0 baseline requirements with the known Phase 00 architecture/security work: identity, shop membership, tenant context, RBAC, branch/warehouse scope, sensitive routers, tests, and CI. It is an evidence ledger, not a declaration that all these items are already complete.
+
+## 2. Verified positive evidence
+
+- Root project instructions were read. The Next.js-generated block in `AGENTS.md` is preserved.
+- The current tree and major workspace areas were inspected.
+- Root package scripts, workspace layout, Vitest configuration, CI workflow and Prisma migration inventory were inspected.
+- CI run [#547](https://github.com/Ayob1371/shop-monorepo/actions/runs/51419403429) for the reviewed commit completed successfully. Its steps were dependency installation, Prisma Client generation, TypeScript checking, and Vitest.
+- The current migration directory contains an initial migration and a reservation-overlap constraint migration.
+- One test file was discovered under the configured Vitest include pattern: `modules/orders/src/__tests__/orders.test.ts`. It uses `// @ts-nocheck`; it is not evidence of broad typed or tenant-isolation coverage.
+- The PR remains open and Draft. No merge or deployment was performed.
+
+## 3. Confirmed architecture and security findings
+
+### P0 — Tenant identity and active-shop resolution
+
+1. **No explicit ShopMembership model was found in the inspected Prisma schema/tree.** The current schema uses the implicit `User.shops` many-to-many relation. There is no explicit per-membership role, permission set, branch scope, membership status, or invitation/audit lifecycle in that model.
+2. **Context selects an arbitrary first shop when host resolution does not identify a shop.** In `packages/core/src/context.ts`, the user query selects `shops: { select: { id: true }, take: 1 }`; `ContextUser.shopId` becomes `shop?.id ?? user.shops[0]?.id ?? null`. A multi-shop user therefore has no explicit, authenticated active-shop selection contract. The result can depend on relation ordering.
+3. **Host-based shop resolution is not equivalent to membership authorization.** A shop resolved from the request host is placed in `ctx.shop`, but the inspected context code does not demonstrate a check that the authenticated user is an active member/owner of that shop before assigning it as `ctx.user.shopId`.
+4. **Role is global on User and token, not scoped to a shop membership.** `User.role` is a single `SystemRole`; session token creation carries that role. The current model cannot represent different roles for the same person in different shops.
+5. **Warehouse IDs are stored on User and copied into the token.** This is a user-global scope, not an explicit shop/branch membership scope. The warehouse authorization path must be tied to the active shop and verified against warehouse ownership.
+
+### P0 — RBAC and scope enforcement
+
+6. `packages/core/src/trpc.ts` defines `scopedProcedure` as a role-permission check only. It does not apply shop or branch predicates.
+7. `modules/auth/src/routers/trpc.ts` adds optional warehouse scope to its `protectedProcedure`, but that does not prove every sensitive router uses it. The complete procedure-by-procedure call-site matrix remains to be built.
+8. `modules/auth/src/services/RBACService.ts` grants global warehouse scope to `MANAGER` and `SUPER_ADMIN` through `GLOBAL_SCOPE_ROLES`. This is not safe as a tenant-scoped rule unless a separately enforced shop boundary is guaranteed on every data access.
+9. The current role-permission matrix is global by `SystemRole`; there is no verified per-shop permission override model.
+
+### P0 — Data model and ownership
+
+10. The inspected schema has nullable `shopId` on business models including `Order`, `Shift`, `MenuItem`, `Customer`, `Supplier`, `ChartOfAccount`, and `JournalVoucher`. Some other inventory models have required `shopId`. Ownership and legacy/global-row rules are not consistently enforced by schema.
+11. `PurchaseInvoice` and `PurchaseInvoiceItem` do not carry direct `shopId` in the inspected schema. Their tenant boundary must be enforced through a verified supplier/warehouse/ingredient ownership chain and database constraints where feasible.
+12. The `Shop` model has a required `ownerId`, but owner access alone does not replace explicit staff membership and scoped authorization.
+
+### P1 — Baseline quality and security automation
+
+13. Root `package.json` defines `lint: next lint`; the installed Next.js 16 CLI behavior was not verified in the available environment.
+14. The current CI workflow does not run production build, lint, migration replay, security tests, dependency scanning, or secret scanning. It runs install, Prisma generate, TypeScript check, and Vitest.
+15. README contains a fixed demo administrator credential. It must not be used for production onboarding; bootstrap credentials must be environment-specific and rotated/removed before public production use.
+16. The test suite is narrow and includes a `ts-nocheck` test file. No dedicated two-tenant adversarial suite was found in the configured test scope.
+17. Clean-database migration replay and migration SQL review have not been executed in this audit.
+18. Codex agent definitions/configuration exist in the branch, but their runtime loading, schema validity, permission boundaries, and task execution have not been demonstrated by this repository CI run.
+
+## 4. Completion matrix
+
+| Workstream | Evidence status | Required to close |
+|---|---|---|
+| Repository / stack inventory | Complete (static) | Re-check after code changes |
+| Root agent guidance | Complete (static) | Preserve generated Next.js block |
+| Scripts / workspace / CI inventory | Complete (static) | Verify all commands in supported environment |
+| Test inventory | Partial | Expand meaningful tests; remove unjustified ts-nocheck |
+| Lint / production build | Open | Run successfully and add reproducible CI gates |
+| Prisma migrations | Open | Review SQL and replay from empty disposable PostgreSQL |
+| ShopMembership architecture | Blocked / not implemented | Define and implement explicit membership and migration plan |
+| Active tenant context | Blocked / unsafe design observed | Resolve active shop from trusted membership and fail closed |
+| Tenant-scoped roles and permissions | Blocked / not implemented | Membership-level role/permissions and authorization matrix |
+| Branch / warehouse scope | Open | Bind warehouses to active shop and test every access path |
+| Sensitive router audit | Open | Enumerate every procedure/service/worker and prove scope |
+| Two-tenant isolation tests | Open | Adversarial read/write tests across every sensitive domain |
+| Demo bootstrap credential | Open | Replace fixed credential path and verify no production default |
+| Agent/ECC runtime validation | Open | Validate config against installed tool and run bounded pilot |
+| CI quality gates | Partial | Build, lint, migration/security tests and scan decisions |
+| Runtime / deployment / recovery | Not assessed | Controlled disposable environment and documented acceptance |
+
+## 5. Safe execution order
+
+1. Freeze the tenant model decision: explicit `ShopMembership` with membership status, role/permissions, and branch scope; define owner semantics and active-shop selection.
+2. Inventory every router, procedure, service, worker, scheduled task and direct Prisma access. Record required authentication, permission, tenant predicate and branch/warehouse predicate.
+3. Define a data migration/backfill plan for current implicit User-Shop relations, global User.role, User.warehouseIds, nullable shopId rows, and legacy/system records. Do not apply a migration until the ownership mapping is proven against the disposable dataset.
+4. Implement tenant context and fail-closed authorization with regression tests before converting all sensitive data access.
+5. Secure purchasing, analytics, inventory, orders, finance, CRM, catalog, delivery and the restaurant operations router using the same trusted tenant context.
+6. Build a disposable PostgreSQL dataset with at least two shops, multiple memberships, different roles, branches and warehouses. Run adversarial cross-tenant read/write tests.
+7. Review migration SQL and replay all migrations from an empty database; test backfill, constraints and rollback/recovery.
+8. Verify lint/build/typecheck/unit/integration/security checks and add only reproducible CI gates.
+9. Remove or replace fixed demo-admin bootstrap credentials and document a safe first-run process.
+10. Validate Codex configuration and the bounded multi-agent workflow; document what actually runs and what remains manual.
+11. Obtain independent review of the final diff and attach CI/database/test evidence.
+
+## 6. Explicit non-goals and safety boundaries
+
+- No production database was accessed.
+- No migration or destructive schema change was applied.
+- No secret or credential was changed.
+- No deployment was performed.
+- No merge to `main` was performed.
+- Do not overwrite the known uncommitted local file `app/_modules/auth/components/AuthPanel.tsx`; it is not represented by this GitHub branch.
+- Do not claim a 100% completion percentage until every required row has reproducible evidence.
+
+## 7. Current conclusion
+
+The repository baseline has useful documentation and a successful CI run for typecheck and the current Vitest suite. However, the inspected source shows material gaps in explicit shop membership, active-tenant resolution, tenant-scoped role/warehouse authorization, and adversarial isolation evidence. Therefore Phase 00 is **still open** and must not be marked 100% complete. The next implementation work is the membership/tenant-context design and full sensitive-call-site inventory, followed by tested migrations and two-tenant verification.
