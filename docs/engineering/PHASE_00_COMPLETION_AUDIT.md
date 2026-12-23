@@ -142,3 +142,23 @@ Do not expose finance, purchasing, staff operations, delivery management, invent
 ## 9. Updated completion conclusion
 
 The router triage materially increases the confirmed security work. In particular, several routers import a core `protectedProcedure` that is authentication-only. The phase cannot be marked complete until these procedure boundaries and their underlying service queries are corrected and covered by cross-tenant and role-based tests. No application code was changed by this audit update.
+
+
+## 10. First bounded remediation committed
+
+The purchasing supplier boundary received a narrow source change:
+
+- New suppliers are now created with `shopId` taken from the authenticated request context; clients cannot choose the owner shop through input.
+- Purchase invoice creation now requires the supplier to match both the supplied supplier ID and the active `shopId`. Legacy global suppliers with null `shopId` are deliberately not accepted for new invoices.
+- The purchasing router now uses the auth module's permission-aware procedure: supplier creation requires `INVENTORY_MANAGE_SUPPLIER`; invoice posting requires `INVENTORY_ADJUST` and applies the configured warehouse scope check.
+- The nested purchase-item create no longer attempts to write a `shopId` field that is absent from the current `PurchaseInvoiceItem` Prisma model. Tenant linkage remains through the already validated invoice, warehouse, ingredient and stock records.
+
+Files changed:
+- `modules/auth/src/index.ts` (exports the existing permission-aware procedure and Permission enum)
+- `modules/purchasing/routers/purchasing.router.ts`
+- `modules/purchasing/services/purchasing.service.ts`
+- `modules/purchasing/package.json` (declares the auth module workspace dependency)
+
+**Verification:** GitHub Actions PR run #551 was queued for commit `1111161dd18bf1bbd204ffdca59f72d7f5cdf88e` at the time of this update. No passing result is claimed until that run completes. No database or migration was touched.
+
+**Remaining limitation:** these changes do not solve the missing ShopMembership model, active-shop resolution, or global-role/warehouse-scope design. They are a bounded purchasing remediation, not closure of the tenant security workstream. The permission procedure still evaluates the current global `User.role`; it is not yet membership-scoped.
