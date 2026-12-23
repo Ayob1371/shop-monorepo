@@ -17,7 +17,9 @@ const ROLE_HIERARCHY: Record<SystemRole, number> = {
   CUSTOMER: 0,
 };
 
-const GLOBAL_SCOPE_ROLES: ReadonlySet<SystemRole> = new Set(['SUPER_ADMIN', 'MANAGER']);
+// A tenant-local MANAGER must not inherit cross-warehouse access from a global role.
+// Only the explicitly platform-wide SUPER_ADMIN retains this legacy bypass.
+const GLOBAL_SCOPE_ROLES: ReadonlySet<SystemRole> = new Set(['SUPER_ADMIN']);
 
 export class RBACService {
   static hasPermission(role: SystemRole, requiredPermission: Permission): boolean {
