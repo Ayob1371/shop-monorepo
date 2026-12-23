@@ -36,7 +36,7 @@ export const financeRouter = router({
       })).min(2)
     }))
     .mutation(async ({ ctx, input }) => {
-      // NOTE: مدل‌های مالی هنوز shopId ندارند (فاز اسکیما) — گارد برای همسویی با پلتفرم
+      // Active tenant membership is required; the service also scopes accounts to this shop.
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
