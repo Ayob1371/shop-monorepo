@@ -167,3 +167,6 @@ Files changed:
 ### Follow-up verification correction
 
 The first two PR CI attempts after the purchasing change failed during dependency installation, before Prisma generation, typecheck, or tests. The purchasing workspace dependency had been added to its package manifest without its corresponding pnpm-lock importer entry. The lockfile has now been updated to include `@shop/module-auth -> link:../auth`. These failed runs are not evidence of an application-code failure, but they also do not validate the application change. A fresh CI run on the lockfile-updated head is still required.
+
+
+The lockfile follow-up was itself corrected after inspection: the first insertion landed in the analytics importer because the dependency block was structurally similar. The current lockfile has been re-read and verified to leave `modules/analytics` unchanged and add `@shop/module-auth` only under `modules/purchasing`. The current branch head is `0c5e6ed11573e5d5374edff8eeff4e4137fe2cac`; the earlier failed CI runs predate this corrected lockfile and must not be used as validation of the latest tree.
