@@ -621,7 +621,7 @@ model ShopMembership {
   status       ShopMembershipStatus @default(ACTIVE)
   warehouseIds String[]             @default([])
   createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @updatedAt
+  updatedAt    DateTime             @default(now()) @updatedAt
   user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   shop         Shop                 @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
