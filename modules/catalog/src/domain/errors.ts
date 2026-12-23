@@ -26,3 +26,10 @@ export class PluginError extends CatalogDomainError {
     this.name = 'PluginError';
   }
 }
+
+export class IngredientNotFoundError extends CatalogDomainError {
+  constructor(ingredientId: string) {
+    super(`Ingredient '${ingredientId}' was not found in the selected shop.`);
+    this.name = 'IngredientNotFoundError';
+  }
+}
