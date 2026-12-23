@@ -19,8 +19,12 @@ export class PurchasingService {
     // در فاکتورهای همزمان دچار lost update نشود — الگوی هماهنگ با ماژول orders
     const invoice = await this.prisma.$transaction(async (tx) => {
       // ۱. اعتبارسنجی تامین‌کننده
-      // NOTE: مدل Supplier هنوز shopId ندارد (فاز اسکیما) — فعلاً فقط وجود چک می‌شود
-      const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
+      // Tenant boundary: supplier must belong to the active shop. Legacy global
+      // suppliers (shopId = null) are intentionally not accepted for new invoices.
+      const supplier = await tx.supplier.findFirst({
+        where: { id: supplierId, shopId },
+        select: { id: true },
+      });
       if (!supplier) throw new SupplierNotFoundError(supplierId);
 
       // ۲. اعتبارسنجی انبار + گارد مستأجری: انبار باید متعلق به فروشگاه کاربر باشد
