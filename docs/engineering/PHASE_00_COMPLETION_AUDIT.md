@@ -162,3 +162,8 @@ Files changed:
 **Verification:** GitHub Actions PR run #551 was queued for commit `1111161dd18bf1bbd204ffdca59f72d7f5cdf88e` at the time of this update. No passing result is claimed until that run completes. No database or migration was touched.
 
 **Remaining limitation:** these changes do not solve the missing ShopMembership model, active-shop resolution, or global-role/warehouse-scope design. They are a bounded purchasing remediation, not closure of the tenant security workstream. The permission procedure still evaluates the current global `User.role`; it is not yet membership-scoped.
+
+
+### Follow-up verification correction
+
+The first two PR CI attempts after the purchasing change failed during dependency installation, before Prisma generation, typecheck, or tests. The purchasing workspace dependency had been added to its package manifest without its corresponding pnpm-lock importer entry. The lockfile has now been updated to include `@shop/module-auth -> link:../auth`. These failed runs are not evidence of an application-code failure, but they also do not validate the application change. A fresh CI run on the lockfile-updated head is still required.
