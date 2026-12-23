@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from 'zod';
 import { router, publicProcedure, authedProcedure } from './trpc';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { orderService } from '../services/OrderService';
 import { reservationService } from '../services/ReservationService';
 import { shiftService } from '../services/ShiftService';
@@ -65,7 +66,7 @@ export const ordersRouter = router({
       } catch (err) { mapDomainError(err); }
     }),
 
-  openShift: authedProcedure
+  openShift: protectedProcedure(Permission.SHIFT_OPEN)
     .input(z.object({
       openingFloat: z.number().min(0),
     }))
