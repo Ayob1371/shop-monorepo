@@ -59,7 +59,6 @@ export class PurchasingService {
           items: {
             create: items.map(item => ({
               ingredientId: item.ingredientId,
-              shopId: warehouse.shopId,
               warehouseId,
               quantity: new Prisma.Decimal(item.quantity),
               unitPrice: new Prisma.Decimal(item.unitPrice),
