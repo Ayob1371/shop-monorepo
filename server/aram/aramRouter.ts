@@ -273,9 +273,9 @@ function deriveChannel(tableId: string | null, deliveryAddress: string | null): 
   return 'pickup';
 }
 
-async function menuNameMap(ids: string[]): Promise<Map<string, { fa: string; en: string }>> {
+async function menuNameMap(shopId: string, ids: string[]): Promise<Map<string, { fa: string; en: string }>> {
   if (ids.length === 0) return new Map();
-  const rows = await prisma.menuItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, nameEn: true } });
+  const rows = await prisma.menuItem.findMany({ where: { id: { in: ids }, shopId }, select: { id: true, name: true, nameEn: true } });
   return new Map(rows.map((r) => [r.id, { fa: r.name, en: r.nameEn ?? '' }]));
 }
 
@@ -298,8 +298,10 @@ function dineinHit(key: string): void {
 
 const menuRouter = router({
   /** منوی عمومی از دیتابیس — تک منبع حقیقت (جایگزین دیتای محلی) */
-  list: publicProcedure.query(async () => {
-    const items = await prisma.menuItem.findMany({ orderBy: [{ category: 'asc' }, { name: 'asc' }] });
+  list: publicProcedure.query(async ({ ctx }) => {
+    const shopId = ctx.shop?.id;
+    if (!shopId) throw new TRPCError({ code: 'NOT_FOUND', message: 'فروشگاه در این دامنه یافت نشد' });
+    const items = await prisma.menuItem.findMany({ where: { shopId }, orderBy: [{ category: 'asc' }, { name: 'asc' }] });
     return items.map((i) => ({
       id: i.id,
       category: i.category ?? 'main',
@@ -336,12 +338,14 @@ const dineInRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const ipKey = `dinein|${ctx.reqInfo?.ip ?? 'noip'}`;
+      const shopId = ctx.shop?.id;
+      if (!shopId) throw new TRPCError({ code: 'NOT_FOUND', message: 'فروشگاه در این دامنه یافت نشد' });
+      const ipKey = `dinein|${shopId}|${ctx.reqInfo?.ip ?? 'noip'}`;
       if (dineinLimited(ipKey)) {
         throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'درخواست‌ها زیاد بود — کمی بعد دوباره تلاش کنید' });
       }
       const ids = [...new Set(input.items.map((i) => i.menuItemId))];
-      const rows = await prisma.menuItem.findMany({ where: { id: { in: ids } } });
+      const rows = await prisma.menuItem.findMany({ where: { id: { in: ids }, shopId } });
       if (rows.length !== ids.length) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'یکی از آیتم‌های منو موجود نیست' });
       }
@@ -360,7 +364,7 @@ const dineInRouter = router({
       const order = await prisma.order.create({
         data: {
           tableId: input.tableId ?? null,
-          shopId: 'aram-main',
+          shopId,
           status: 'PENDING',
           paymentStatus: 'UNPAID',
           subtotal,
@@ -370,7 +374,7 @@ const dineInRouter = router({
         },
       });
       // کسر مواد اولیه — بهترین‌تلاش؛ نبود انبار/رسپی سفارش را نمی‌شکند
-      const kitchen = await prisma.warehouse.findFirst({ where: { locationType: 'kitchen' } });
+      const kitchen = await prisma.warehouse.findFirst({ where: { locationType: 'kitchen', shopId } });
       if (kitchen !== null) {
         for (const l of lines) {
           await inventoryQueue
@@ -399,9 +403,11 @@ const dineInRouter = router({
   /** پیگیری امن سفارش برای مسیر رسید/ردیاب مهمان — فیلدهای بی‌خطر */
   status: publicProcedure
     .input(z.object({ orderId: z.string().min(4).max(64) }))
-    .query(async ({ input }) => {
-      const o = await prisma.order.findUnique({
-        where: { id: input.orderId },
+    .query(async ({ input, ctx }) => {
+      const shopId = ctx.shop?.id;
+      if (!shopId) throw new TRPCError({ code: 'NOT_FOUND', message: 'فروشگاه در این دامنه یافت نشد' });
+      const o = await prisma.order.findFirst({
+        where: { id: input.orderId, shopId },
         select: { id: true, status: true, paymentStatus: true, tableId: true, total: true, createdAt: true },
       });
       if (o === null) {
@@ -420,13 +426,15 @@ const dineInRouter = router({
 
 const kitchenRouter = router({
   /** بورد زندهٔ آشپزخانه — سفارش‌های واقعی در سه مرحله */
-  board: KITCHEN_GATE.query(async () => {
+  board: KITCHEN_GATE.query(async ({ ctx }) => {
+    const shopId = ctx.user.shopId;
+    if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
     const orders = await prisma.order.findMany({
-      where: { status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
+      where: { shopId, status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
       orderBy: { createdAt: 'asc' },
       include: { items: true },
     });
-    const names = await menuNameMap([...new Set(orders.flatMap((o) => o.items.map((i) => i.productId)))]);
+    const names = await menuNameMap(shopId, [...new Set(orders.flatMap((o) => o.items.map((i) => i.productId)))]);
     return orders.map((o) => ({
       id: o.id,
       code: '#' + o.id.slice(0, 4).toUpperCase(),
@@ -449,13 +457,15 @@ const kitchenRouter = router({
   advance: KITCHEN_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), to: z.enum(['PREPARING', 'READY']) }))
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const o = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       const allowed: Record<string, string[]> = { DEDUCTED: ['PREPARING'], PREPARING: ['READY'] };
       if (!allowed[o.status]?.includes(input.to)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'گذار وضعیت مجاز نیست' });
       }
-      const u = await prisma.order.update({ where: { id: o.id }, data: { status: input.to } });
+      const u = await prisma.order.update({ where: { id: o.id, shopId }, data: { status: input.to } });
       await prisma.auditLog.create({
         data: { entityType: 'Order', entityId: o.id, userId: ctx.user.id, reason: `گذار آشپزخانه → ${input.to}`, severity: 'INFO' },
       }).catch(() => null);
@@ -465,13 +475,15 @@ const kitchenRouter = router({
   cancel: KITCHEN_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), reason: z.string().max(200).optional() }))
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const o = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       if (!['PENDING', 'PREPARING', 'READY'].includes(o.status)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'این سفارش قابل لغو نیست' });
       }
       const u = await prisma.order.update({
-        where: { id: o.id },
+        where: { id: o.id, shopId },
         data: { status: 'CANCELLED', failureReason: input.reason ?? 'لغو از بورد آشپزخانه' },
       });
       await prisma.auditLog.create({
@@ -483,14 +495,16 @@ const kitchenRouter = router({
 
 const posRouter = router({
   /** سفارش‌های فعال صندوق با مبالغ واقعی */
-  list: POS_GATE.query(async () => {
+  list: POS_GATE.query(async ({ ctx }) => {
+    const shopId = ctx.user.shopId;
+    if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
     const orders = await prisma.order.findMany({
-      where: { status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
+      where: { shopId, status: { in: ['PENDING', 'DEDUCTED', 'PREPARING', 'READY'] } },
       orderBy: { createdAt: 'desc' },
       include: { items: true },
       take: 60,
     });
-    const names = await menuNameMap([...new Set(orders.flatMap((o) => o.items.map((i) => i.productId)))]);
+    const names = await menuNameMap(shopId, [...new Set(orders.flatMap((o) => o.items.map((i) => i.productId)))]);
     return orders.map((o) => ({
       id: o.id,
       code: '#' + o.id.slice(0, 4).toUpperCase(),
@@ -522,10 +536,12 @@ const posRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const o = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       if (o.paymentStatus === 'PAID') return { id: o.id, paymentStatus: 'PAID' };
-      const u = await prisma.order.update({ where: { id: o.id }, data: { paymentStatus: 'PAID' } });
+      const u = await prisma.order.update({ where: { id: o.id, shopId }, data: { paymentStatus: 'PAID' } });
       await prisma.auditLog.create({
         data: {
           entityType: 'Order',
@@ -542,7 +558,9 @@ const posRouter = router({
   discount: POS_GATE
     .input(z.object({ orderId: z.string().min(4).max(64), amount: z.number().positive() }))
     .mutation(async ({ input, ctx }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const o = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       const subtotal = Number(o.subtotal);
       if (input.amount > subtotal) {
@@ -551,7 +569,7 @@ const posRouter = router({
       const newSubtotal = subtotal - Math.round(input.amount);
       const newTax = Math.round(newSubtotal * 0.09);
       const u = await prisma.order.update({
-        where: { id: o.id },
+        where: { id: o.id, shopId },
         data: { subtotal: newSubtotal, tax: newTax, total: newSubtotal + newTax },
       });
       await prisma.auditLog.create({
@@ -569,13 +587,15 @@ const posRouter = router({
   /** نهایی‌سازی — فقط READY → COMPLETED (قرارداد OrderService) */
   finalize: POS_GATE
     .input(z.object({ orderId: z.string().min(4).max(64) }))
-    .mutation(async ({ input }) => {
-      const o = await prisma.order.findUnique({ where: { id: input.orderId } });
+    .mutation(async ({ input, ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const o = await prisma.order.findFirst({ where: { id: input.orderId, shopId } });
       if (o === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'سفارش یافت نشد' });
       if (o.status !== 'READY') {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'فقط سفارش آماده نهایی می‌شود' });
       }
-      const u = await prisma.order.update({ where: { id: o.id }, data: { status: 'COMPLETED' } });
+      const u = await prisma.order.update({ where: { id: o.id, shopId }, data: { status: 'COMPLETED' } });
       return { id: u.id, status: u.status };
     }),
 
@@ -583,22 +603,26 @@ const posRouter = router({
   shiftOpen: POS_GATE
     .input(z.object({ openingFloat: z.number().min(0) }))
     .mutation(async ({ input, ctx }) => {
-      const open = await prisma.shift.findFirst({ where: { status: 'OPEN', cashierId: ctx.user.id } });
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const open = await prisma.shift.findFirst({ where: { status: 'OPEN', cashierId: ctx.user.id, shopId } });
       if (open !== null) return { id: open.id, status: 'OPEN' };
       const created = await prisma.shift.create({
-        data: { cashierId: ctx.user.id, status: 'OPEN', openingFloat: Math.round(input.openingFloat) },
+        data: { cashierId: ctx.user.id, shopId, status: 'OPEN', openingFloat: Math.round(input.openingFloat) },
       });
       return { id: created.id, status: created.status };
     }),
 
   shiftClose: POS_GATE
     .input(z.object({ shiftId: z.string().min(4).max(64), closingFloat: z.number().min(0) }))
-    .mutation(async ({ input }) => {
-      const existing = await prisma.shift.findUnique({ where: { id: input.shiftId } });
+    .mutation(async ({ input, ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+      const existing = await prisma.shift.findFirst({ where: { id: input.shiftId, shopId } });
       if (existing === null) throw new TRPCError({ code: 'NOT_FOUND', message: 'شیفت یافت نشد' });
       if (existing.status !== 'OPEN') throw new TRPCError({ code: 'BAD_REQUEST', message: 'این شیفت بسته شده است' });
       const closed = await prisma.shift.update({
-        where: { id: existing.id },
+        where: { id: existing.id, shopId },
         data: { status: 'CLOSED', closingFloat: Math.round(input.closingFloat), closedAt: new Date() },
       });
       return { id: closed.id, status: closed.status };
