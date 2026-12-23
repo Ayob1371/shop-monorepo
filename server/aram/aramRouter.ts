@@ -11,7 +11,8 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import { hash } from '@node-rs/argon2';
 import { Permission, SystemRole, CustomerTier, RatingTargetType, TicketState } from '@prisma/client';
-import { router, publicProcedure, authedProcedure, getRolePermissions } from '@shop/core';
+import { router, publicProcedure, authedProcedure, tenantProcedure } from '@shop/core';
+import { protectedProcedure } from '@shop/module-auth';
 import { prisma } from '@shop/database';
 import { SPACES as SPACES_DEFAULTS } from '@/app/_modules/reservation/data/spaces';
 import { inventoryQueue } from '../../modules/inventory/queue';
@@ -29,14 +30,7 @@ function toEnDigits(value: string): string {
 
 /** procedure احراز‌شده + چک پرمیشن از ماتریس واحد هسته */
 function requirePermission(permission: Permission) {
-  return authedProcedure.use(({ ctx, next }) => {
-    const role = (ctx.user?.role ?? 'CUSTOMER') as SystemRole;
-    const perms = getRolePermissions(role);
-    if (!perms.has(Permission.ALL_PERMISSIONS) && !perms.has(permission)) {
-      throw new TRPCError({ code: 'FORBIDDEN', message: 'برای این عملیات دسترسی ندارید' });
-    }
-    return next({ ctx: { ...ctx, user: ctx.user! } });
-  });
+  return protectedProcedure(permission);
 }
 
 const MANAGE_USERS = requirePermission(Permission.MANAGE_USERS);
@@ -219,7 +213,7 @@ function decodeVerifiedImage(dataUrl: string): { ext: 'jpg' | 'png' | 'webp' | '
 // ── عملیات زندهٔ رستوران: منو · سفارش QR · آشپزخانه · صندوق ──────────
 
 /** هر کارمند جز مشتری — برای بوردهای عملیاتی؛ نقش‌های KITCHEN/CASHIER هم بدون WRITE پاس می‌شوند */
-const OPS_STAFF = authedProcedure.use(({ ctx, next }) => {
+const OPS_STAFF = tenantProcedure.use(({ ctx, next }) => {
   if (ctx.user.role === 'CUSTOMER') {
     throw new TRPCError({ code: 'FORBIDDEN', message: 'این بخش فقط برای کارکنان است' });
   }
@@ -250,7 +244,7 @@ async function hasSection(userId: string, role: string, section: string): Promis
 }
 
 function sectionGate(section: string) {
-  return authedProcedure.use(async ({ ctx, next }) => {
+  return tenantProcedure.use(async ({ ctx, next }) => {
     if (ctx.user.role === 'CUSTOMER') {
       throw new TRPCError({ code: 'FORBIDDEN', message: 'این بخش فقط برای کارکنان است' });
     }
@@ -1146,14 +1140,17 @@ export const aramRouter = router({
 
   // ═══════════ انبار (نمای عملیاتی روی inventory واقعی) ═══════════
   warehouse: router({
-    overview: INV_GATE.query(async () => {
+    overview: INV_GATE.query(async ({ ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
       const [stocks, movements, warehouses] = await Promise.all([
         prisma.stock.findMany({
+          where: { shopId },
           include: { ingredient: { include: { unitOfMeasure: true } }, warehouse: true },
           take: 200,
         }),
-        prisma.stockMovementLog.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
-        prisma.warehouse.findMany({ take: 10 }),
+        prisma.stockMovementLog.findMany({ where: { shopId }, orderBy: { createdAt: 'desc' }, take: 40 }),
+        prisma.warehouse.findMany({ where: { shopId }, take: 10 }),
       ]);
       return {
         warehouses,
@@ -1189,19 +1186,26 @@ export const aramRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
+        const shopId = ctx.user.shopId;
+        if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
+        const [ingredient, warehouse] = await Promise.all([
+          prisma.ingredient.findFirst({ where: { id: input.ingredientId, shopId }, select: { id: true } }),
+          prisma.warehouse.findFirst({ where: { id: input.warehouseId, shopId }, select: { id: true } }),
+        ]);
+        if (!ingredient || !warehouse) throw new TRPCError({ code: 'NOT_FOUND', message: 'ماده اولیه یا انبار یافت نشد' });
         const sign = input.type === 'IN' ? 1 : -1;
         const stock = await prisma.stock.findFirst({
-          where: { ingredientId: input.ingredientId, warehouseId: input.warehouseId },
+          where: { ingredientId: input.ingredientId, warehouseId: input.warehouseId, shopId },
         });
         if (stock) {
           await prisma.stock.update({
-            where: { id: stock.id },
+            where: { id: stock.id, shopId },
             data: { quantity: { increment: sign * input.quantity } },
           });
         } else if (input.type === 'IN') {
           await prisma.stock.create({
             data: {
-              shopId: ctx.user.shopId ?? 'aram-main',
+              shopId,
               ingredientId: input.ingredientId,
               warehouseId: input.warehouseId,
               quantity: input.quantity,
@@ -1212,7 +1216,7 @@ export const aramRouter = router({
         }
         await prisma.stockMovementLog.create({
           data: {
-            shopId: ctx.user.shopId ?? 'aram-main',
+            shopId,
             ingredientId: input.ingredientId,
             warehouseId: input.warehouseId,
             quantity: sign * input.quantity,
@@ -1224,13 +1228,16 @@ export const aramRouter = router({
       }),
 
     /** فهرست مواد و انبارها برای فرم ورود/خروج */
-    ingredients: INV_GATE.query(async () => {
+    ingredients: INV_GATE.query(async ({ ctx }) => {
+      const shopId = ctx.user.shopId;
+      if (!shopId) throw new TRPCError({ code: 'FORBIDDEN', message: 'فروشگاه فعال انتخاب نشده است' });
       const rows = await prisma.ingredient.findMany({
+        where: { shopId },
         include: { unitOfMeasure: true },
         take: 200,
         orderBy: { name: 'asc' },
       });
-      const warehouses = await prisma.warehouse.findMany({ take: 10 });
+      const warehouses = await prisma.warehouse.findMany({ where: { shopId }, take: 10 });
       return {
         ingredients: rows.map((r) => ({ id: r.id, name: r.name, uom: r.unitOfMeasure?.symbol ?? '-' })),
         warehouses: warehouses.map((w) => ({ id: w.id, name: w.name })),
@@ -1240,13 +1247,15 @@ export const aramRouter = router({
 
   // ═══════════ فاکتور چاپ ═══════════
   receipt: router({
-    byOrder: publicProcedure.input(z.object({ orderId: z.string().min(4) })).query(async ({ input }) => {
-      const order = await prisma.order.findUnique({
-        where: { id: input.orderId },
+    byOrder: publicProcedure.input(z.object({ orderId: z.string().min(4) })).query(async ({ input, ctx }) => {
+      const shopId = ctx.shop?.id;
+      if (!shopId) throw new TRPCError({ code: 'NOT_FOUND', message: 'فروشگاه در این دامنه یافت نشد' });
+      const order = await prisma.order.findFirst({
+        where: { id: input.orderId, shopId },
         include: { items: true, customer: true },
       });
       if (!order) return null;
-      const names = await menuNameMap(order.items.map((i) => i.productId));
+      const names = await menuNameMap(shopId, order.items.map((i) => i.productId));
       return {
         id: order.id,
         status: order.status,
