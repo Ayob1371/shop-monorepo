@@ -37,7 +37,7 @@ describe('AnalyticsService tenant isolation', () => {
       product: { findMany: productFindMany },
     } as any);
 
-    await service.getTopProducts(range, 5, 'shop-a');
+    await service.getTopProducts(range, 'shop-a', 5);
 
     expect(orderItemFindMany).toHaveBeenCalledWith({
       where: {
