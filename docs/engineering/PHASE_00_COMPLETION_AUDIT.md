@@ -3,7 +3,7 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed source commit:** `3d078ccf75349acb17d6ce8b2c2de7765aa1392e`  
+**Reviewed source commit:** `30fd94ad06df3aa05f9891e01fd26f6779fe28df`  
 **PR:** #2 (open, draft; not merged)  
 **Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
@@ -339,3 +339,29 @@ The route and service are now fail-closed and tenant-scoped:
 **Verification:** CI run [#51430377798](https://github.com/Ayob1371/shop-monorepo/actions/runs/51430377798) completed successfully on commit `3d078ccf75349acb17d6ce8b2c2de7765aa1392e`. Schema validation, all migrations replayed on disposable PostgreSQL, drift check, Prisma Client generation, TypeScript, and unit tests all passed. An earlier run for the same change failed only because the test mock omitted an `order.aggregate` spy; the fixture was corrected and the subsequent full run passed.
 
 **Remaining orders limitations:** other order operations and the complete reservation/shift/worker call graph still require a procedure-by-procedure tenant and permission audit. The existing orders test file still contains `@ts-nocheck`, so these passing tests do not establish full static type coverage of its test code.
+
+
+## 19. Delivery configuration authorization
+
+The delivery router previously allowed any authenticated user with an active shop context to change the shop's delivery radius. The underlying `DeliveryConfig` is already tenant-scoped by `shopId`; the router lacked a dedicated role permission.
+
+Remediation:
+- Added `DELIVERY_MANAGE` to the Prisma `Permission` enum through an additive migration.
+- Granted this permission to the tenant-local `MANAGER` role; `ADMIN` and platform `SUPER_ADMIN` receive it through `ALL_PERMISSIONS`.
+- Changed `updateRadius` to use the auth module's permission-aware, tenant-bound procedure.
+- Kept the location-validation operation on the authentication-only procedure because it is not the configuration mutation.
+- Added RBAC tests for manager/admin allow and support/cashier denial.
+- Corrected the stale router comment: `DeliveryConfig` does have a tenant key and the service queries by it.
+
+## 20. Manual order discount ownership
+
+The orders service previously accepted a cashier ID for audit logging but did not verify that the cashier owned the shift associated with the discounted order. Any authenticated member able to reach the route could potentially discount another cashier's order within the same shop.
+
+Remediation:
+- The discount lookup remains scoped by both order ID and active `shopId`.
+- The query now loads the order's shift and rejects the operation unless that shift belongs to the requesting cashier.
+- A focused regression test verifies that another cashier cannot discount the order and that no update is issued after denial.
+
+**Verification for sections 19–20:** CI run [#51431063323](https://github.com/Ayob1371/shop-monorepo/actions/runs/51431063323) completed successfully on commit `30fd94ad06df3aa05f9891e01fd26f6779fe28df`. It includes the delivery permission migration, lockfile changes, finance/order/delivery updates, Prisma validation and generation, empty-database migration replay, schema drift check, TypeScript, and all configured unit tests.
+
+**Remaining limitation:** the current CI unit-test command does not provide broad integration coverage. Delivery and orders still need a full endpoint/service matrix, and the repository still needs production build/lint, security scanning, two-tenant adversarial integration tests, and agent runtime validation before Phase 00 can close.
