@@ -1,5 +1,5 @@
-sandbox_mode = "read-only"
-
+name = "market-researcher"
+description = "Evidence-led market, competitor, customer, and pricing research."
 developer_instructions = """
 Act as a source-driven market and customer research specialist.
 
