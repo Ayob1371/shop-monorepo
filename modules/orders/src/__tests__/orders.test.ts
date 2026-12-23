@@ -25,8 +25,18 @@ describe('Orders Module Security & Logic', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('should prevent IDOR: unauthorized cashier closing shift', async () => {
-    vi.mocked(prisma.shift.findUnique).mockResolvedValueOnce({ id: '1', cashierId: 'CASHIER_A', status: 'OPEN' } as any);
-    await expect(shiftService.closeShift('1', 'CASHIER_B', 100)).rejects.toThrow(ForbiddenError);
+    vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce({ id: '1', shopId: 'SHOP_A', cashierId: 'CASHIER_A', status: 'OPEN' } as any);
+    await expect(shiftService.closeShift('SHOP_A', '1', 'CASHIER_B', 100)).rejects.toThrow(ForbiddenError);
+  });
+
+  it('should not reveal or close a shift belonging to another shop', async () => {
+    vi.mocked(prisma.shift.findFirst).mockResolvedValueOnce(null);
+    await expect(shiftService.closeShift('SHOP_A', 'SHIFT_SHOP_B', 'CASHIER_A', 100)).rejects.toThrow();
+    expect(prisma.shift.findFirst).toHaveBeenCalledWith({
+      where: { id: 'SHIFT_SHOP_B', shopId: 'SHOP_A' },
+    });
+    expect(prisma.order.aggregate).not.toHaveBeenCalled();
+    expect(prisma.shift.update).not.toHaveBeenCalled();
   });
 
   it('should prevent concurrent reservations on the same table', async () => {
