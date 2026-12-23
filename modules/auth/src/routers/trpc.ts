@@ -4,7 +4,7 @@
 // Context و JWT infra از هسته می‌آیند؛ این فایل فقط procedure های
 // Permission-محور را با RBACService ماژول می‌سازد.
 import { TRPCError } from '@trpc/server';
-import { authedProcedure as coreAuthed, protectedProcedure as coreProtected } from '@shop/core';
+import { authedProcedure as coreAuthed, tenantProcedure as coreTenant } from '@shop/core';
 import { Permission } from '../domain/permissions';
 import { RBACService } from '../services/RBACService';
 import { mapAuthErrorToTRPC } from '../domain/errors';
@@ -27,7 +27,7 @@ export function protectedProcedure<TInput = undefined>(
   requiredPermission: Permission,
   scopeGetter?: ScopeGetter<TInput>
 ) {
-  return coreProtected.use(async ({ ctx, next, input }) => {
+  return coreTenant.use(async ({ ctx, next, input }) => {
     const role = ctx.user!.role as import('@prisma/client').SystemRole;
     try {
       RBACService.enforcePermission(role, requiredPermission);
