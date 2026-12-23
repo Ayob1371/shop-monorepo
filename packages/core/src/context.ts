@@ -6,6 +6,7 @@
 // جایگزین نسخه‌ی mock با user: 'mock-user-id'.
 import { prisma } from '@shop/database';
 import { verifyToken } from './token';
+import { resolveTenantRole } from './tenant';
 
 // Interfaces & Types Definition
 export interface ContextUser {
@@ -158,11 +159,8 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
     // Legacy global roles never grant tenant staff privileges. The only
     // platform-wide exception is the explicit SUPER_ADMIN role.
     const membershipRole = activeMembership?.role ?? null;
-    const mappedRole =
-      membershipRole === 'OWNER' ? 'ADMIN' :
-      membershipRole === 'VIEWER' ? 'CUSTOMER' :
-      membershipRole ?? 'CUSTOMER';
     const isPlatformAdmin = user.role === 'SUPER_ADMIN';
+    const mappedRole = resolveTenantRole(membershipRole, user.role);
 
     return {
       user: {
