@@ -3,9 +3,9 @@
 **Status:** OPEN — not eligible for 100% completion  
 **Reviewed repository:** `Ayob1371/shop-monorepo`  
 **Reviewed branch:** `chore/ecc-adoption-blueprint`  
-**Reviewed commit:** `79f9e0b38b08c2f5d2eef36e913fb6e0c9ca83a4`  
+**Reviewed commit:** `c344b9858cfe6e797380eb9e65f9c0b5dfdd2c29`  
 **PR:** #2 (open, draft; not merged)  
-**Review method:** GitHub source/tree inspection and existing GitHub Actions evidence. No local checkout, database connection, migration execution, or deployment was performed.
+**Review method:** GitHub source/tree inspection plus GitHub Actions CI evidence. The latest recorded CI run replayed migrations against disposable PostgreSQL; no production database, local checkout, or deployment was used.
 
 ## 1. Scope clarification
 
@@ -279,3 +279,29 @@ The previous fully successful run #562 does not include these new context and pr
 ### Additional account-state gate
 
 Request context now also rejects inactive users before tenant resolution. A valid session and matching token version are not sufficient when the user account itself has been disabled. This change is part of the current unverified code set and must pass the next CI run.
+
+
+## 16. Latest CI evidence — 2026-12-23
+
+**Verified head:** `c344b9858cfe6e797380eb9e65f9c0b5dfdd2c29`  
+**GitHub Actions run:** [#51428791243](https://github.com/Ayob1371/shop-monorepo/actions/runs/51428791243)  
+**Conclusion:** `success`
+
+All steps in the verification job completed successfully on this exact commit:
+
+1. Dependency installation with frozen pnpm lockfile.
+2. Prisma schema validation.
+3. Replay of all five checked-in migrations against a disposable PostgreSQL 16 database.
+4. Creation of the Prisma shadow database.
+5. Migration-to-schema drift check — no executable SQL differences were detected.
+6. Prisma Client generation.
+7. TypeScript typecheck.
+8. Vitest unit tests.
+
+The drift check treats Prisma's comment-only empty migration output as no drift, while failing when generated output contains executable SQL. The workflow file was reconstructed after detecting a malformed prior edit; the successful run above validates the corrected workflow on the verified head.
+
+**What this evidence proves:** the current migration history replays from an empty disposable database and matches the current Prisma schema according to the configured diff, and the repository's configured TypeScript and unit-test commands pass on this commit.
+
+**What it does not prove:** production-data compatibility, correctness of every tenant authorization path, complete integration/security coverage, production build or lint success, staff membership provisioning, branch scope enforcement, or runtime validation of ECC/Codex agents.
+
+The CI verification workstream is now **PASSING on the recorded head**. Phase 00 remains **OPEN** until the remaining security, router/service/worker, two-tenant adversarial, build/lint, and runtime acceptance items have reproducible evidence.
