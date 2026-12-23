@@ -34,7 +34,7 @@
 
 `SUPER_ADMIN` · `MANAGER` · `CASHIER` · `WAITER` · `KITCHEN` · `SUPPORT` · `INVENTORY_MANAGER` — پس از ورود، هر نقش روی سطح خودش فرود می‌آید (CASHIER→/pos، KITCHEN→/kitchen و…).
 
-کاربر اولیه دمو: `seed-admin.ts` → `admin@shop.local` / `Admin@12345` (مدیر می‌تواند از `/staff` برای بقیه حساب بسازد و رمزها را خودش انتخاب کند).
+راه‌اندازی مدیر محلی (فقط توسعه): اسکریپت `seed-admin.ts` رمز ثابت ندارد؛ مقدار `SEED_ADMIN_PASSWORD` با حداقل ۱۶ نویسه و ترجیحاً تصادفی/منحصربه‌فرد لازم است. این اسکریپت در `NODE_ENV=production` عمداً اجرا نمی‌شود. از این روش برای ساخت حساب production استفاده نکنید.
 
 ## اجرا
 
@@ -42,7 +42,7 @@
 pnpm install
 cp .env.example .env          # DATABASE_URL و JWT_SECRET
 pnpm exec prisma db push --schema=packages/database/prisma/schema.prisma
-pnpm seed-admin               # مدیر اولیه
+SEED_ADMIN_PASSWORD='use-a-unique-local-secret-of-16+-chars' pnpm seed-admin  # فقط محیط توسعه
 pnpm dev                      # وب روی 0.0.0.0:3000 + worker انبار
 ```
 
