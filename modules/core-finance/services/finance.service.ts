@@ -79,15 +79,13 @@ export class FinanceService {
   }
 
   async getTrialBalance(shopId: string): Promise<Array<{ accountCode: string; accountName: string; balance: number }>> {
-    // NOTE: مدل‌های مالی هنوز shopId ندارند (فاز اسکیما) — تراز آزمایشی فعلاً
-    // ترکیبی از همه‌ی مستأجرهاست و در فاز اسکیما باید scope-دار شود.
-    // Fix: فقط اسناد POSTED — اسناد DRAFT/REVERSED نباید در تراز دیده شوند
-    // اسکوپ مستأجری: فقط حساب‌های همین فروشگاه
+    // Tenant boundary is applied to both the chart accounts and their
+    // posted vouchers; never aggregate ledger rows from another shop.
     const accounts = await this.prisma.chartOfAccount.findMany({
       where: { shopId },
       include: {
         ledgerEntries: {
-          where: { voucher: { status: 'POSTED' } },
+          where: { voucher: { status: 'POSTED', shopId } },
         },
       }
     });
