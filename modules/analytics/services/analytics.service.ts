@@ -77,7 +77,7 @@ export class AnalyticsService {
     });
   }
 
-  async getTopProducts(input: DateRangeInput, limit: number = 5, shopId: string): Promise<ProductSalesDTO[]> {
+  async getTopProducts(input: DateRangeInput, shopId: string, limit: number = 5): Promise<ProductSalesDTO[]> {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
