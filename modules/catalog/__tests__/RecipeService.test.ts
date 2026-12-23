@@ -43,6 +43,31 @@ describe('RecipeService tenant isolation', () => {
     }));
   });
 
+  it('does not return recipe ingredient data linked to another shop', async () => {
+    mocks.productVariantFindFirst.mockResolvedValueOnce({
+      id: 'variant-a',
+      shopId: 'shop-a',
+      recipe: {
+        recipe: {
+          id: 'recipe-a',
+          preparationTime: 5,
+          ingredients: [{
+            ingredientId: 'ingredient-shop-b',
+            quantity: 1,
+            unit: 'kg',
+            ingredient: { shopId: 'shop-b' },
+          }],
+        },
+      },
+    });
+    const service = new RecipeService();
+
+    await expect(service.getRecipeForVariant('shop-a', 'variant-a')).rejects.toThrow(RecipeNotFoundError);
+    expect(mocks.productVariantFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'variant-a', shopId: 'shop-a' },
+    }));
+  });
+
   it('rejects ingredients owned by another shop before replacing recipe rows', async () => {
     mocks.productVariantFindFirst.mockResolvedValueOnce({
       id: 'variant-a',
