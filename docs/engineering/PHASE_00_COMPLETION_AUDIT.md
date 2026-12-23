@@ -275,3 +275,7 @@ The only automatically backfilled memberships are proven shop owners. Existing s
 The previous fully successful run #562 does not include these new context and procedure changes. The latest run for the membership helper tests was #573 and was superseded/cancelled by subsequent commits. The latest commit therefore requires a fresh completed CI run. The disposable PostgreSQL and schema-drift gates must pass on that exact head before these changes are considered verified.
 
 **Phase 00 remains OPEN.** Outstanding work includes staff membership provisioning and branch scope design, exhaustive router/service/worker review, two-tenant adversarial integration tests, complete build/lint/security gates, and Codex/ECC runtime validation.
+
+### Additional account-state gate
+
+Request context now also rejects inactive users before tenant resolution. A valid session and matching token version are not sufficient when the user account itself has been disabled. This change is part of the current unverified code set and must pass the next CI run.
