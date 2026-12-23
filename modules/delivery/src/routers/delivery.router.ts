@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { router, authedProcedure } from './trpc';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { DeliveryService } from '../services/DeliveryService';
 import { DeliveryZoneService } from '../services/DeliveryZoneService';
 import { prisma } from '@shop/database';
@@ -46,7 +47,7 @@ export const deliveryRouter = router({
       }
     }),
 
-  updateRadius: authedProcedure
+  updateRadius: protectedProcedure(Permission.DELIVERY_MANAGE)
     .input(z.object({
       radiusKm: z.number().min(1).max(100),
     }))
