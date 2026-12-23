@@ -1,4 +1,5 @@
-import { router, protectedProcedure } from '@shop/core';
+import { router } from '@shop/core';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { FinanceService } from '../services/finance.service';
@@ -23,7 +24,7 @@ function mapFinanceError(err: unknown): never {
 }
 
 export const financeRouter = router({
-  createVoucher: protectedProcedure
+  createVoucher: protectedProcedure(Permission.FINANCE_WRITE)
     .input(z.object({
       date: z.date(),
       description: z.string().optional(),
@@ -46,7 +47,7 @@ export const financeRouter = router({
       }
     }),
 
-  getTrialBalance: protectedProcedure
+  getTrialBalance: protectedProcedure(Permission.FINANCE_READ)
     .query(async ({ ctx }) => {
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
