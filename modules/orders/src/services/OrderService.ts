@@ -87,13 +87,17 @@ export class OrderService {
       try {
         order = await tx.order.findFirstOrThrow({
           where: { id: orderId, shopId },
-          include: { items: true },
+          include: { items: true, shift: true },
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
           throw new OrderNotFoundError(orderId);
         }
         throw error;
+      }
+
+      if (order.shift?.cashierId !== cashierId) {
+        throw new ForbiddenError('You are not authorized to discount this order.');
       }
 
       if (amount > order.total.toNumber()) {
