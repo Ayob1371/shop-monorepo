@@ -9,8 +9,8 @@ import { Permission, SystemRole } from '@prisma/client';
 const ROLE_PERMISSION_MATRIX: Record<SystemRole, Permission[]> = {
   INVENTORY_MANAGER: [Permission.INVENTORY_READ, Permission.INVENTORY_ADJUST, Permission.INVENTORY_MANAGE_SUPPLIER],
   ADMIN: [Permission.ALL_PERMISSIONS],
-  MANAGER: [Permission.READ, Permission.WRITE, Permission.DELETE, Permission.MANAGE_USERS],
-  CASHIER: [Permission.INVENTORY_READ, Permission.ORDERS_CREATE],
+  MANAGER: [Permission.READ, Permission.WRITE, Permission.DELETE, Permission.MANAGE_USERS, Permission.FINANCE_READ, Permission.FINANCE_WRITE, Permission.DELIVERY_MANAGE, Permission.SHIFT_OPEN],
+  CASHIER: [Permission.INVENTORY_READ, Permission.ORDERS_CREATE, Permission.SHIFT_OPEN],
   WAITER: [Permission.READ, Permission.ORDERS_CREATE],
   KITCHEN: [Permission.READ],
   SUPPORT: [Permission.READ, Permission.WRITE],

@@ -38,17 +38,14 @@ export class AnalyticsService {
     };
   }
 
-  async getShiftPerformance(input: DateRangeInput): Promise<ShiftPerformanceDTO[]> {
+  async getShiftPerformance(input: DateRangeInput, shopId: string): Promise<ShiftPerformanceDTO[]> {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
-    // NOTE (tenancy): مدل Shift هنوز shopId ندارد (فاز اسکیما) — این گزارش
-    // فعلاً شیفت‌های همه‌ی مستأجرها را برمی‌گرداند و تا اسکیمای جدید نباید
-    // برای مستأجرهای واقعی در دسترس باشد. پس از افزودن shopId: where { shopId }.
-    // TODO(schema): Shift.shopId + این متد shopId بگیرد
 
     const shifts = await this.prisma.shift.findMany({
       where: {
+        shopId,
         openedAt: {
           gte: input.startDate,
           lte: input.endDate,
@@ -56,6 +53,7 @@ export class AnalyticsService {
       },
       include: {
         orders: {
+          where: { shopId },
           select: { total: true },
         },
       },
@@ -79,7 +77,7 @@ export class AnalyticsService {
     });
   }
 
-  async getTopProducts(input: DateRangeInput, limit: number = 5, shopId?: string): Promise<ProductSalesDTO[]> {
+  async getTopProducts(input: DateRangeInput, shopId: string, limit: number = 5): Promise<ProductSalesDTO[]> {
     if (input.startDate > input.endDate) {
       throw new InvalidDateRangeError();
     }
@@ -90,7 +88,7 @@ export class AnalyticsService {
     const orderItems = await this.prisma.orderItem.findMany({
       where: {
         order: {
-          ...(shopId ? { shopId } : {}),
+          shopId,
           createdAt: { gte: input.startDate, lte: input.endDate },
         },
       },
@@ -115,7 +113,7 @@ export class AnalyticsService {
     // استخراج نام محصولات
     const productIds = Array.from(productMap.keys());
     const products = await this.prisma.product.findMany({
-      where: { id: { in: productIds } },
+      where: { id: { in: productIds }, shopId },
       select: { id: true, name: true },
     });
     const productNameMap = new Map(products.map(p => [p.id, p.name]));

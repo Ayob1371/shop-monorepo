@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@shop/database';
 import { redisConnection } from './queue';
 import { StockDeductionService } from './services/StockDeductionService';
-import { InsufficientStockError, RecipeNotFoundError, InvalidOrderQuantityError } from './domain/errors';
+import { InsufficientStockError, RecipeNotFoundError, InvalidOrderQuantityError, WarehouseNotFoundError } from './domain/errors';
 
 interface DeductionJobData {
   menuItemId: string;
@@ -53,7 +53,8 @@ export const startInventoryWorker = () => {
         // بررسی خطاهای کسب‌وکاری
         const isBusinessError = 
           err instanceof InsufficientStockError || 
-          err instanceof RecipeNotFoundError || 
+          err instanceof RecipeNotFoundError ||
+          err instanceof WarehouseNotFoundError ||
           err instanceof InvalidOrderQuantityError;
 
         // بررسی خطای P2025 (سفارش پیدا نشد)

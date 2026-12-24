@@ -7,6 +7,7 @@ import superjson from 'superjson';
 import { ZodError } from 'zod';
 import { Context } from './context';
 import { SCOPE_TO_PERMISSION, getRolePermissions } from './rbac';
+import { hasTenantAccess } from './tenant';
 
 const t = initTRPC.context<Context>().create({
   transformer: superjson,
@@ -38,6 +39,22 @@ export const authedProcedure = t.procedure.use(({ ctx, next }) => {
 });
 
 /**
+ * tenantProcedure: requires an explicitly resolved ACTIVE shop membership.
+ * Platform SUPER_ADMIN may operate within an explicitly resolved shop, but
+ * never receives an implicit shop selection.
+ */
+export const tenantProcedure = authedProcedure.use(({ ctx, next }) => {
+  const user = ctx.user!;
+  if (!hasTenantAccess(user)) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'An active membership in the selected shop is required.',
+    });
+  }
+  return next({ ctx });
+});
+
+/**
  * protectedProcedure پایه: معادل authedProcedure. ماژول auth با .use روی آن
  * Permission و warehouse-scope اضافه می‌کند — و این یعنی کل پلتفرم از
  * «یک instance tRPC» استفاده می‌کند (پایان ۴ دنیای موازی).
@@ -55,7 +72,7 @@ export const scopedProcedure = (scope: string) => {
     // خطای پیکربندی در زمان بوت — نه در زمان درخواست
     throw new Error(`Unknown scope: ${scope}`);
   }
-  return authedProcedure.use(({ ctx, next }) => {
+  return tenantProcedure.use(({ ctx, next }) => {
     const perms = getRolePermissions(ctx.user.role as SystemRole);
     const allowed = perms.has(Permission.ALL_PERMISSIONS) || perms.has(permission);
     if (!allowed) {

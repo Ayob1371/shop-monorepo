@@ -1,10 +1,14 @@
 import { prisma } from '@shop/database';
-import { RecipeNotFoundError } from '../domain/errors';
+import { RecipeNotFoundError, IngredientNotFoundError } from '../domain/errors';
 
 export class RecipeService {
-  async getRecipeDetails(recipeId: string) {
-    const recipe = await prisma.recipe.findUnique({
-      where: { id: recipeId },
+  async getRecipeDetails(recipeId: string, shopId: string | null) {
+    if (!shopId) {
+      throw new RecipeNotFoundError(recipeId);
+    }
+
+    const recipe = await prisma.recipe.findFirst({
+      where: { id: recipeId, menuItem: { shopId } },
       include: {
         ingredients: {
           include: {
@@ -14,7 +18,7 @@ export class RecipeService {
       },
     });
 
-    if (!recipe) {
+    if (!recipe || recipe.ingredients.some((item) => item.ingredient.shopId !== shopId)) {
       throw new RecipeNotFoundError(recipeId);
     }
 
@@ -30,14 +34,18 @@ export class RecipeService {
   }
 
   async getRecipeForVariant(shopId: string | null, variantId: string) {
-    const variant = await prisma.productVariant.findUnique({
-      where: { id: variantId },
+    if (!shopId) {
+      throw new RecipeNotFoundError(variantId);
+    }
+
+    const variant = await prisma.productVariant.findFirst({
+      where: { id: variantId, shopId },
       include: {
         recipe: {
           include: {
             recipe: {
               include: {
-                ingredients: true,
+                ingredients: { include: { ingredient: true } },
               },
             },
           },
@@ -49,13 +57,10 @@ export class RecipeService {
       throw new RecipeNotFoundError(variantId);
     }
 
-    // C1 fix: guard مستأجری — عدم تطابق به‌صورت 404 گزارش می‌شود تا
-    // وجودِ رکورد متعلق به فروشگاه‌های دیگر لو نرود
-    if (shopId && variant.shopId !== shopId) {
+    const recipe = variant.recipe.recipe;
+    if (recipe.ingredients.some((item) => item.ingredient.shopId !== shopId)) {
       throw new RecipeNotFoundError(variantId);
     }
-
-    const recipe = variant.recipe.recipe;
 
     return {
       id: recipe.id,
@@ -76,9 +81,13 @@ export class RecipeService {
     preparationTime: number,
     expectedVersion?: number
   ) {
+    if (!shopId) {
+      throw new RecipeNotFoundError(variantId);
+    }
+
     return await prisma.$transaction(async (tx) => {
-      const variant = await tx.productVariant.findUnique({
-        where: { id: variantId },
+      const variant = await tx.productVariant.findFirst({
+        where: { id: variantId, shopId },
         include: { recipe: true },
       });
 
@@ -86,9 +95,15 @@ export class RecipeService {
         throw new RecipeNotFoundError(variantId);
       }
 
-      // C1 fix: guard مستأجری برای عملیات نوشتن
-      if (shopId && variant.shopId !== shopId) {
-        throw new RecipeNotFoundError(variantId);
+      const ingredientIds = ingredients.map((ingredient) => ingredient.inventoryItemId);
+      const ownedIngredients = await tx.ingredient.findMany({
+        where: { id: { in: ingredientIds }, shopId },
+        select: { id: true },
+      });
+      const ownedIngredientIds = new Set(ownedIngredients.map((ingredient) => ingredient.id));
+      const foreignIngredient = ingredientIds.find((ingredientId) => !ownedIngredientIds.has(ingredientId));
+      if (foreignIngredient) {
+        throw new IngredientNotFoundError(foreignIngredient);
       }
 
       const recipeId = variant.recipe.recipeId;

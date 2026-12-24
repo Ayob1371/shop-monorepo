@@ -6,6 +6,7 @@
 // جایگزین نسخه‌ی mock با user: 'mock-user-id'.
 import { prisma } from '@shop/database';
 import { verifyToken } from './token';
+import { resolveTenantRole } from './tenant';
 
 // Interfaces & Types Definition
 export interface ContextUser {
@@ -15,6 +16,8 @@ export interface ContextUser {
   name: string | null;
   role: string;
   shopId: string | null;
+  membershipId: string | null;
+  membershipRole: string | null;
   warehouseIds: string[];
   tokenVersion: number;
   walletBalance: string; // Prisma.Decimal از طریق superjson رشته می‌شود
@@ -92,9 +95,21 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
   if (domain !== 'localhost') {
     const found = await prisma.shop.findUnique({
       where: { domain },
-      select: { id: true, domain: true },
+      select: { id: true, domain: true, status: true },
     });
-    if (found) shop = { id: found.id, domain: found.domain };
+    if (found?.status === 'ACTIVE') shop = { id: found.id, domain: found.domain };
+  }
+  // Local development may explicitly select a shop; this is never trusted
+  // until the authenticated user has an ACTIVE membership in that shop.
+  if (!shop && domain === 'localhost') {
+    const requestedShopId = opts?.req?.headers.get('x-active-shop-id');
+    if (requestedShopId) {
+      const found = await prisma.shop.findUnique({
+        where: { id: requestedShopId },
+        select: { id: true, domain: true },
+      });
+      if (found) shop = { id: found.id, domain: found.domain };
+    }
   }
 
   // ── ۲. احراز هویت از Bearer token ──
@@ -122,15 +137,31 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
         mobile: true,
         name: true,
         role: true,
+        active: true,
         warehouseIds: true,
-        shops: { select: { id: true }, take: 1 },
         tokenVersion: true,
         walletBalance: true,
       },
     });
-    if (!user || user.tokenVersion !== payload.tokenVersion) {
+    if (!user || !user.active || user.tokenVersion !== payload.tokenVersion) {
       return { user: null, shop, reqInfo };
     }
+
+    // Resolve membership only for the explicitly resolved host/selected shop.
+    // No implicit user.shops[0] fallback is permitted.
+    const membership = shop
+      ? await prisma.shopMembership.findUnique({
+          where: { userId_shopId: { userId: user.id, shopId: shop.id } },
+          select: { id: true, role: true, status: true, warehouseIds: true },
+        })
+      : null;
+    const activeMembership = membership?.status === 'ACTIVE' ? membership : null;
+
+    // Legacy global roles never grant tenant staff privileges. The only
+    // platform-wide exception is the explicit SUPER_ADMIN role.
+    const membershipRole = activeMembership?.role ?? null;
+    const isPlatformAdmin = user.role === 'SUPER_ADMIN';
+    const mappedRole = resolveTenantRole(membershipRole, user.role);
 
     return {
       user: {
@@ -138,9 +169,13 @@ export const createContext = async (opts?: { req?: Request }): Promise<Context> 
         email: user.email,
         mobile: user.mobile,
         name: user.name,
-        role: user.role,
-        shopId: shop?.id ?? user.shops[0]?.id ?? null,
-        warehouseIds: normalizeWarehouseIds(user.warehouseIds),
+        role: isPlatformAdmin ? 'SUPER_ADMIN' : mappedRole,
+        shopId: activeMembership?.status === 'ACTIVE' ? shop?.id ?? null : (isPlatformAdmin ? shop?.id ?? null : null),
+        membershipId: activeMembership?.id ?? null,
+        membershipRole,
+        warehouseIds: activeMembership
+          ? normalizeWarehouseIds(activeMembership.warehouseIds)
+          : (isPlatformAdmin ? normalizeWarehouseIds(user.warehouseIds) : []),
         tokenVersion: user.tokenVersion,
         walletBalance: user.walletBalance.toString(),
         sessionId: payload.sessionId,

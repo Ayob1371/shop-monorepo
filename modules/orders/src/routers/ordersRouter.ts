@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from 'zod';
 import { router, publicProcedure, authedProcedure } from './trpc';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { orderService } from '../services/OrderService';
 import { reservationService } from '../services/ReservationService';
 import { shiftService } from '../services/ShiftService';
@@ -65,7 +66,7 @@ export const ordersRouter = router({
       } catch (err) { mapDomainError(err); }
     }),
 
-  openShift: authedProcedure
+  openShift: protectedProcedure(Permission.SHIFT_OPEN)
     .input(z.object({
       openingFloat: z.number().min(0),
     }))
@@ -82,8 +83,11 @@ export const ordersRouter = router({
       closingFloat: z.number().min(0),
     }))
     .mutation(async ({ input, ctx }) => {
+      if (!ctx.user.shopId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
+      }
       try {
-        return await shiftService.closeShift(input.shiftId, ctx.user.id, input.closingFloat);
+        return await shiftService.closeShift(ctx.user.shopId, input.shiftId, ctx.user.id, input.closingFloat);
       } catch (err) { mapDomainError(err); }
     }),
 

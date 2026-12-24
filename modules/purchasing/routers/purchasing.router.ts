@@ -1,4 +1,5 @@
-import { router, protectedProcedure } from '@shop/core';
+import { router } from '@shop/core';
+import { protectedProcedure, Permission } from '@shop/module-auth';
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
 import { PurchasingService } from '../services/purchasing.service';
@@ -25,20 +26,18 @@ function mapPurchasingError(err: unknown): never {
 }
 
 export const purchasingRouter = router({
-  createSupplier: protectedProcedure
+  createSupplier: protectedProcedure(Permission.INVENTORY_MANAGE_SUPPLIER)
     .input(z.object({
       name: z.string(),
       phone: z.string().optional(),
       address: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      // NOTE: مدل Supplier هنوز shopId ندارد؛ تا فاز اسکیما تامین‌کننده‌ها
-      // سراسری می‌مانند (مستند در گزارش ممیزی)
       if (!ctx.user.shopId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'User is not associated with a shop.' });
       }
       try {
-        const supplier = await prisma.supplier.create({ data: input });
+        const supplier = await prisma.supplier.create({ data: { ...input, shopId: ctx.user.shopId } });
         return { id: supplier.id, name: supplier.name };
       } catch (error) {
         throw new TRPCError({
@@ -48,7 +47,10 @@ export const purchasingRouter = router({
       }
     }),
 
-  createPurchaseInvoice: protectedProcedure
+  createPurchaseInvoice: protectedProcedure(
+    Permission.INVENTORY_ADJUST,
+    (input: { warehouseId: string }) => ({ warehouseId: input.warehouseId })
+  )
     .input(z.object({
       invoiceNumber: z.string(),
       supplierId: z.string(),

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, chore/ecc-adoption-blueprint]
   pull_request:
 
 concurrency:
@@ -11,12 +11,28 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: '1'
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_ci?schema=public
+  SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/shop_shadow?schema=public
 
 jobs:
   verify:
-    name: typecheck + test
+    name: schema + migrations + typecheck + test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shop_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d shop_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,6 +50,31 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schema
+        run: pnpm exec prisma validate --schema=packages/database/prisma/schema.prisma
+
+      - name: Replay migrations on disposable PostgreSQL
+        run: pnpm exec prisma migrate deploy --schema=packages/database/prisma/schema.prisma
+
+      - name: Create Prisma shadow database
+        run: createdb -h 127.0.0.1 -U postgres shop_shadow
+        env:
+          PGPASSWORD: postgres
+
+      - name: Check migration-to-schema drift
+        run: |
+          pnpm exec prisma migrate diff --from-migrations packages/database/prisma/migrations --to-schema-datamodel packages/database/prisma/schema.prisma --shadow-database-url "$SHADOW_DATABASE_URL" --script > /tmp/schema-drift.sql
+
+          # Prisma emits a comment even when there is no schema drift.
+          # Fail only when the generated script contains executable SQL.
+          if grep -Eqv '^[[:space:]]*(--.*)?$' /tmp/schema-drift.sql; then
+            echo "::group::Generated schema drift SQL (diagnostic)"
+            cat /tmp/schema-drift.sql
+            echo "::endgroup::"
+            exit 2
+          fi
+          echo "No migration-to-schema drift detected."
 
       - name: Generate Prisma client
         run: pnpm exec prisma generate --schema=packages/database/prisma/schema.prisma

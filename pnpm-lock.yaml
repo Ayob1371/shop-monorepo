@@ -127,7 +127,6 @@ importers:
       typescript:
         specifier: ^5.4.5
         version: 5.9.3
-
   modules/auth:
     dependencies:
       '@shop/core':
@@ -184,6 +183,9 @@ importers:
       '@shop/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@shop/module-auth':
+        specifier: workspace:*
+        version: link:../auth
       '@trpc/server':
         specifier: ^11.0.0
         version: 11.18.0(typescript@5.9.3)
@@ -225,6 +227,9 @@ importers:
       '@shop/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@shop/module-auth':
+        specifier: workspace:*
+        version: link:../auth
       '@trpc/server':
         specifier: ^11.0.0
         version: 11.18.0(typescript@5.9.3)
@@ -262,6 +267,9 @@ importers:
       '@shop/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@shop/module-auth':
+        specifier: workspace:*
+        version: link:../auth
       '@trpc/server':
         specifier: ^11.0.0
         version: 11.18.0(typescript@5.9.3)
@@ -287,6 +295,9 @@ importers:
       '@shop/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@shop/module-auth':
+        specifier: workspace:*
+        version: link:../auth
       '@trpc/server':
         specifier: ^11.0.0-rc.593
         version: 11.18.0(typescript@5.9.3)
@@ -306,6 +317,9 @@ importers:
       '@shop/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@shop/module-auth':
+        specifier: workspace:*
+        version: link:../auth
       '@trpc/server':
         specifier: ^11.0.0
         version: 11.18.0(typescript@5.9.3)

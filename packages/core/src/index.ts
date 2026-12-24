@@ -1,9 +1,9 @@
 // Relative Local Imports
-import { router, publicProcedure, protectedProcedure, scopedProcedure, authedProcedure } from './trpc';
+import { router, publicProcedure, protectedProcedure, scopedProcedure, authedProcedure, tenantProcedure } from './trpc';
 import { createContext } from './context';
 
 // Exports
-export { router, publicProcedure, protectedProcedure, scopedProcedure, authedProcedure };
+export { router, publicProcedure, protectedProcedure, scopedProcedure, authedProcedure, tenantProcedure };
 export type { Context, ContextUser } from './context';
 export { createContext };
 

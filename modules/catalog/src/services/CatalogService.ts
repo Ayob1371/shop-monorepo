@@ -44,6 +44,9 @@ export class CatalogService {
       variants: Array<{ sku: string; msrp: number; attributes: Record<string, unknown> }>;
     }
   ) {
+    if (!shopId) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'An active shop is required to create a product.' });
+    }
     const plugin = this.registry.getPlugin(data.industryType);
     data.variants.forEach((v) => {
       assertJsonSafe(v.attributes);
@@ -85,8 +88,11 @@ export class CatalogService {
   }
 
   async getProductById(shopId: string | null, id: string) {
+    if (!shopId) {
+      throw new ProductNotFoundError(id);
+    }
     const product = await prisma.product.findFirst({
-      where: { id, shopId: shopId ?? undefined },
+      where: { id, shopId },
       include: { variants: true, category: true },
     });
 

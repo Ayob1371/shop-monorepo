@@ -22,3 +22,10 @@ export class InvalidOrderQuantityError extends Error {
     this.name = 'InvalidOrderQuantityError';
   }
 }
+
+export class WarehouseNotFoundError extends Error {
+  constructor(public readonly warehouseId: string) {
+    super(`Warehouse not found in the selected shop: ${warehouseId}`);
+    this.name = 'WarehouseNotFoundError';
+  }
+}

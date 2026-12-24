@@ -1,0 +1,42 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+
+# Project-local multi-agent configuration.
+# Custom agents inherit the parent session's model, sandbox, approvals, and tools.
+# Select read-only permissions for the parent session when performing audits.
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 4
+max_depth = 1
+
+[agents.product_strategist]
+description = "Challenges product assumptions, generates differentiated ideas, and evaluates user value and commercial hypotheses."
+config_file = "agents/product-strategist.toml"
+
+[agents.market_researcher]
+description = "Collects source-backed market, competitor, and customer evidence; separates facts from assumptions."
+config_file = "agents/market-researcher.toml"
+
+[agents.product_manager]
+description = "Turns approved opportunities into scoped product briefs, user stories, business rules, and acceptance criteria."
+config_file = "agents/product-manager.toml"
+
+[agents.product_designer]
+description = "Creates evidence-based UX journeys, information architecture, wireframe specifications, and UI interaction states."
+config_file = "agents/product-designer.toml"
+
+[agents.solution_architect]
+description = "Maps architecture, integration boundaries, reliability, and technical trade-offs."
+config_file = "agents/solution-architect.toml"
+
+[agents.restaurant_accounting_expert]
+description = "Analyzes restaurant workflows, inventory, costing, cashiering, and accounting rules."
+config_file = "agents/restaurant-accounting-expert.toml"
+
+[agents.qa_engineer]
+description = "Designs risk-based tests and independently verifies release quality."
+config_file = "agents/qa-engineer.toml"
+
+[agents.security_reviewer]
+description = "Reviews application security, privacy, authorization, and supply-chain risks."
+config_file = "agents/security-reviewer.toml"

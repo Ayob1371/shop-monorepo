@@ -1,5 +1,5 @@
 import { Reservation, ReservationStatus } from '../domain/types';
-import { ReservationConflictError } from '../domain/errors';
+import { ReservationConflictError, ForbiddenError } from '../domain/errors';
 import { orderRepository } from '../infrastructure/prisma';
 import { toDomainReservation } from '../domain/mappers';
 
@@ -21,6 +21,15 @@ export class ReservationService {
     const depositAmount = (this.HOURLY_RATE * data.durationHours) * this.DEPOSIT_PERCENTAGE;
 
     return orderRepository.executeAtomicTransaction(async (tx) => {
+      // A reservation must never attach a customer owned by another shop.
+      const customer = await tx.customer.findFirst({
+        where: { id: data.customerId, shopId },
+        select: { id: true },
+      });
+      if (!customer) {
+        throw new ForbiddenError('Customer does not belong to the selected shop.');
+      }
+
       // اسکوپ مستأجری: چک تداخل فقط در همین فروشگاه — «میز ۱» دو رستوران مستقل‌اند
       const existing = await tx.reservation.findFirst({
         where: {
